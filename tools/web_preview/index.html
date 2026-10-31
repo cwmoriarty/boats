@@ -235,6 +235,7 @@
       <button id="btn-fmt-3" class="btn-ctrl" style="padding:4px 10px; font-size:0.8rem;" onclick="setRibbonFormat(3)">Curved Arc</button>
     </div>
 
+    <button id="btn-sunlight" class="btn-ctrl" onclick="toggleSunlightMode()">☀️ Sunlight Mode</button>
     <button id="btn-source" class="btn-ctrl" onclick="toggleDataSource()">Source: Simulated</button>
     <a href="/phone.html" target="_blank" class="btn-ctrl" style="text-decoration:none; display:inline-flex; align-items:center; gap:4px;">📱 Phone View</a>
 
@@ -262,9 +263,35 @@
 
     let courseUp = true;
     let useLiveApi = false;
-    let countdownRemaining = 272; // seconds
+    let countdownRemaining = 272;
+    let sunlightMode = false;
+    let wakeLock = null; // seconds
     let activeModal = null;
     let ribbonFormat = 1; // 1 = F1 Interval, 2 = TV Ticker, 3 = Curved Arc
+
+    
+    /* Screen Wake Lock for Cockpit Display */
+    async function requestWakeLock() {
+      if ('wakeLock' in navigator) {
+        try {
+          wakeLock = await navigator.wakeLock.request('screen');
+        } catch (err) {}
+      }
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') requestWakeLock();
+    });
+    document.addEventListener('click', requestWakeLock, { once: true });
+    requestWakeLock();
+
+    function toggleSunlightMode() {
+      sunlightMode = !sunlightMode;
+      const btn = document.getElementById('btn-sunlight');
+      if (btn) {
+        btn.classList.toggle('active', sunlightMode);
+        btn.innerText = sunlightMode ? "🌙 Dark Cockpit" : "☀️ Sunlight Mode";
+      }
+    }
 
     function setRibbonFormat(fmt) {
       ribbonFormat = fmt;
@@ -486,7 +513,7 @@
       ctx.clip();
 
       // Background chart water
-      ctx.fillStyle = "#111827";
+      ctx.fillStyle = sunlightMode ? "#f8fafc" : "#111827";
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
       const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
@@ -753,6 +780,27 @@
         const m = Math.floor(countdownRemaining / 60);
         const s = countdownRemaining % 60;
         ctx.fillText(`START -${m}:${s < 10 ? '0' : ''}${s}`, 0, 5);
+      });
+
+            // Tactical Lift / Header Shift Pill
+      const tackTargetHdg = own.starboard_tack ? ((state.twd - 42 + 360) % 360) : ((state.twd + 42) % 360);
+      let headingDiff = (own.heading - tackTargetHdg + 540) % 360 - 180;
+      let isLift = own.starboard_tack ? (headingDiff >= 0) : (headingDiff <= 0);
+      let shiftDeg = Math.round(Math.abs(headingDiff));
+
+      drawBubble(CENTER, 78, 148, 28, () => {
+        ctx.textAlign = "center";
+        ctx.font = "bold 11px sans-serif";
+        if (shiftDeg <= 1) {
+          ctx.fillStyle = "#38bdf8";
+          ctx.fillText(`${own.starboard_tack ? "STBD" : "PORT"} ON TARGET`, 0, 4);
+        } else if (isLift) {
+          ctx.fillStyle = "#22c55e";
+          ctx.fillText(`▲ ${own.starboard_tack ? "STBD" : "PORT"} LIFT +${shiftDeg}°`, 0, 4);
+        } else {
+          ctx.fillStyle = "#ef4444";
+          ctx.fillText(`▼ ${own.starboard_tack ? "STBD" : "PORT"} HEAD -${shiftDeg}°`, 0, 4);
+        }
       });
 
       // Left Pill: Fleet Rank & Lead

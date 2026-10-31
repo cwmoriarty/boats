@@ -206,6 +206,10 @@ A pure browser-based reproduction of the 800×800 circular Waveshare touchscreen
   * Tap top bubble or click **Start Timer** to view countdown, sync gun, and view line bias.
   * Tap left bubble or click **Handicap Table** for full fleet scratch sheet.
   * Tap right bubble or click **Course-Up** to toggle Course-Up and North-Up modes.
+* **Tactical Wind Shift Pill & Polarized Glare Mode**:
+  * Live `▲ STBD LIFT +5°` / `▼ PORT HEAD -6°` tactical pill rendered directly on the HUD.
+  * Screen Stay-Awake (Screen Wake Lock API) prevents cockpit displays and binnacle tablets from sleeping.
+  * 1-click **Sunlight Mode** switches the 800×800 canvas to high-contrast white background with dark markings for direct sun glare.
 
 ### 4. Rectangular Phone Companion & Standalone Utility (`tools/web_preview/phone.html`)
 
@@ -223,6 +227,20 @@ A mobile-first web application designed specifically for crew on the rail, tacti
   * Synthesizes starting horn blasts and countdown beeps using the Web Audio API at 5-min, 4-min, 1-min, and final 5-second countdown to the gun. Includes 1-touch **SYNC GUN**.
 * **Fleet Manager & Custom Boat Editor**:
   * Add, edit, and adjust custom boats, sail numbers, and PHRF ratings directly from the phone. Pre-loaded with the Manchester Yacht Club fleet and saved to `localStorage`.
+* **"Rail HUD" (Big Numbers Mode)**:
+  * Full-screen, ultra-high contrast, 76px numbers engineered for reading from 6+ feet away while hiking on the rail with polarized sunglasses and salt spray.
+  * **SOG & Polar Target %**: Live boat speed alongside polar target % and color-coded progress gauge (Sabre 36 upwind baseline).
+  * **Handicap Hero Banner**: Giant `+18s SAVING TIME` / `-26s LOSING TIME` indicator with plain-English competitor delta narrative.
+  * **Live Lift / Header Tactician**: Dynamic heading comparison against target tack angle (`▲ LIFT +5°` vs `▼ HEADER -6°`), actionable coaching tips ("RIDE THE LIFT" / "HEADED — CONSIDER TACKING"), and a visual ±15° shift meter.
+  * **VMC & Next Mark**: High-visibility VMC and distance to mark.
+* **Hands-Free Tactical Voice Coach (Web Speech API)**:
+  * Native in-browser voice synthesis with zero internet requirement, streaming directly to Bluetooth earbuds (e.g. Shokz) or cockpit speakers.
+  * Starting sequence guns: 5-min, 4-min, 3-min, 2-min, 1-min, 45s, 30s, 20s, 15s, and 10-second countdown to the gun.
+  * In-race tactical callouts: Significant wind shifts (`≥5°`), tack detection, and periodic handicap standing updates.
+* **Screen Stay-Awake (Wake Lock API)**:
+  * Modern `navigator.wakeLock` integration prevents the smartphone screen from locking or dimming during critical race maneuvers. Automatic re-acquisition on tab focus and top-bar status badge (`⚡ Awake`).
+* **High-Contrast Sunlight & Glare Mode**:
+  * Instant 1-tap toggle for extreme midday sun and polarized sunglasses, switching the entire UI to crisp paper-white backgrounds with pure black text and bold borders.
 * **Mobile-Optimized Rectangular Tactical Chart**:
   * Clean rectangular canvas sized to mobile screens with auto-zoom framing, range rings, laylines, and Course-Up / North-Up toggle.
 * **HTTP Telemetry Feed & Automatic Fallback**:

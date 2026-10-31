@@ -290,6 +290,301 @@
     }
     .nav-tab.active { color: #38bdf8; }
     .nav-icon { font-size: 1.15rem; }
+
+    /* Header Quick Actions */
+    .hdr-actions { display: flex; align-items: center; gap: 6px; }
+    .hdr-btn {
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #f1f5f9;
+      font-size: 0.85rem;
+      padding: 4px 8px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .hdr-btn.active { background: #0284c7; border-color: #38bdf8; }
+
+    /* Rail HUD Big Numbers Mode */
+    .rail-card {
+      padding: 14px 16px;
+      border: 1px solid #1e293b;
+      margin-bottom: 2px;
+      background: #111827;
+      border-radius: 14px;
+    }
+    .rail-card.rail-saving { border-color: rgba(34, 197, 94, 0.4); background: linear-gradient(180deg, #111827 0%, rgba(20, 83, 45, 0.25) 100%); }
+    .rail-card.rail-losing { border-color: rgba(239, 68, 68, 0.4); background: linear-gradient(180deg, #111827 0%, rgba(127, 29, 29, 0.25) 100%); }
+    
+    .rail-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+    .rail-label {
+      font-size: 0.72rem;
+      font-weight: 800;
+      color: #94a3b8;
+      letter-spacing: 0.8px;
+    }
+    .rail-pill {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .pill-stbd { background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.4); }
+    .pill-port { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); }
+    .pill-blue { background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4); }
+    .pill-yellow { background: rgba(234, 179, 8, 0.2); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.4); }
+    .pill-gray { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; }
+
+    .rail-metric-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-top: 2px;
+    }
+    .rail-hero {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .rail-hero-num {
+      font-size: 3.8rem;
+      font-weight: 900;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", Roboto, monospace;
+      color: #ffffff;
+      line-height: 1;
+      letter-spacing: -1px;
+    }
+    .rail-hero-num.saving { color: #4ade80; text-shadow: 0 0 20px rgba(74, 222, 128, 0.4); }
+    .rail-hero-num.losing { color: #f87171; text-shadow: 0 0 20px rgba(248, 113, 113, 0.4); }
+    .rail-hero-num.green { color: #4ade80; }
+    .rail-hero-sub {
+      font-size: 1.8rem;
+      font-weight: 800;
+      color: #f8fafc;
+      font-family: monospace;
+    }
+    .rail-unit {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: #94a3b8;
+    }
+    .rail-target-box { text-align: right; }
+    .rail-target-pct {
+      font-size: 2.1rem;
+      font-weight: 900;
+      font-family: monospace;
+      line-height: 1.1;
+    }
+    .rail-target-pct.green { color: #4ade80; }
+    .rail-target-pct.amber { color: #facc15; }
+    .rail-target-pct.red   { color: #f87171; }
+    .rail-target-sub {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #94a3b8;
+      letter-spacing: 0.5px;
+      margin-top: 2px;
+    }
+    .rail-status-badge {
+      font-size: 1rem;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 8px;
+      display: inline-block;
+      letter-spacing: 0.5px;
+    }
+    .rail-status-badge.saving { background: #166534; color: #86efac; border: 1px solid #22c55e; }
+    .rail-status-badge.losing { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; }
+    .rail-status-badge.tie    { background: #713f12; color: #fde047; border: 1px solid #eab308; }
+
+    .rail-narrative {
+      font-size: 0.78rem;
+      color: #cbd5e1;
+      margin-top: 8px;
+      border-top: 1px solid rgba(51, 65, 85, 0.4);
+      padding-top: 6px;
+      line-height: 1.35;
+    }
+
+    /* Polar Bar */
+    .rail-bar-wrap {
+      background: #1e293b;
+      height: 8px;
+      border-radius: 4px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .rail-bar-fill {
+      height: 100%;
+      background: #4ade80;
+      border-radius: 4px;
+      transition: width 0.3s ease;
+    }
+
+    /* Shift Tactician */
+    .rail-shift-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 4px 0 8px;
+    }
+    .rail-shift-num {
+      font-size: 1.85rem;
+      font-weight: 900;
+      font-family: monospace;
+      letter-spacing: -0.5px;
+    }
+    .rail-shift-num.lift   { color: #4ade80; text-shadow: 0 0 15px rgba(74, 222, 128, 0.35); }
+    .rail-shift-num.header { color: #f87171; text-shadow: 0 0 15px rgba(248, 113, 113, 0.35); }
+    .rail-shift-tip {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #f1f5f9;
+      max-width: 55%;
+      text-align: right;
+      line-height: 1.3;
+    }
+    .shift-meter-container { margin-top: 4px; }
+    .shift-meter-track {
+      height: 14px;
+      border-radius: 7px;
+      background: linear-gradient(90deg, #ef4444 0%, #334155 50%, #22c55e 100%);
+      position: relative;
+    }
+    .shift-meter-center {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      background: #ffffff;
+      transform: translateX(-50%);
+    }
+    .shift-meter-needle {
+      position: absolute;
+      top: -3px;
+      width: 10px;
+      height: 20px;
+      background: #ffffff;
+      border-radius: 3px;
+      box-shadow: 0 0 6px rgba(0,0,0,0.8);
+      transform: translateX(-50%);
+      transition: left 0.3s ease;
+    }
+    .shift-meter-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.65rem;
+      font-weight: 700;
+      color: #94a3b8;
+      margin-top: 4px;
+    }
+
+    /* Rail Quick Actions Grid */
+    .rail-actions-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .rail-action-btn {
+      padding: 14px 12px;
+      border-radius: 14px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #ffffff;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: left;
+      transition: transform 0.1s, background 0.15s;
+    }
+    .rail-action-btn:active { transform: scale(0.97); }
+    .rail-action-btn.sync-action {
+      background: #0284c7;
+      border-color: #38bdf8;
+      box-shadow: 0 4px 12px rgba(2, 132, 199, 0.35);
+    }
+    .rail-action-btn.voice-action.active {
+      background: #047857;
+      border-color: #34d399;
+      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.35);
+    }
+
+    /* Sunlight / Direct Glare Mode */
+    body.sunlight-mode {
+      background-color: #ffffff !important;
+      color: #000000 !important;
+    }
+    body.sunlight-mode header.app-bar {
+      background: #ffffff !important;
+      border-bottom: 2px solid #cbd5e1 !important;
+    }
+    body.sunlight-mode .app-title { color: #0369a1 !important; }
+    body.sunlight-mode .app-subtitle { color: #475569 !important; }
+    body.sunlight-mode .source-bar {
+      background: #f1f5f9 !important;
+      border-bottom: 1px solid #cbd5e1 !important;
+    }
+    body.sunlight-mode .source-chip {
+      background: #e2e8f0 !important;
+      border-color: #94a3b8 !important;
+      color: #1e293b !important;
+    }
+    body.sunlight-mode .source-chip.active {
+      background: #0284c7 !important;
+      border-color: #0369a1 !important;
+      color: #ffffff !important;
+    }
+    body.sunlight-mode .card, body.sunlight-mode .rail-card {
+      background: #f8fafc !important;
+      border: 2px solid #94a3b8 !important;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.1) !important;
+    }
+    body.sunlight-mode .rail-hero-num { color: #000000 !important; }
+    body.sunlight-mode .rail-hero-num.saving { color: #047857 !important; text-shadow: none !important; }
+    body.sunlight-mode .rail-hero-num.losing { color: #b91c1c !important; text-shadow: none !important; }
+    body.sunlight-mode .rail-hero-num.green { color: #047857 !important; }
+    body.sunlight-mode .rail-hero-sub { color: #000000 !important; }
+    body.sunlight-mode .rail-label { color: #334155 !important; }
+    body.sunlight-mode .rail-target-sub { color: #334155 !important; }
+    body.sunlight-mode .rail-narrative {
+      color: #1e293b !important;
+      border-top-color: #cbd5e1 !important;
+    }
+    body.sunlight-mode .rail-shift-tip { color: #0f172a !important; }
+    body.sunlight-mode .rail-shift-num.lift { color: #047857 !important; text-shadow: none !important; }
+    body.sunlight-mode .rail-shift-num.header { color: #b91c1c !important; text-shadow: none !important; }
+    body.sunlight-mode .metric-tile {
+      background: #e2e8f0 !important;
+      border-color: #cbd5e1 !important;
+    }
+    body.sunlight-mode .metric-lbl { color: #334155 !important; }
+    body.sunlight-mode .metric-val { color: #000000 !important; }
+    body.sunlight-mode .fleet-item {
+      background: #e2e8f0 !important;
+      border-color: #cbd5e1 !important;
+    }
+    body.sunlight-mode .fleet-name { color: #000000 !important; }
+    body.sunlight-mode .fleet-sub { color: #334155 !important; }
+    body.sunlight-mode nav.bottom-nav {
+      background: #ffffff !important;
+      border-top: 2px solid #cbd5e1 !important;
+    }
+    body.sunlight-mode .nav-tab { color: #64748b !important; }
+    body.sunlight-mode .nav-tab.active { color: #0284c7 !important; }
+    body.sunlight-mode canvas#chartCanvas { background: #f1f5f9 !important; }
+
   </style>
 </head>
 <body>
@@ -300,9 +595,17 @@
       <span class="app-title">Tactical Sailing Companion</span>
       <span class="app-subtitle">Standalone Race &amp; Handicap Engine</span>
     </div>
-    <div id="btn-status" class="app-status" onclick="switchTab('settings')">
-      <span id="status-dot" class="status-dot dot-demo"></span>
-      <span id="status-label">Autonomous</span>
+    <div class="hdr-actions">
+      <button id="btn-sunlight" class="hdr-btn" onclick="toggleSunlightMode()" title="Sunlight / Glare Mode">☀️</button>
+      <button id="btn-voice-hdr" class="hdr-btn" onclick="toggleVoiceCoach()" title="Tactical Voice Coach">🗣️</button>
+      <div id="btn-wakelock" class="app-status" onclick="toggleWakeLock()" title="Screen Stay-Awake">
+        <span id="wakelock-dot" class="status-dot dot-live"></span>
+        <span id="wakelock-label">⚡ Awake</span>
+      </div>
+      <div id="btn-status" class="app-status" onclick="switchTab('settings')">
+        <span id="status-dot" class="status-dot dot-demo"></span>
+        <span id="status-label">Autonomous</span>
+      </div>
     </div>
   </header>
 
@@ -315,6 +618,109 @@
 
   <!-- Main View Container -->
   <main class="view-container">
+
+    <!-- TAB 0: RAIL HUD (BIG NUMBERS VIEW) -->
+    <div id="tab-rail" class="tab-pane">
+      <!-- Speed & Polar Target Card -->
+      <div class="card rail-card">
+        <div class="rail-header">
+          <span class="rail-label">BOAT SPEED &amp; POLAR TARGET</span>
+          <span id="rail-tack-badge" class="rail-pill pill-stbd">STARBOARD</span>
+        </div>
+        <div class="rail-metric-row">
+          <div class="rail-hero">
+            <span id="rail-val-sog" class="rail-hero-num">6.5</span>
+            <span class="rail-unit">KTS</span>
+          </div>
+          <div class="rail-target-box">
+            <div id="rail-polar-pct" class="rail-target-pct green">98%</div>
+            <div id="rail-polar-sub" class="rail-target-sub">TARGET 6.6 KTS</div>
+          </div>
+        </div>
+        <div class="rail-bar-wrap">
+          <div id="rail-polar-bar" class="rail-bar-fill" style="width: 98%;"></div>
+        </div>
+      </div>
+
+      <!-- Handicap Status Card (Saving vs Losing Time) -->
+      <div id="rail-handicap-card" class="card rail-card rail-saving">
+        <div class="rail-header">
+          <span class="rail-label">PHRF HANDICAP STANDING</span>
+          <span id="rail-val-rank" class="rail-pill pill-blue">P2 OF 5</span>
+        </div>
+        <div class="rail-metric-row">
+          <div class="rail-hero">
+            <span id="rail-val-delta" class="rail-hero-num saving">+18s</span>
+          </div>
+          <div class="rail-target-box" style="text-align:right;">
+            <div id="rail-status-tag" class="rail-status-badge saving">SAVING TIME</div>
+            <div id="rail-comp-name" class="rail-target-sub">vs Osprey (C&amp;C 44)</div>
+          </div>
+        </div>
+        <div id="rail-handicap-narrative" class="rail-narrative">
+          Osprey owes Kahala 39 s/nm. Currently 18s ahead of required handicap pace.
+        </div>
+      </div>
+
+      <!-- Live Lift / Header Shift Tactician -->
+      <div class="card rail-card">
+        <div class="rail-header">
+          <span class="rail-label">WIND SHIFT &amp; TACTICIAN</span>
+          <span id="rail-val-hdg" class="rail-pill pill-gray">HDG 332°</span>
+        </div>
+        <div class="rail-shift-row">
+          <div id="rail-shift-val" class="rail-shift-num lift">▲ LIFT +5°</div>
+          <div id="rail-shift-tip" class="rail-shift-tip">RIDE THE LIFT — STARBOARD HIGH</div>
+        </div>
+        <div class="shift-meter-container">
+          <div class="shift-meter-track">
+            <div class="shift-meter-center"></div>
+            <div id="shift-meter-needle" class="shift-meter-needle" style="left: 66.6%;"></div>
+          </div>
+          <div class="shift-meter-labels">
+            <span>-15° HEAD</span>
+            <span>TARGET 327°</span>
+            <span>+15° LIFT</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- VMC & Mark Distance Card -->
+      <div class="card rail-card">
+        <div class="rail-header">
+          <span class="rail-label">VELOCITY MADE GOOD (VMC)</span>
+          <span id="rail-val-mark" class="rail-pill pill-yellow">HOUSE ISLAND</span>
+        </div>
+        <div class="rail-metric-row">
+          <div class="rail-hero">
+            <span id="rail-val-vmc" class="rail-hero-num green">5.9</span>
+            <span class="rail-unit">KTS</span>
+          </div>
+          <div class="rail-target-box" style="text-align:right;">
+            <div id="rail-val-dtm" class="rail-hero-sub">0.69 NM</div>
+            <div id="rail-val-brg" class="rail-target-sub">BRG 358°</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Rail Action Buttons -->
+      <div class="rail-actions-grid">
+        <button class="rail-action-btn sync-action" onclick="syncGun()">
+          <span style="font-size:1.4rem;">⏱️</span>
+          <div>
+            <div style="font-weight:800; font-size:1.05rem;">SYNC GUN</div>
+            <div id="rail-timer-sub" style="font-size:0.75rem; opacity:0.85;">04:32 to start</div>
+          </div>
+        </button>
+        <button id="btn-rail-voice" class="rail-action-btn voice-action" onclick="toggleVoiceCoach()">
+          <span style="font-size:1.4rem;">🗣️</span>
+          <div>
+            <div id="rail-voice-txt" style="font-weight:800; font-size:1.05rem;">VOICE COACH</div>
+            <div id="rail-voice-sub" style="font-size:0.75rem; opacity:0.85;">Tap to Enable</div>
+          </div>
+        </button>
+      </div>
+    </div>
 
     <!-- TAB 1: TACTICS & RECTANGULAR MAP -->
     <div id="tab-tactics" class="tab-pane">
@@ -464,7 +870,10 @@
       <div class="card">
         <div class="card-title">
           <span>Starting Sequence &amp; Gun</span>
-          <button id="btn-sound" class="ctrl-btn active" onclick="toggleSound()">🔊 Sound ON</button>
+          <div style="display:flex; gap:6px;">
+            <button class="ctrl-btn" onclick="testVoiceCoach()">🗣️ Test Voice</button>
+            <button id="btn-sound" class="ctrl-btn active" onclick="toggleSound()">🔊 Sound ON</button>
+          </div>
         </div>
         <div class="start-clock">
           <div id="phone-timer" class="clock-digits">04:32</div>
@@ -509,6 +918,19 @@
 
     <!-- TAB 5: SETTINGS & STANDALONE FLEET EDITOR -->
     <div id="tab-settings" class="tab-pane" style="display:none;">
+      <!-- High-Intensity Racing Toolkit Settings -->
+      <div class="card" style="margin-bottom:8px;">
+        <div class="card-title">High-Intensity Racing HUD Controls</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
+          <button class="ctrl-btn" style="padding:10px;" onclick="toggleWakeLock()">⚡ Screen Stay-Awake</button>
+          <button class="ctrl-btn" style="padding:10px;" onclick="toggleSunlightMode()">☀️ Sunlight / Glare Mode</button>
+        </div>
+        <div style="display:grid; grid-template-columns:1.2fr 1fr; gap:8px;">
+          <button class="ctrl-btn" style="padding:10px;" onclick="toggleVoiceCoach()">🗣️ Voice Coach: On/Off</button>
+          <button class="ctrl-btn" style="padding:10px;" onclick="testVoiceCoach()">🔊 Test Audio</button>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-title">Telemetry &amp; Sensor Settings</div>
 
@@ -546,7 +968,11 @@
 
   <!-- Bottom Navigation Bar -->
   <nav class="bottom-nav">
-    <button class="nav-tab active" onclick="switchTab('tactics')">
+    <button class="nav-tab active" onclick="switchTab('rail')">
+      <span class="nav-icon">⚡</span>
+      <span>Rail HUD</span>
+    </button>
+    <button class="nav-tab" onclick="switchTab('tactics')">
       <span class="nav-icon">🗺️</span>
       <span>Tactics</span>
     </button>
@@ -569,7 +995,16 @@
   </nav>
 
   <script>
-    let activeTab = 'tactics';
+    let activeTab = 'rail';
+    let sunlightMode = false;
+    let wakeLock = null;
+    let wakeLockActive = false;
+    let voiceEnabled = false;
+    let lastSpokenSec = -1;
+    let lastSpokenShiftType = null;
+    let lastSpokenShiftDeg = 0;
+    let lastSpokenTack = null;
+    let lastHandicapSpokenMin = -1;
     let currentMode = 'demo'; // 'demo', 'gps', 'http'
     let serverBase = '';
     let isLiveConnected = false;
@@ -724,14 +1159,126 @@
       const target = document.getElementById(`tab-${name}`);
       if (target) target.style.display = 'block';
 
-      const tabs = ['tactics', 'leaderboard', 'calc', 'start', 'settings'];
+      const tabs = ['rail', 'tactics', 'leaderboard', 'calc', 'start', 'settings'];
       document.querySelectorAll('.nav-tab').forEach((el, idx) => {
         el.classList.toggle('active', tabs[idx] === name);
       });
 
+      if (name === 'rail') updateRailHUD();
       if (name === 'leaderboard') renderFleetList();
       if (name === 'calc') initCalcTab();
       if (name === 'settings') renderFleetManager();
+    }
+
+    /* Screen Wake Lock API */
+    async function requestWakeLock() {
+      if ('wakeLock' in navigator) {
+        try {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeLockActive = true;
+          updateWakeLockUI();
+          wakeLock.addEventListener('release', () => {
+            wakeLockActive = false;
+            updateWakeLockUI();
+          });
+        } catch (err) {
+          wakeLockActive = false;
+          updateWakeLockUI();
+        }
+      }
+    }
+
+    async function releaseWakeLock() {
+      if (wakeLock !== null) {
+        await wakeLock.release();
+        wakeLock = null;
+        wakeLockActive = false;
+        updateWakeLockUI();
+      }
+    }
+
+    function toggleWakeLock() {
+      if (wakeLockActive) {
+        releaseWakeLock();
+      } else {
+        requestWakeLock();
+      }
+    }
+
+    function updateWakeLockUI() {
+      const dot = document.getElementById('wakelock-dot');
+      const lbl = document.getElementById('wakelock-label');
+      if (dot && lbl) {
+        dot.className = wakeLockActive ? 'status-dot dot-live' : 'status-dot dot-off';
+        lbl.innerText = wakeLockActive ? '⚡ Awake' : '💤 Sleep';
+      }
+    }
+
+    document.addEventListener('visibilitychange', async () => {
+      if (wakeLockActive && document.visibilityState === 'visible') {
+        await requestWakeLock();
+      }
+    });
+
+    document.addEventListener('click', () => {
+      if (!wakeLockActive && 'wakeLock' in navigator) {
+        requestWakeLock();
+      }
+    }, { once: true });
+
+    /* Sunlight / Direct Glare Mode */
+    function toggleSunlightMode() {
+      sunlightMode = !sunlightMode;
+      document.body.classList.toggle('sunlight-mode', sunlightMode);
+      const btn = document.getElementById('btn-sunlight');
+      if (btn) {
+        btn.innerText = sunlightMode ? '🌙' : '☀️';
+        btn.classList.toggle('active', sunlightMode);
+      }
+      localStorage.setItem('myc_sunlight_mode', sunlightMode ? '1' : '0');
+    }
+
+    /* Hands-Free Tactical Voice Coach (Web Speech API) */
+    function speakTactical(text, interrupt = false) {
+      if (!voiceEnabled || !('speechSynthesis' in window)) return;
+      try {
+        if (interrupt) window.speechSynthesis.cancel();
+        const utt = new SpeechSynthesisUtterance(text);
+        utt.rate = 1.15;
+        utt.pitch = 1.0;
+        utt.lang = 'en-US';
+        window.speechSynthesis.speak(utt);
+      } catch (e) {}
+    }
+
+    function toggleVoiceCoach() {
+      voiceEnabled = !voiceEnabled;
+      updateVoiceUI();
+      if (voiceEnabled) {
+        speakTactical('Voice coach on.', true);
+      } else {
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      }
+    }
+
+    function updateVoiceUI() {
+      const btnHdr = document.getElementById('btn-voice-hdr');
+      if (btnHdr) btnHdr.classList.toggle('active', voiceEnabled);
+
+      const btnRail = document.getElementById('btn-rail-voice');
+      const txtRail = document.getElementById('rail-voice-txt');
+      const subRail = document.getElementById('rail-voice-sub');
+      if (btnRail && txtRail && subRail) {
+        btnRail.classList.toggle('active', voiceEnabled);
+        txtRail.innerText = voiceEnabled ? 'VOICE ACTIVE' : 'VOICE COACH';
+        subRail.innerText = voiceEnabled ? 'Hands-free audio on' : 'Tap to Enable';
+      }
+    }
+
+    function testVoiceCoach() {
+      voiceEnabled = true;
+      updateVoiceUI();
+      speakTactical('Testing tactical voice coach. Speed 6.5 knots. Starboard tack lifted five degrees. Five minutes to start gun.', true);
     }
 
     function toggleOrient() {
@@ -1181,7 +1728,134 @@
       initCalcTab();
     }
 
+    function updateRailHUD() {
+      const sorted = [...state.fleet].sort((a, b) => b.corrected_delta_s - a.corrected_delta_s);
+      const ownIdx = sorted.findIndex(b => b.is_own_ship);
+      const own = sorted[ownIdx] || sorted[0];
+      const ownRank = ownIdx >= 0 ? ownIdx + 1 : 1;
+
+      // SOG & Polar Target %
+      const sogEl = document.getElementById('rail-val-sog');
+      if (sogEl) sogEl.innerText = own.sog.toFixed(1);
+
+      const targetSog = 6.6; // Sabre 36-2 upwind in 14 kn TWS
+      const pct = Math.round((own.sog / targetSog) * 100);
+      const pctEl = document.getElementById('rail-polar-pct');
+      const barEl = document.getElementById('rail-polar-bar');
+      if (pctEl && barEl) {
+        pctEl.innerText = `${pct}%`;
+        pctEl.className = `rail-target-pct ${pct >= 95 ? 'green' : pct >= 88 ? 'amber' : 'red'}`;
+        barEl.style.width = `${Math.min(100, pct)}%`;
+        barEl.style.background = pct >= 95 ? '#4ade80' : pct >= 88 ? '#facc15' : '#f87171';
+      }
+
+      // Tack badge
+      const tackBadge = document.getElementById('rail-tack-badge');
+      if (tackBadge) {
+        tackBadge.innerText = own.starboard_tack ? 'STARBOARD' : 'PORT TACK';
+        tackBadge.className = `rail-pill ${own.starboard_tack ? 'pill-stbd' : 'pill-port'}`;
+      }
+
+      // Live Lift / Header Shift Tactician
+      // Sabre 36 target upwind angle: 43 deg off wind
+      const tackTargetHdg = own.starboard_tack ? ((state.twd - 43 + 360) % 360) : ((state.twd + 43) % 360);
+      let headingDiff = (own.heading - tackTargetHdg + 540) % 360 - 180;
+      let isLift = own.starboard_tack ? (headingDiff >= 0) : (headingDiff <= 0);
+      let shiftDeg = Math.round(Math.abs(headingDiff));
+
+      const shiftValEl = document.getElementById('rail-shift-val');
+      const shiftTipEl = document.getElementById('rail-shift-tip');
+      const needleEl = document.getElementById('shift-meter-needle');
+      const hdgPill = document.getElementById('rail-val-hdg');
+
+      if (hdgPill) hdgPill.innerText = `HDG ${Math.round(own.heading)}°`;
+      if (shiftValEl) {
+        if (shiftDeg <= 1) {
+          shiftValEl.innerText = `ON TARGET (±1°)`;
+          shiftValEl.className = `rail-shift-num lift`;
+        } else if (isLift) {
+          shiftValEl.innerText = `▲ LIFT +${shiftDeg}°`;
+          shiftValEl.className = `rail-shift-num lift`;
+        } else {
+          shiftValEl.innerText = `▼ HEADER -${shiftDeg}°`;
+          shiftValEl.className = `rail-shift-num header`;
+        }
+      }
+
+      if (shiftTipEl) {
+        if (shiftDeg <= 1) {
+          shiftTipEl.innerText = `HOLDING SPEED & OPTIMAL VMC`;
+        } else if (isLift) {
+          shiftTipEl.innerText = `RIDE THE LIFT — ${own.starboard_tack ? 'STARBOARD' : 'PORT'} HIGH`;
+        } else {
+          shiftTipEl.innerText = `HEADED — CONSIDER TACKING TO ${own.starboard_tack ? 'PORT' : 'STARBOARD'}`;
+        }
+      }
+
+      if (needleEl) {
+        // -15 deg is 0%, 0 deg is 50%, +15 deg is 100%
+        const normShift = isLift ? shiftDeg : -shiftDeg;
+        const clamped = Math.max(-15, Math.min(15, normShift));
+        const needlePct = 50 + (clamped / 15) * 50;
+        needleEl.style.left = `${needlePct}%`;
+      }
+
+      // Handicap Standing Card
+      const rankPill = document.getElementById('rail-val-rank');
+      if (rankPill) rankPill.innerText = `P${ownRank} OF ${sorted.length}`;
+
+      const deltaEl = document.getElementById('rail-val-delta');
+      const statusTag = document.getElementById('rail-status-tag');
+      const cardEl = document.getElementById('rail-handicap-card');
+      const compNameEl = document.getElementById('rail-comp-name');
+      const narrativeEl = document.getElementById('rail-handicap-narrative');
+
+      const rival = ownIdx > 0 ? sorted[ownIdx - 1] : sorted[1];
+      const rivalName = rival ? rival.name : 'Fleet';
+      const rivalPhrf = rival ? rival.phrf : 69;
+      const phrfDiff = rivalPhrf - own.phrf;
+      const sign = own.corrected_delta_s >= 0 ? '+' : '';
+
+      if (deltaEl) deltaEl.innerText = `${sign}${Math.round(own.corrected_delta_s)}s`;
+
+      if (own.corrected_delta_s > 15) {
+        if (statusTag) { statusTag.innerText = 'SAVING TIME'; statusTag.className = 'rail-status-badge saving'; }
+        if (deltaEl) deltaEl.className = 'rail-hero-num saving';
+        if (cardEl) cardEl.className = 'card rail-card rail-saving';
+      } else if (own.corrected_delta_s < -15) {
+        if (statusTag) { statusTag.innerText = 'LOSING TIME'; statusTag.className = 'rail-status-badge losing'; }
+        if (deltaEl) deltaEl.className = 'rail-hero-num losing';
+        if (cardEl) cardEl.className = 'card rail-card rail-losing';
+      } else {
+        if (statusTag) { statusTag.innerText = 'TIGHT TIE'; statusTag.className = 'rail-status-badge tie'; }
+        if (deltaEl) deltaEl.className = 'rail-hero-num green';
+        if (cardEl) cardEl.className = 'card rail-card';
+      }
+
+      if (compNameEl) compNameEl.innerText = `vs ${rivalName} (${rival ? rival.model : ''})`;
+      if (narrativeEl) {
+        const diffText = phrfDiff > 0 ? `You owe ${rivalName} ${phrfDiff} s/nm.` : `${rivalName} owes you ${Math.abs(phrfDiff)} s/nm.`;
+        narrativeEl.innerText = `${diffText} Currently ${Math.abs(Math.round(own.corrected_delta_s))}s ${own.corrected_delta_s >= 0 ? 'ahead of' : 'behind'} required pace.`;
+      }
+
+      // VMC & Mark
+      const vmcEl = document.getElementById('rail-val-vmc');
+      if (vmcEl) vmcEl.innerText = own.vmc ? own.vmc.toFixed(1) : own.sog.toFixed(1);
+
+      const dtmEl = document.getElementById('rail-val-dtm');
+      if (dtmEl) dtmEl.innerText = `${own.dtm ? own.dtm.toFixed(2) : '0.69'} NM`;
+
+      // Quick action timer sub
+      const timerSub = document.getElementById('rail-timer-sub');
+      if (timerSub) {
+        const m = Math.floor(countdownSec / 60);
+        const s = countdownSec % 60;
+        timerSub.innerText = `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s} to gun`;
+      }
+    }
+
     function updateHUD() {
+      updateRailHUD();
       const sorted = [...state.fleet].sort((a, b) => b.corrected_delta_s - a.corrected_delta_s);
       const ownIdx = sorted.findIndex(b => b.is_own_ship);
       const own = sorted[ownIdx] || sorted[0];
@@ -1257,6 +1931,44 @@
       if (activeTab === 'leaderboard') renderFleetList();
 
       if (countdownSec > 0) countdownSec--;
+
+      // Voice Coach announcements
+      if (voiceEnabled) {
+        // 1. Countdown announcements
+        if (countdownSec !== lastSpokenSec) {
+          if (countdownSec === 300) speakTactical("Five minutes to start gun.", true);
+          else if (countdownSec === 240) speakTactical("Four minutes, preparatory signal.", true);
+          else if (countdownSec === 180) speakTactical("Three minutes.", true);
+          else if (countdownSec === 120) speakTactical("Two minutes.", true);
+          else if (countdownSec === 60) speakTactical("One minute to start.", true);
+          else if (countdownSec === 45) speakTactical("Forty-five seconds.", true);
+          else if (countdownSec === 30) speakTactical("Thirty seconds.", true);
+          else if (countdownSec === 20) speakTactical("Twenty seconds.", true);
+          else if (countdownSec === 15) speakTactical("Fifteen seconds.", true);
+          else if (countdownSec <= 10 && countdownSec > 0) speakTactical(String(countdownSec), true);
+          else if (countdownSec === 0) speakTactical("Gun! Race start!", true);
+          lastSpokenSec = countdownSec;
+        }
+
+        // 2. Tack detection callout
+        const ownShip = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+        if (lastSpokenTack !== null && lastSpokenTack !== ownShip.starboard_tack) {
+          speakTactical(ownShip.starboard_tack ? "Tacked to Starboard." : "Tacked to Port.");
+        }
+        lastSpokenTack = ownShip.starboard_tack;
+
+        // 3. Significant wind shift callouts (every 60s or major delta >= 5 deg)
+        const tackTargetHdg = ownShip.starboard_tack ? ((state.twd - 43 + 360) % 360) : ((state.twd + 43) % 360);
+        let hDiff = (ownShip.heading - tackTargetHdg + 540) % 360 - 180;
+        let isL = ownShip.starboard_tack ? (hDiff >= 0) : (hDiff <= 0);
+        let sDeg = Math.round(Math.abs(hDiff));
+        if (sDeg >= 5 && Math.abs(sDeg - lastSpokenShiftDeg) >= 4) {
+          if (isL) speakTactical(`${ownShip.starboard_tack ? "Starboard" : "Port"} tack lifted ${sDeg} degrees.`);
+          else speakTactical(`Header ${sDeg} degrees. Tack window open.`);
+          lastSpokenShiftDeg = sDeg;
+        }
+      }
+
       updateTimerDisplay();
     }
 
