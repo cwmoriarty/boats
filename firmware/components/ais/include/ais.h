@@ -123,6 +123,7 @@ typedef struct {
     char text[162];         // safety broadcast (type 14): up to 161 characters
     uint8_t nmet;           // type 8 weather stations: how many of met[] are filled
     ais_met_t met[AIS_MET_SITES];
+    bool is_own_ship;       // true if received from !xxVDO or own-ship GPS (RMC)
 } ais_report_t;
 
 // What a safety broadcast is (ais_safety_kind).
@@ -156,6 +157,7 @@ typedef struct {
 
 typedef struct {
     bool in_use;
+    bool is_vdo;
     int seq_id;             // -1 when the sentence had no sequence id
     char channel;
     uint8_t count;
@@ -180,6 +182,10 @@ ais_result_t ais_parse_line(ais_parser_t *p, const char *line, uint32_t now_ms, 
 // Decode an already-assembled armoured payload. Returns AIS_RESULT_REPORT or
 // AIS_RESULT_UNSUPPORTED.
 ais_result_t ais_decode_payload(const char *payload, int fill_bits, ais_report_t *out);
+
+// Parse a standard NMEA $GPRMC / $GNRMC sentence for own-ship position and velocity.
+// Returns true if valid and *out populated (with is_own_ship = true).
+bool nmea_parse_rmc(const char *line, ais_report_t *out);
 
 // Human-readable strings for display.
 const char *ais_ship_type_str(uint8_t type);

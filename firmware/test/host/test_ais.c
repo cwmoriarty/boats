@@ -388,8 +388,38 @@ static void test_type_counts(void)
     CHECK(strcmp(ais_msg_type_str(21), "Aid-to-navigation report") == 0);
 }
 
+static void test_own_ship_and_rmc(void)
+{
+    ais_parser_t p;
+    ais_report_t r;
+    ais_parser_init(&p);
+
+    // 1. AIVDM should have is_own_ship = false
+    CHECK(ais_parse_line(&p, "!AIVDM,1,1,,A,15RTgt0PAso;90TKcjM8h6g208CQ,0*4A", 0, &r) == AIS_RESULT_REPORT);
+    CHECK(r.is_own_ship == false);
+
+    // 2. AIVDO should have is_own_ship = true
+    CHECK(ais_parse_line(&p, "!AIVDO,1,1,,A,15RTgt0PAso;90TKcjM8h6g208CQ,0*48", 0, &r) == AIS_RESULT_REPORT);
+    CHECK(r.is_own_ship == true);
+
+    // 3. GPRMC parsing
+    const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,W,006.4,045.0,230324,003.1,W*7C";
+    CHECK(nmea_parse_rmc(rmc, &r) == true);
+    CHECK(r.is_own_ship == true);
+    CHECK_NEAR(r.lat, 48.1173, 0.001);
+    CHECK_NEAR(r.lon, -11.5166, 0.001);
+    CHECK_NEAR(r.sog_kn, 6.4, 0.01);
+    CHECK_NEAR(r.cog_deg, 45.0, 0.01);
+    CHECK(r.heading == 45);
+
+    // Void RMC should be rejected
+    const char *rmc_void = "$GPRMC,123519,V,4807.038,N,01131.000,W,006.4,045.0,230324,003.1,W*6A";
+    CHECK(nmea_parse_rmc(rmc_void, &r) == false);
+}
+
 int main(void)
 {
+    test_own_ship_and_rmc();
     test_type9_sar();
     test_type21_aton();
     test_type4_base();

@@ -1,0 +1,108 @@
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "race.h"
+
+#define CHECK(expr) do { \
+    if (!(expr)) { \
+        printf("FAIL: %s:%d: %s\n", __FILE__, __LINE__, #expr); \
+        return 1; \
+    } \
+} while (0)
+
+#define CHECK_NEAR(a, b, eps) do { \
+    if (fabs((double)(a) - (double)(b)) >= (eps)) { \
+        printf("FAIL: %s:%d: %s (%f) != %s (%f)\n", __FILE__, __LINE__, #a, (double)(a), #b, (double)(b)); \
+        return 1; \
+    } \
+} while (0)
+
+int main(void)
+{
+    printf("running race engine tests...\n");
+
+    // 1. Test VMC calculation
+    float vmc1 = race_calc_vmc(6.0f, 45.0f, 45.0f);
+    CHECK_NEAR(vmc1, 6.0f, 0.01f); // Sailing directly to mark
+
+    float vmc2 = race_calc_vmc(6.0f, 45.0f, 105.0f); // 60 degrees off
+    CHECK_NEAR(vmc2, 3.0f, 0.05f); // 6.0 * cos(60) = 3.0
+
+    float vmc3 = race_calc_vmc(6.0f, 0.0f, 90.0f); // 90 degrees off
+    CHECK_NEAR(vmc3, 0.0f, 0.01f);
+
+    // 2. Test tack calculation
+    // Wind from North (000 deg)
+    // Heading 315 (Northwest): wind comes over Starboard side -> Starboard tack (right of way!)
+    // Heading 045 (Northeast): wind comes over Port side -> Port tack
+    bool tack_nw = race_calc_starboard_tack(315.0f, 0.0f);  // Starboard tack
+    bool tack_ne = race_calc_starboard_tack(45.0f, 0.0f);   // Port tack
+    CHECK(tack_nw == true);
+    CHECK(tack_ne == false);
+
+    // 3. Test PHRF Time-on-Distance delta math
+    // Own boat PHRF = 90 (e.g. J/105)
+    // Competitor PHRF = 168 (e.g. J/24, owes 78 s/nm)
+    // Course distance remaining = 2.0 nm
+    // Time allowance = (168 - 90) * 2.0 = 156.0 s
+    // If own boat takes 1200 s to finish, and competitor takes 1400 s:
+    // Water lead = 1400 - 1200 = 200 s
+    // Corrected delta = 200 - 156 = +44 s (Own boat saving time by 44 s!)
+    float delta1 = race_calc_phrf_tod_delta(90, 168, 2.0f, 6.0f, 5.142857f, 2.0f, 2.0f);
+    // Own boat time: 2.0 / 6.0 * 3600 = 1200 s
+    // Comp boat time: 2.0 / 5.142857 * 3600 = 1400 s
+    // Water lead = 200 s, Time owed = 156 s -> Delta = +44 s
+    CHECK_NEAR(delta1, 44.0f, 1.0f);
+
+    // 4. Test full session state, fleet, and recompute
+    race_session_t session;
+    race_init(&session);
+    race_set_own_mmsi(&session, 368000001);
+    race_set_wind(&session, 0.0f, 12.0f); // Wind from 000 deg @ 12 kn
+
+    // Set course: start line and Windward mark 1.5 nm North
+    race_set_start_line(&session, 47.6000, -122.3550, 47.6000, -122.3520);
+    race_add_mark(&session, "Windward", 47.6250, -122.3535, RACE_ROUNDING_PORT, 0);
+
+    // Add fleet
+    race_add_boat(&session, 368000001, "USA 105", "Our J/105", "J/105", 90);
+    race_add_boat(&session, 368000002, "USA 42",  "Velocity",  "J/105", 90);
+    race_add_boat(&session, 368000003, "118",     "Blue Streak","J/24",  168);
+
+    // Update positions:
+    // Own boat: lat 47.6100, lon -122.3535 (closer to mark, SOG 6.2 kn, heading 010)
+    race_update_boat_telemetry(&session, 368000001, 47.6100, -122.3535, 6.2f, 10.0f, 10, 1000000);
+    // Velocity: same PHRF (90), but slightly further back at 47.6080, SOG 6.0 kn
+    race_update_boat_telemetry(&session, 368000002, 47.6080, -122.3535, 6.0f, 10.0f, 10, 1000000);
+    // Blue Streak: J/24 (PHRF 168), at 47.6070, SOG 5.2 kn
+    race_update_boat_telemetry(&session, 368000003, 47.6070, -122.3535, 5.2f, 10.0f, 10, 1000000);
+
+    race_recompute(&session, 1000000);
+
+    const race_boat_t *own = race_get_own_boat(&session);
+    CHECK(own != NULL);
+    CHECK_NEAR(own->dtm_nm, 0.90f, 0.15f);
+
+    const race_boat_t *velocity = race_find_boat(&session, 368000002);
+    CHECK(velocity != NULL);
+    // Since Velocity is behind own boat and has identical PHRF (90), own boat is beating them!
+    CHECK(velocity->corrected_delta_s > 0.0f);
+    CHECK(velocity->match_status == RACE_MATCH_SAVING_TIME);
+
+    // 5. Test countdown timer & start sequence
+    race_start_countdown(&session, 300, 1000000); // 5 min countdown
+    CHECK(session.state == RACE_STATE_PRESTART);
+    CHECK(session.countdown_rem_s == 300);
+
+    race_recompute(&session, 1000000 + 45 * 1000000LL); // 45 seconds later
+    CHECK(session.countdown_rem_s == 255);
+
+    // Gun sync: round to nearest minute
+    race_sync_countdown(&session, 1, 1000000 + 45 * 1000000LL);
+    CHECK(session.countdown_rem_s == 240); // Synced to 4:00
+
+    printf("all race engine tests passed!\n");
+    return 0;
+}

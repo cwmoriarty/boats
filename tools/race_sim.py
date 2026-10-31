@@ -1,0 +1,559 @@
+#!/usr/bin/env python3
+"""Sailing Race & Handicap Simulator for krbaker/boats.
+
+Simulates a local sailing race with a starting line, windward/leeward marks,
+and a fleet of competing boats with different PHRF handicap ratings.
+
+Broadcasts:
+- NMEA 0183 over TCP port 10110 (and/or UDP port 10110)
+- Own-ship sentences (!AIVDO and $GPRMC)
+- Competitor sentences (!AIVDM Class A/B)
+- Mark / Aid to Navigation sentences (!AIVDM Type 21 AtoN)
+- Live HTTP/WebSocket visualizer dashboard on port 8088
+
+Usage:
+    python3 tools/race_sim.py --lat 47.6005 --lon -122.3550 --port 10110 --web 8088
+"""
+
+import argparse
+import datetime
+import http.server
+import json
+import math
+import os
+import random
+import socket
+import sys
+import threading
+import time
+
+# ---------------------------------------------------------------------------
+# AIS Bitwise Encoding Helpers
+# ---------------------------------------------------------------------------
+
+
+class Bits:
+    def __init__(self):
+        self.bits = []
+
+    def u(self, value, width):
+        value = int(value) & ((1 << width) - 1)
+        self.bits.extend((value >> (width - 1 - i)) & 1 for i in range(width))
+        return self
+
+    def s(self, value, width):
+        return self.u(int(value) & ((1 << width) - 1), width)
+
+    def text(self, value, chars):
+        value = value.upper()[:chars].ljust(chars, "@")
+        for ch in value:
+            c = ord(ch)
+            self.u(c - 64 if c >= 64 else c, 6)
+        return self
+
+    def armour(self):
+        fill = (6 - len(self.bits) % 6) % 6
+        bits = self.bits + [0] * fill
+        out = []
+        for i in range(0, len(bits), 6):
+            v = 0
+            for b in bits[i:i + 6]:
+                v = (v << 1) | b
+            out.append(chr(v + 48 if v < 40 else v + 56))
+        return "".join(out), fill
+
+
+def checksum(body):
+    c = 0
+    for ch in body:
+        c ^= ord(ch)
+    return f"{c:02X}"
+
+
+_seq = 0
+
+
+def nmea_sentences(payload, fill, talker="AIVDM", channel="A"):
+    """Split an armoured payload into NMEA sentences (!AIVDM or !AIVDO)."""
+    global _seq
+    parts = [payload[i:i + 60] for i in range(0, len(payload), 60)] or [""]
+    seq = ""
+    if len(parts) > 1:
+        _seq = (_seq + 1) % 10
+        seq = str(_seq)
+    out = []
+    for i, part in enumerate(parts):
+        f = fill if i == len(parts) - 1 else 0
+        body = f"{talker},{len(parts)},{i + 1},{seq},{channel},{part},{f}"
+        out.append(f"!{body}*{checksum(body)}")
+    return out
+
+
+def make_rmc_sentence(lat, lon, sog_kn, cog_deg):
+    """Generate a standard $GPRMC sentence."""
+    now = datetime.datetime.utcnow()
+    time_str = now.strftime("%H%M%S.00")
+    date_str = now.strftime("%d%m%y")
+
+    lat_abs = abs(lat)
+    lat_deg = int(lat_abs)
+    lat_min = (lat_abs - lat_deg) * 60.0
+    lat_hemi = "N" if lat >= 0 else "S"
+    lat_str = f"{lat_deg:02d}{lat_min:07.4f}"
+
+    lon_abs = abs(lon)
+    lon_deg = int(lon_abs)
+    lon_min = (lon_abs - lon_deg) * 60.0
+    lon_hemi = "E" if lon >= 0 else "W"
+    lon_str = f"{lon_deg:03d}{lon_min:07.4f}"
+
+    body = f"GPRMC,{time_str},A,{lat_str},{lat_hemi},{lon_str},{lon_hemi},{sog_kn:05.1f},{cog_deg:05.1f},{date_str},015.0,W"
+    return f"${body}*{checksum(body)}"
+
+
+# ---------------------------------------------------------------------------
+# Geo & Sailing Maths
+# ---------------------------------------------------------------------------
+
+EARTH_RADIUS_NM = 3440.065
+METERS_PER_NM = 1852.0
+
+
+def geo_distance_nm(lat1, lon1, lat2, lon2):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dlat = math.radians(lat2 - lat1)
+    dlon = math.radians(lon2 - lon1)
+    a = math.sin(dlat / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlon / 2.0) ** 2
+    return 2.0 * EARTH_RADIUS_NM * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
+
+
+def geo_bearing_deg(lat1, lon1, lat2, lon2):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dlon = math.radians(lon2 - lon1)
+    y = math.sin(dlon) * math.cos(p2)
+    x = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dlon)
+    b = math.degrees(math.atan2(y, x))
+    return (b + 360.0) % 360.0
+
+
+def geo_project(lat, lon, brg_deg, dist_nm):
+    p1 = math.radians(lat)
+    l1 = math.radians(lon)
+    brg = math.radians(brg_deg)
+    d = dist_nm / EARTH_RADIUS_NM
+    p2 = math.asin(math.sin(p1) * math.cos(d) + math.cos(p1) * math.sin(d) * math.cos(brg))
+    l2 = l1 + math.atan2(math.sin(brg) * math.sin(d) * math.cos(p1),
+                         math.cos(d) - math.sin(p1) * math.sin(p2))
+    return math.degrees(p2), math.degrees(l2)
+
+
+# ---------------------------------------------------------------------------
+# Boat Model & Simulation Entity
+# ---------------------------------------------------------------------------
+
+
+class SimulatedBoat:
+    def __init__(self, mmsi, sail_no, name, model, phrf, upwind_polar, downwind_polar,
+                 lat, lon, is_own_ship=False):
+        self.mmsi = mmsi
+        self.sail_no = sail_no
+        self.name = name
+        self.model = model
+        self.phrf = phrf
+        self.upwind_polar = upwind_polar      # (target_twa, target_speed)
+        self.downwind_polar = downwind_polar  # (target_twa, target_speed)
+        self.lat = lat
+        self.lon = lon
+        self.sog = 0.0
+        self.cog = 0.0
+        self.heading = 0.0
+        self.is_own_ship = is_own_ship
+        self.starboard_tack = True
+        self.leg = "upwind"  # "upwind" or "downwind"
+        self.dtm = 0.0
+        self.vmc = 0.0
+        self.dist_delta_m = 0.0
+        self.corrected_delta_s = 0.0
+        self.status = "TIE"
+        self.rank = 1
+
+    def step(self, dt, target_lat, target_lon, twd, tws):
+        self.dtm = geo_distance_nm(self.lat, self.lon, target_lat, target_lon)
+        brg_to_mark = geo_bearing_deg(self.lat, self.lon, target_lat, target_lon)
+
+        # Decide tack or gybe based on distance to target layline
+        # Upwind target TWA
+        upwind_twa, upwind_spd = self.upwind_polar
+        downwind_twa, downwind_spd = self.downwind_polar
+
+        if self.leg == "upwind":
+            # Round mark threshold: 0.05 nm (~90 m)
+            if self.dtm < 0.05:
+                self.leg = "downwind"
+
+        if self.leg == "upwind":
+            target_twa = upwind_twa
+            target_spd = upwind_spd * (0.85 + min(tws, 20.0) / 40.0)
+            # Periodic tacking or layline boundary
+            if self.starboard_tack:
+                # Starboard tack: heading = TWD - TWA
+                self.heading = (twd - target_twa + 360.0) % 360.0
+            else:
+                # Port tack: heading = TWD + TWA
+                self.heading = (twd + target_twa + 360.0) % 360.0
+
+            # Tack periodically if crossing course boundaries
+            cross_bearing = (geo_bearing_deg(self.lat, self.lon, target_lat, target_lon) - twd + 540) % 360 - 180
+            if (self.starboard_tack and cross_bearing > 30.0) or (not self.starboard_tack and cross_bearing < -30.0):
+                self.starboard_tack = not self.starboard_tack
+        else:
+            # Downwind
+            target_twa = downwind_twa
+            target_spd = downwind_spd * (0.85 + min(tws, 20.0) / 35.0)
+            if self.starboard_tack:
+                self.heading = (twd - target_twa + 360.0) % 360.0
+            else:
+                self.heading = (twd + target_twa + 360.0) % 360.0
+
+            cross_bearing = (geo_bearing_deg(self.lat, self.lon, target_lat, target_lon) - twd + 540) % 360 - 180
+            if (self.starboard_tack and cross_bearing < -35.0) or (not self.starboard_tack and cross_bearing > 35.0):
+                self.starboard_tack = not self.starboard_tack
+
+        # Small leeway and speed noise
+        leeway = 3.0 if self.starboard_tack else -3.0
+        self.cog = (self.heading + leeway + 360.0) % 360.0
+        self.sog = target_spd * random.uniform(0.97, 1.03)
+
+        # Move boat
+        dist_step_nm = self.sog * (dt / 3600.0)
+        self.lat, self.lon = geo_project(self.lat, self.lon, self.cog, dist_step_nm)
+
+        # Update VMC
+        diff_rad = math.radians(self.cog - brg_to_mark)
+        self.vmc = self.sog * math.cos(diff_rad)
+
+    def encode_ais_position(self):
+        """Generate Type 18 (Class B) or Type 1 (Class A) position report."""
+        talker = "AIVDO" if self.is_own_ship else "AIVDM"
+        b = Bits().u(18, 6).u(0, 2).u(self.mmsi, 30).u(0, 8)
+        b.u(round(self.sog * 10), 10).u(1, 1)
+        b.s(round(self.lon * 600000), 28).s(round(self.lat * 600000), 27)
+        b.u(round(self.cog * 10) % 3600, 12).u(round(self.heading) % 360, 9)
+        b.u(int(time.time()) % 60, 6).u(0, 2).u(1, 1).u(0, 1).u(0, 1).u(0, 1).u(0, 1).u(0, 20)
+        payload, fill = b.armour()
+        return nmea_sentences(payload, fill, talker=talker)
+
+    def encode_ais_static(self):
+        """Generate Type 24 (Class B static data report)."""
+        talker = "AIVDO" if self.is_own_ship else "AIVDM"
+        # Part A: Name
+        b_a = Bits().u(24, 6).u(0, 2).u(self.mmsi, 30).u(0, 2)
+        b_a.text(self.name, 20).u(0, 8)
+        payload_a, fill_a = b_a.armour()
+        out = nmea_sentences(payload_a, fill_a, talker=talker)
+
+        # Part B: Vessel type & dimensions
+        b_b = Bits().u(24, 6).u(0, 2).u(self.mmsi, 30).u(1, 2)
+        b_b.u(36, 8)  # Sailing vessel
+        b_b.text("USA", 3).text(self.sail_no, 4)
+        b_b.u(8, 9).u(2, 9).u(2, 6).u(2, 6).u(0, 6)
+        payload_b, fill_b = b_b.armour()
+        out.extend(nmea_sentences(payload_b, fill_b, talker=talker))
+        return out
+
+
+# ---------------------------------------------------------------------------
+# Regatta Simulation Engine
+# ---------------------------------------------------------------------------
+
+
+class RaceSim:
+    def __init__(self, center_lat=47.6005, center_lon=-122.3550):
+        self.center_lat = center_lat
+        self.center_lon = center_lon
+        self.twd = 0.0          # True Wind Direction (North)
+        self.tws = 12.0         # 12 knots breeze
+        self.wind_shift_t = 0.0
+
+        # Course marks
+        # Start line: Pin and RC Boat
+        self.pin_lat, self.pin_lon = geo_project(center_lat, center_lon, 270.0, 0.15)
+        self.rc_lat, self.rc_lon = geo_project(center_lat, center_lon, 90.0, 0.15)
+
+        # Windward Mark: 1.5 nm North
+        self.windward_lat, self.windward_lon = geo_project(center_lat, center_lon, 0.0, 1.5)
+        # Leeward Mark: 0.1 nm South of start line
+        self.leeward_lat, self.leeward_lon = geo_project(center_lat, center_lon, 180.0, 0.1)
+
+        self.target_lat = self.windward_lat
+        self.target_lon = self.windward_lon
+
+        # Fleet definition:
+        # - Our Boat: J/105 (PHRF 90)
+        # - Velocity: J/105 (PHRF 90)
+        # - Flash: Melges 24 (PHRF 81)
+        # - Warhorse: C&C 35 (PHRF 120)
+        # - Blue Streak: J/24 (PHRF 168)
+        p0_lat, p0_lon = geo_project(center_lat, center_lon, 180.0, 0.05)
+        self.fleet = [
+            SimulatedBoat(368000001, "USA 105", "Our J/105",   "J/105",     90,
+                          (42, 6.4), (142, 7.8), p0_lat, p0_lon, is_own_ship=True),
+            SimulatedBoat(368000002, "USA 42",  "Velocity",    "J/105",     90,
+                          (42, 6.3), (142, 7.7),
+                          *geo_project(p0_lat, p0_lon, 270.0, 0.04)),
+            SimulatedBoat(368000003, "USA 500", "Flash",       "Melges 24", 81,
+                          (41, 6.7), (135, 9.2),
+                          *geo_project(p0_lat, p0_lon, 310.0, 0.06)),
+            SimulatedBoat(368000004, "CAN 99",  "Warhorse",    "C&C 35",    120,
+                          (44, 5.9), (145, 6.9),
+                          *geo_project(p0_lat, p0_lon, 90.0, 0.05)),
+            SimulatedBoat(368000005, "118",     "Blue Streak", "J/24",      168,
+                          (45, 5.3), (148, 6.1),
+                          *geo_project(p0_lat, p0_lon, 120.0, 0.07)),
+        ]
+
+        self.clients = []
+        self.lock = threading.Lock()
+
+    def step(self, dt=1.0):
+        # Oscillate wind by +/- 8 degrees over 90s cycles
+        self.wind_shift_t += dt
+        self.twd = (0.0 + 8.0 * math.sin(self.wind_shift_t / 15.0) + 360.0) % 360.0
+
+        for b in self.fleet:
+            b.step(dt, self.target_lat, self.target_lon, self.twd, self.tws)
+
+        # Calculate handicap standings relative to own boat
+        own = self.fleet[0]
+        for b in self.fleet:
+            if b == own:
+                b.dist_delta_m = 0.0
+                b.corrected_delta_s = 0.0
+                b.status = "TIE"
+                continue
+
+            # Distance ahead (+) or behind (-) along course axis
+            b.dist_delta_m = (b.dtm - own.dtm) * METERS_PER_NM
+
+            # PHRF Time-on-Distance delta:
+            # Own owes competitor: (comp_phrf - own_phrf) * dtm
+            dist_rem_nm = (own.dtm + b.dtm) / 2.0
+            time_allowance_s = (b.phrf - own.phrf) * dist_rem_nm
+
+            own_time_s = (own.dtm / max(own.sog, 0.2)) * 3600.0
+            comp_time_s = (b.dtm / max(b.sog, 0.2)) * 3600.0
+            water_lead_s = comp_time_s - own_time_s
+
+            b.corrected_delta_s = water_lead_s - time_allowance_s
+
+            if b.corrected_delta_s > 15.0:
+                b.status = "SAVING TIME"
+            elif b.corrected_delta_s < -15.0:
+                b.status = "LOSING TIME"
+            else:
+                b.status = "TIE"
+
+        # Fleet ranking
+        ranked = sorted(self.fleet, key=lambda x: x.corrected_delta_s, reverse=True)
+        for i, b in enumerate(ranked, 1):
+            b.rank = i
+
+    def encode_aton_mark(self):
+        """Broadcast Windward mark as an AIS Aid-to-Navigation (Type 21)."""
+        b = Bits().u(21, 6).u(0, 2).u(993680001, 30).u(20, 5)  # Cardinal buoy
+        b.text("WINDWARD MARK", 20).u(1, 1)
+        b.s(round(self.windward_lon * 600000), 28).s(round(self.windward_lat * 600000), 27)
+        b.u(2, 9).u(2, 9).u(2, 6).u(2, 6).u(0, 6)
+        b.u(int(time.time()) % 60, 6).u(0, 1).u(0, 1).u(0, 1).u(0, 1).u(0, 1)
+        payload, fill = b.armour()
+        return nmea_sentences(payload, fill, talker="AIVDM")
+
+    def print_leaderboard(self):
+        os.system('clear' if os.name == 'posix' else 'cls')
+        print("=" * 80)
+        print(f"  SAILING RACE HANDICAP MONITOR & TRACKER  |  Wind: {self.twd:03.0f}° @ {self.tws:.1f} kn")
+        print("=" * 80)
+        print(f" {'Rank':<5} {'Sail #':<10} {'Name':<15} {'Type':<12} {'PHRF':<6} {'SOG':<7} {'DTM':<9} {'Lead':<10} {'Handicap Delta':<14}")
+        print("-" * 80)
+        for b in sorted(self.fleet, key=lambda x: x.rank):
+            marker = " *" if b.is_own_ship else "  "
+            dtm_str = f"{b.dtm:.2f} nm"
+            lead_str = f"{b.dist_delta_m:+6.0f} m" if not b.is_own_ship else "---"
+
+            if b.is_own_ship:
+                delta_str = "OWN SHIP"
+            else:
+                mins = int(abs(b.corrected_delta_s) // 60)
+                secs = int(abs(b.corrected_delta_s) % 60)
+                sign = "+" if b.corrected_delta_s >= 0 else "-"
+                delta_str = f"{sign}{mins}:{secs:02d} ({b.status[:4]})"
+
+            print(f" {b.rank:<5}{marker}{b.sail_no:<8} {b.name:<15} {b.model:<12} {b.phrf:<6} {b.sog:4.1f} kn {dtm_str:<9} {lead_str:<10} {delta_str}")
+        print("=" * 80)
+        print(" [Serving NMEA over TCP/UDP port 10110] | [Web Dashboard on http://localhost:8088]")
+        print(" Press Ctrl+C to stop.")
+
+    def get_state_json(self):
+        return {
+            "twd": self.twd,
+            "tws": self.tws,
+            "course": {
+                "pin": [self.pin_lat, self.pin_lon],
+                "rc": [self.rc_lat, self.rc_lon],
+                "windward": [self.windward_lat, self.windward_lon],
+                "leeward": [self.leeward_lat, self.leeward_lon],
+            },
+            "fleet": [
+                {
+                    "mmsi": b.mmsi,
+                    "sail_no": b.sail_no,
+                    "name": b.name,
+                    "model": b.model,
+                    "phrf": b.phrf,
+                    "lat": b.lat,
+                    "lon": b.lon,
+                    "sog": round(b.sog, 1),
+                    "cog": round(b.cog, 1),
+                    "heading": round(b.heading, 1),
+                    "is_own_ship": b.is_own_ship,
+                    "starboard_tack": b.starboard_tack,
+                    "dtm": round(b.dtm, 2),
+                    "vmc": round(b.vmc, 1),
+                    "dist_delta_m": round(b.dist_delta_m, 0),
+                    "corrected_delta_s": round(b.corrected_delta_s, 0),
+                    "status": b.status,
+                    "rank": b.rank,
+                }
+                for b in self.fleet
+            ]
+        }
+
+
+# ---------------------------------------------------------------------------
+# Network Servers (TCP, UDP, Web Visualizer)
+# ---------------------------------------------------------------------------
+
+sim_instance = None
+
+
+class WebHandler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/api/race":
+            data = json.dumps(sim_instance.get_state_json()).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
+        # Serve static web dashboard
+        html_file = os.path.join(os.path.dirname(__file__), "web_preview", "index.html")
+        if os.path.exists(html_file):
+            with open(html_file, "rb") as f:
+                content = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(content)
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+    def log_message(self, format, *args):
+        pass  # Suppress HTTP log spam
+
+
+def run_tcp_server(sim, port):
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        srv.bind(("", port))
+        srv.listen(5)
+    except Exception as e:
+        print(f"TCP server bind failed: {e}")
+        return
+
+    while True:
+        try:
+            client, _ = srv.accept()
+            with sim.lock:
+                sim.clients.append(client)
+        except Exception:
+            break
+
+
+def main():
+    global sim_instance
+    parser = argparse.ArgumentParser(description="Sailing Race & Handicap Simulator")
+    parser.add_argument("--lat", type=float, default=47.6005, help="Centre latitude (default Seattle)")
+    parser.add_argument("--lon", type=float, default=-122.3550, help="Centre longitude")
+    parser.add_argument("--port", type=int, default=10110, help="TCP NMEA port (default 10110)")
+    parser.add_argument("--udp", type=int, default=10110, help="UDP broadcast port (default 10110)")
+    parser.add_argument("--web", type=int, default=8088, help="Web dashboard port (default 8088)")
+    args = parser.parse_args()
+
+    sim_instance = RaceSim(args.lat, args.lon)
+
+    # Start TCP server
+    t_tcp = threading.Thread(target=run_tcp_server, args=(sim_instance, args.port), daemon=True)
+    t_tcp.start()
+
+    # Start Web visualizer server
+    httpd = http.server.ThreadingHTTPServer(("", args.web), WebHandler)
+    t_web = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t_web.start()
+
+    # UDP socket
+    udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    udp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+
+    step_count = 0
+    try:
+        while True:
+            sim_instance.step(dt=1.0)
+            step_count += 1
+
+            sentences = []
+            # Broadcast Windward mark every 10s
+            if step_count % 10 == 1:
+                sentences.extend(sim_instance.encode_aton_mark())
+
+            # Broadcast boats
+            for b in sim_instance.fleet:
+                sentences.extend(b.encode_ais_position())
+                if step_count % 30 == 1:
+                    sentences.extend(b.encode_ais_static())
+                if b.is_own_ship:
+                    sentences.append(make_rmc_sentence(b.lat, b.lon, b.sog, b.cog))
+
+            # Send to TCP clients
+            data_str = "\r\n".join(sentences) + "\r\n"
+            data_bytes = data_str.encode("ascii")
+
+            with sim_instance.lock:
+                dead = []
+                for c in sim_instance.clients:
+                    try:
+                        c.sendall(data_bytes)
+                    except Exception:
+                        dead.append(c)
+                for d in dead:
+                    sim_instance.clients.remove(d)
+
+            # Send via UDP broadcast
+            try:
+                udp_sock.sendto(data_bytes, ("<broadcast>", args.udp))
+            except Exception:
+                pass
+
+            if step_count % 2 == 0:
+                sim_instance.print_leaderboard()
+
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        print("\nSimulator stopped.")
+
+
+if __name__ == "__main__":
+    main()

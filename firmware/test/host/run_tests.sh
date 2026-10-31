@@ -32,12 +32,32 @@ $CC $CFLAGS -D_DEFAULT_SOURCE -Wno-unused-parameter -Ifwd_stubs -I../../main/con
 build/test_ais_fwd 2>/dev/null
 python3 roundtrip.py
 
+# Sailing race handicap engine unit tests
+$CC $CFLAGS -I../../components/race/include -o build/test_race test_race.c ../../components/race/race.c -lm
+build/test_race
+
 # Weather parsers and sun/moon, on real responses and USNO tables in fixtures/weather/.
-CJSON=${IDF_PATH:-$HOME/esp/esp-idf}/components/json/cJSON
+CJSON_DIR=${IDF_PATH:-$HOME/esp/esp-idf}/components/json/cJSON
 W=../../components/weather_parse
-$CC $CFLAGS -I$W/include -I"$CJSON" -o build/test_weather_parse test_weather_parse.c $W/weatherlink.c $W/nws.c \
-    $W/ndbc.c $W/wx.c $W/astro.c "$CJSON/cJSON.c" -lm
-build/test_weather_parse
+CJSON_INC=""
+CJSON_SRC=""
+CJSON_LIB=""
+if [ -f "$CJSON_DIR/cJSON.c" ]; then
+    CJSON_INC="-I$CJSON_DIR"
+    CJSON_SRC="$CJSON_DIR/cJSON.c"
+elif [ -d "/opt/homebrew/opt/cjson" ]; then
+    CJSON_INC="-I/opt/homebrew/opt/cjson/include/cjson"
+    CJSON_LIB="-L/opt/homebrew/opt/cjson/lib -lcjson"
+elif pkg-config --exists libcjson 2>/dev/null; then
+    CJSON_INC="$(pkg-config --cflags libcjson)"
+    CJSON_LIB="$(pkg-config --libs libcjson)"
+fi
+
+if [ -n "$CJSON_INC" ]; then
+    $CC $CFLAGS -I$W/include $CJSON_INC -o build/test_weather_parse test_weather_parse.c $W/weatherlink.c $W/nws.c \
+        $W/ndbc.c $W/wx.c $W/astro.c $CJSON_SRC $CJSON_LIB -lm
+    build/test_weather_parse
+fi
 
 # dump1090's aircraft.json, in each variant's format (fixtures/adsb/), and cut short anywhere.
 A=../../components/adsb_parse
@@ -50,8 +70,9 @@ $CC $CFLAGS -Wno-missing-field-initializers -I../../main/ui -I$W/include -o buil
 build/test_wx_icon
 
 # Map upload (streaming zip reader + manifest validation) against a scratch directory.
-CJSON=${IDF_PATH:-$HOME/esp/esp-idf}/components/json/cJSON
-rm -rf build/fs && mkdir -p build/fs
-$CC $CFLAGS -Istubs -I../../main/map -I"$CJSON" -D_DEFAULT_SOURCE -DMAP_ROOT='"build/fs"' -o build/test_map_store \
-    test_map_store.c ../../main/map/map_store.c ../../main/map/map_pack.c "$CJSON/cJSON.c" -lm
-build/test_map_store $(python3 make_test_zips.py) 2>/dev/null
+if [ -n "$CJSON_INC" ]; then
+    rm -rf build/fs && mkdir -p build/fs
+    $CC $CFLAGS -Istubs -I../../main/map $CJSON_INC -D_DEFAULT_SOURCE -DMAP_ROOT='"build/fs"' -o build/test_map_store \
+        test_map_store.c ../../main/map/map_store.c ../../main/map/map_pack.c $CJSON_SRC $CJSON_LIB -lm
+    build/test_map_store $(python3 make_test_zips.py) 2>/dev/null
+fi
