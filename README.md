@@ -17,6 +17,7 @@ mapbuilder/      Python tool that renders NOAA ENC charts into a map set for the
 tools/ais_sim.py AIS test server (simulated traffic or replay of a capture)
 tools/race_sim.py Sailing race simulator with real Manchester Yacht Club PHRF fleet
 tools/web_preview/ 800×800 circular tactical cockpit display simulator
+tools/web_preview/phone.html Responsive rectangular phone companion web app
 ```
 
 ## Using the display
@@ -206,6 +207,30 @@ A pure browser-based reproduction of the 800×800 circular Waveshare touchscreen
   * Tap left bubble or click **Handicap Table** for full fleet scratch sheet.
   * Tap right bubble or click **Course-Up** to toggle Course-Up and North-Up modes.
 
+### 4. Rectangular Phone Companion (`tools/web_preview/phone.html`)
+
+A mobile-first web application designed specifically for crew on the rail, tacticians, and spectators viewing the race on smartphones in a **rectangular viewport**:
+
+* **Mobile-Optimized Rectangular Tactical Chart**:
+  * Clean rectangular canvas sized to mobile screens with auto-zoom framing.
+  * Shows own boat (*Kahala*), competitors, laylines, wind arrow, and start line.
+  * One-tap Course-Up vs. North-Up orientation toggle.
+* **Heads-Up Live Telemetry**:
+  * Real-time grid: Rank (`P1/5`), SOG, VMC to mark, True Wind (`010° @ 14k`), and Starboard/Port tack indicator.
+  * F1 / SailGP interval banner showing immediate ahead and behind deltas.
+* **Full Fleet Handicap Standings**:
+  * Dedicated leaderboard tab listing all boats in corrected time order.
+  * Color-coded status badges: **SAVING TIME** (green), **LOSING TIME** (red), **TIE** (yellow), and **OWN BOAT** (cyan).
+  * PHRF-NE ratings, DTM, water lead in meters, and corrected seconds delta.
+* **Pre-Start Gun Assistant**:
+  * Full-screen 5-minute countdown clock.
+  * Large touch-friendly **SYNC GUN** button (rounds to nearest minute).
+  * Line bias favored end (Pin vs. RC in degrees and meters) and time-to-burn calculator.
+* **HTTP Telemetry Feed**:
+  * Automatically polls `/api/race` from the Python simulator or ESP32 Wi-Fi HTTP server.
+  * Built-in host/IP input drawer to connect to any device IP on the boat's Wi-Fi network.
+  * Graceful fallback to autonomous simulation mode when offline.
+
 ### Running the Simulator & Cockpit
 
 1. **Launch the Regatta Simulator**:
@@ -215,9 +240,11 @@ A pure browser-based reproduction of the 800×800 circular Waveshare touchscreen
    * Outputs a live ASCII terminal leaderboard.
    * Serves NMEA 0183 on TCP and UDP port 10110.
    * Serves live telemetry API at `http://localhost:8088/api/race`.
+   * Serves phone companion at `http://localhost:8088/phone` or `http://localhost:8088/phone.html`.
 
-2. **Open the 800×800 Cockpit Display**:
-   Open `tools/web_preview/index.html` in any browser, or visit `http://localhost:8088` while `race_sim.py` is running.
+2. **Open the Displays**:
+   * **800×800 Round Display Cockpit**: Visit `http://localhost:8088` (or open `tools/web_preview/index.html`).
+   * **Mobile Phone Companion**: Visit `http://<your-ip>:8088/phone` on your smartphone (or open `tools/web_preview/phone.html`).
 
 3. **Run Host Unit Tests**:
    ```sh

@@ -448,6 +448,20 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
 
+        # Serve mobile / phone companion
+        clean_path = self.path.split("?")[0]
+        if clean_path in ("/phone", "/phone.html", "/mobile"):
+            phone_file = os.path.join(os.path.dirname(__file__), "web_preview", "phone.html")
+            if os.path.exists(phone_file):
+                with open(phone_file, "rb") as f:
+                    content = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(content)
+                return
+
         # Serve static web dashboard
         html_file = os.path.join(os.path.dirname(__file__), "web_preview", "index.html")
         if os.path.exists(html_file):
