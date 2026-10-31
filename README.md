@@ -207,29 +207,26 @@ A pure browser-based reproduction of the 800×800 circular Waveshare touchscreen
   * Tap left bubble or click **Handicap Table** for full fleet scratch sheet.
   * Tap right bubble or click **Course-Up** to toggle Course-Up and North-Up modes.
 
-### 4. Rectangular Phone Companion (`tools/web_preview/phone.html`)
+### 4. Rectangular Phone Companion & Standalone Utility (`tools/web_preview/phone.html`)
 
-A mobile-first web application designed specifically for crew on the rail, tacticians, and spectators viewing the race on smartphones in a **rectangular viewport**:
+A mobile-first web application designed specifically for crew on the rail, tacticians, and spectators viewing the race on smartphones in a **rectangular viewport**. It functions both as an HTTP telemetry display connected to the boat's instruments and as a **fully functional standalone race calculator if the ESP32 is offline or doesn't exist**:
 
+* **Standalone Phone GPS & Compass Mode**:
+  * Uses the smartphone's built-in GPS (`navigator.geolocation`) and orientation sensors for real-time SOG, COG, live VMC to the mark, and Starboard/Port tack detection without needing external hardware.
+* **Interactive PHRF Handicap What-If Calculator**:
+  * Standalone time allowance solver for both **Time-on-Distance (ToD)** and **Time-on-Time (ToT)**.
+  * Target Deadline Solver: Enter a competitor's elapsed or finish time, and it calculates your exact required finish time and target average SOG to beat them on corrected time.
+* **Start Line Bias GPS Ping Tool**:
+  * Ping the RC Boat and Pin End directly with your phone's GPS while sailing the line.
+  * Calculates line length in meters and boat lengths, square wind angle, favored end, degree bias, and advantage in meters with tactical start recommendations.
+* **Audio Starting Sequence Horns**:
+  * Synthesizes starting horn blasts and countdown beeps using the Web Audio API at 5-min, 4-min, 1-min, and final 5-second countdown to the gun. Includes 1-touch **SYNC GUN**.
+* **Fleet Manager & Custom Boat Editor**:
+  * Add, edit, and adjust custom boats, sail numbers, and PHRF ratings directly from the phone. Pre-loaded with the Manchester Yacht Club fleet and saved to `localStorage`.
 * **Mobile-Optimized Rectangular Tactical Chart**:
-  * Clean rectangular canvas sized to mobile screens with auto-zoom framing.
-  * Shows own boat (*Kahala*), competitors, laylines, wind arrow, and start line.
-  * One-tap Course-Up vs. North-Up orientation toggle.
-* **Heads-Up Live Telemetry**:
-  * Real-time grid: Rank (`P1/5`), SOG, VMC to mark, True Wind (`010° @ 14k`), and Starboard/Port tack indicator.
-  * F1 / SailGP interval banner showing immediate ahead and behind deltas.
-* **Full Fleet Handicap Standings**:
-  * Dedicated leaderboard tab listing all boats in corrected time order.
-  * Color-coded status badges: **SAVING TIME** (green), **LOSING TIME** (red), **TIE** (yellow), and **OWN BOAT** (cyan).
-  * PHRF-NE ratings, DTM, water lead in meters, and corrected seconds delta.
-* **Pre-Start Gun Assistant**:
-  * Full-screen 5-minute countdown clock.
-  * Large touch-friendly **SYNC GUN** button (rounds to nearest minute).
-  * Line bias favored end (Pin vs. RC in degrees and meters) and time-to-burn calculator.
-* **HTTP Telemetry Feed**:
-  * Automatically polls `/api/race` from the Python simulator or ESP32 Wi-Fi HTTP server.
-  * Built-in host/IP input drawer to connect to any device IP on the boat's Wi-Fi network.
-  * Graceful fallback to autonomous simulation mode when offline.
+  * Clean rectangular canvas sized to mobile screens with auto-zoom framing, range rings, laylines, and Course-Up / North-Up toggle.
+* **HTTP Telemetry Feed & Automatic Fallback**:
+  * Connects via HTTP polling to `/api/race` when an ESP32 or Python simulator is available, with instant fallback to autonomous or phone-sensor mode when offline.
 
 ### Running the Simulator & Cockpit
 

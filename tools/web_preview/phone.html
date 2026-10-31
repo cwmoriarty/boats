@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Tactical Sailing Companion</title>
+  <title>Tactical Sailing Companion &amp; Handicap Calculator</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -17,7 +17,7 @@
       display: flex;
       flex-direction: column;
       padding-top: env(safe-area-inset-top, 0px);
-      padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 64px);
+      padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 68px);
     }
 
     /* Top App Bar */
@@ -48,8 +48,31 @@
     }
     .status-dot { width: 8px; height: 8px; border-radius: 50%; }
     .dot-live { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+    .dot-gps  { background: #38bdf8; box-shadow: 0 0 8px #38bdf8; }
     .dot-demo { background: #eab308; }
     .dot-off  { background: #ef4444; }
+
+    /* Source Selector Bar */
+    .source-bar {
+      background: #0f172a;
+      border-bottom: 1px solid #1e293b;
+      padding: 6px 14px;
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+    }
+    .source-chip {
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #94a3b8;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 14px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .source-chip.active { background: #0284c7; border-color: #38bdf8; color: #fff; }
 
     /* Main Container */
     main.view-container {
@@ -58,7 +81,7 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
-      max-width: 520px;
+      max-width: 540px;
       margin: 0 auto;
       width: 100%;
     }
@@ -128,7 +151,7 @@
     }
     canvas#chartCanvas {
       width: 100%;
-      height: 360px;
+      height: 350px;
       display: block;
       background: #0d131d;
     }
@@ -183,7 +206,7 @@
     .fleet-delta.own    { color: #38bdf8; font-size: 0.8rem; }
     .fleet-lead  { font-size: 0.7rem; color: #cbd5e1; }
 
-    /* Pre-Start Card */
+    /* Start Clock */
     .start-clock {
       text-align: center;
       padding: 16px 0;
@@ -213,6 +236,31 @@
     }
     .sync-btn:active { background: #0369a1; transform: scale(0.98); }
 
+    /* Forms & Inputs */
+    .form-group { margin-bottom: 12px; }
+    .form-label { font-size: 0.72rem; color: #94a3b8; margin-bottom: 5px; display: block; text-transform: uppercase; }
+    .form-input {
+      width: 100%;
+      background: #1e293b;
+      border: 1px solid #334155;
+      padding: 9px 12px;
+      color: #fff;
+      border-radius: 8px;
+      font-size: 0.9rem;
+    }
+    .form-input:focus { outline: none; border-color: #38bdf8; }
+
+    /* Calculator Result Card */
+    .calc-result {
+      background: #0f172a;
+      border: 1px solid #38bdf8;
+      border-radius: 12px;
+      padding: 14px;
+      margin-top: 10px;
+    }
+    .calc-val { font-size: 1.5rem; font-weight: 700; color: #4ade80; font-family: monospace; }
+    .calc-desc { font-size: 0.8rem; color: #cbd5e1; margin-top: 4px; line-height: 1.4; }
+
     /* Bottom Navigation Bar */
     nav.bottom-nav {
       position: fixed;
@@ -231,53 +279,17 @@
       background: transparent;
       border: none;
       color: #94a3b8;
-      font-size: 0.68rem;
+      font-size: 0.65rem;
       font-weight: 600;
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 3px;
       cursor: pointer;
-      padding: 4px 14px;
+      padding: 4px 10px;
     }
     .nav-tab.active { color: #38bdf8; }
     .nav-icon { font-size: 1.15rem; }
-
-    /* Settings modal / drawer */
-    .drawer {
-      display: none;
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,0.7);
-      backdrop-filter: blur(4px);
-      z-index: 100;
-      justify-content: center;
-      align-items: flex-end;
-    }
-    .drawer.active { display: flex; }
-    .drawer-content {
-      background: #111827;
-      width: 100%;
-      max-width: 520px;
-      border-top-left-radius: 20px;
-      border-top-right-radius: 20px;
-      padding: 20px;
-      border: 1px solid #334155;
-      border-bottom: none;
-      animation: slideUp 0.2s ease-out;
-    }
-    @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
-    .form-group { margin-bottom: 14px; }
-    .form-label { font-size: 0.75rem; color: #94a3b8; margin-bottom: 6px; display: block; }
-    .form-input {
-      width: 100%;
-      background: #1e293b;
-      border: 1px solid #334155;
-      padding: 10px 12px;
-      color: #fff;
-      border-radius: 8px;
-      font-size: 0.9rem;
-    }
   </style>
 </head>
 <body>
@@ -285,14 +297,21 @@
   <!-- Top Navigation Bar -->
   <header class="app-bar">
     <div class="app-brand">
-      <span class="app-title">MYC Tactical Companion</span>
-      <span class="app-subtitle">Manchester YC • Patton Bowl</span>
+      <span class="app-title">Tactical Sailing Companion</span>
+      <span class="app-subtitle">Standalone Race &amp; Handicap Engine</span>
     </div>
-    <div id="btn-status" class="app-status" onclick="openDrawer()">
+    <div id="btn-status" class="app-status" onclick="switchTab('settings')">
       <span id="status-dot" class="status-dot dot-demo"></span>
       <span id="status-label">Autonomous</span>
     </div>
   </header>
+
+  <!-- Source Mode Selector -->
+  <div class="source-bar">
+    <button id="chip-gps" class="source-chip" onclick="setMode('gps')">🛰️ Phone GPS</button>
+    <button id="chip-http" class="source-chip" onclick="setMode('http')">📡 ESP32 HTTP</button>
+    <button id="chip-demo" class="source-chip active" onclick="setMode('demo')">🎮 Regatta Demo</button>
+  </div>
 
   <!-- Main View Container -->
   <main class="view-container">
@@ -357,7 +376,7 @@
 
       <!-- Rectangular Tactical Chart -->
       <div class="card canvas-card" style="margin-top:4px;">
-        <canvas id="chartCanvas" width="500" height="360"></canvas>
+        <canvas id="chartCanvas" width="500" height="350"></canvas>
         <div class="canvas-ctrls">
           <button id="btn-chart-orient" class="ctrl-btn active" onclick="toggleOrient()">Course-Up</button>
           <button id="btn-chart-zoom" class="ctrl-btn active" onclick="toggleAutoZoom()">Auto-Zoom</button>
@@ -377,12 +396,75 @@
       </div>
     </div>
 
-    <!-- TAB 3: START LINE ASSISTANT -->
+    <!-- TAB 3: STANDALONE PHRF CALCULATOR -->
+    <div id="tab-calc" class="tab-pane" style="display:none;">
+      <div class="card">
+        <div class="card-title">
+          <span>PHRF Handicap What-If Calculator</span>
+          <span style="color:#38bdf8;">STANDALONE</span>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Competitor Boat</label>
+          <select id="calc-comp-select" class="form-input" onchange="loadSelectedComp()">
+            <!-- Populated dynamically -->
+          </select>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div class="form-group">
+            <label class="form-label">Our PHRF</label>
+            <input id="calc-own-phrf" type="number" class="form-input" value="108" oninput="runCalculator()">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Their PHRF</label>
+            <input id="calc-comp-phrf" type="number" class="form-input" value="69" oninput="runCalculator()">
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1.2fr 1fr; gap:8px;">
+          <div class="form-group">
+            <label class="form-label">Course Distance (nm)</label>
+            <input id="calc-dist" type="number" step="0.1" class="form-input" value="4.8" oninput="runCalculator()">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Formula</label>
+            <select id="calc-formula" class="form-input" onchange="runCalculator()">
+              <option value="tod">Time-on-Dist</option>
+              <option value="tot">Time-on-Time</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Calculated Allowance -->
+        <div class="calc-result">
+          <div style="font-size:0.75rem; color:#94a3b8; text-transform:uppercase;">Time Allowance</div>
+          <div id="calc-allowance-val" class="calc-val">+3m 07s</div>
+          <div id="calc-allowance-desc" class="calc-desc">Osprey owes Kahala 39 s/nm. Over 4.8 nm, they must beat you by at least 3m 07s on water.</div>
+        </div>
+
+        <!-- Target Deadline Calculator -->
+        <div style="margin-top:14px; border-top:1px solid #1e293b; padding-top:10px;">
+          <label class="form-label">Their Projected Finish / Elapsed Time</label>
+          <div style="display:flex; gap:8px;">
+            <input id="calc-comp-time" type="text" class="form-input" value="00:52:00" placeholder="HH:MM:SS" oninput="runCalculator()">
+            <button class="ctrl-btn" style="padding:0 12px;" onclick="setCompTimeNow()">Now</button>
+          </div>
+          <div id="calc-deadline-box" class="calc-result" style="border-color:#4ade80; margin-top:8px;">
+            <div style="font-size:0.75rem; color:#94a3b8; text-transform:uppercase;">Your Deadline to Beat Them</div>
+            <div id="calc-deadline-val" class="calc-val" style="color:#38bdf8;">00:55:07</div>
+            <div id="calc-deadline-desc" class="calc-desc">You must finish before 00:55:07 to win on corrected time (Target avg SOG: 5.2 kn).</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: START LINE ASSISTANT -->
     <div id="tab-start" class="tab-pane" style="display:none;">
       <div class="card">
         <div class="card-title">
-          <span>5-Minute Starting Sequence</span>
-          <span>Gales Ledge</span>
+          <span>Starting Sequence &amp; Gun</span>
+          <button id="btn-sound" class="ctrl-btn active" onclick="toggleSound()">🔊 Sound ON</button>
         </div>
         <div class="start-clock">
           <div id="phone-timer" class="clock-digits">04:32</div>
@@ -390,13 +472,23 @@
         </div>
         <button class="sync-btn" onclick="syncGun()">SYNC GUN (Round Minute)</button>
         <div style="margin-top:10px; display:flex; gap:8px;">
-          <button class="ctrl-btn" style="flex:1; padding:8px;" onclick="resetTimer(300)">Reset 5 Min</button>
+          <button class="ctrl-btn" style="flex:1; padding:8px;" onclick="resetTimer(300)">5 Min</button>
+          <button class="ctrl-btn" style="flex:1; padding:8px;" onclick="resetTimer(240)">4 Min</button>
           <button class="ctrl-btn" style="flex:1; padding:8px;" onclick="resetTimer(60)">1 Min Final</button>
         </div>
       </div>
 
+      <!-- Line Bias Ping Tool -->
       <div class="card" style="margin-top:8px;">
-        <div class="card-title">Start Line Bias &amp; Burn</div>
+        <div class="card-title">
+          <span>Start Line Bias (Ping Marks)</span>
+          <span style="color:#38bdf8;">GPS TOOL</span>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+          <button class="ctrl-btn" style="padding:10px;" onclick="pingMark('rc')">📍 Ping RC Boat (Here)</button>
+          <button class="ctrl-btn" style="padding:10px;" onclick="pingMark('pin')">📍 Ping Pin End (Here)</button>
+        </div>
+
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
           <div class="metric-tile" style="text-align:left;">
             <div class="metric-lbl">Favored End</div>
@@ -409,28 +501,44 @@
             <div id="line-burn" class="metric-sub" style="color:#4ade80;">Burn: +8s</div>
           </div>
         </div>
+        <div id="bias-tactics-text" style="font-size:0.75rem; color:#94a3b8; margin-top:8px; line-height:1.4;">
+          Line is 185m long. Wind 010° favors the Pin end by ~1.2 boat lengths. Start on Port tack approach near Pin.
+        </div>
       </div>
     </div>
 
-    <!-- TAB 4: SETTINGS & CONNECTION -->
+    <!-- TAB 5: SETTINGS & STANDALONE FLEET EDITOR -->
     <div id="tab-settings" class="tab-pane" style="display:none;">
       <div class="card">
-        <div class="card-title">Telemetry Connection</div>
+        <div class="card-title">Telemetry &amp; Sensor Settings</div>
+
         <div class="form-group">
-          <label class="form-label">Data Feed Mode</label>
-          <select id="sel-feed-mode" class="form-input" onchange="changeFeedMode()">
-            <option value="http">Live HTTP Polling (/api/race)</option>
-            <option value="auto">Autonomous Demo Mode</option>
-          </select>
+          <label class="form-label">Phone GPS Sensor Status</label>
+          <div style="display:flex; justify-content:space-between; align-items:center; background:#1e293b; padding:8px 12px; border-radius:8px;">
+            <span id="gps-sensor-status" style="font-size:0.85rem; color:#94a3b8;">GPS Idle (Off)</span>
+            <button id="btn-toggle-gps" class="ctrl-btn active" onclick="toggleGPS()">Enable GPS</button>
+          </div>
         </div>
-        <div class="form-group">
-          <label class="form-label">Server Host / IP</label>
-          <input id="inp-server-url" type="text" class="form-input" value="" placeholder="e.g. http://192.168.4.1 or :8088">
+
+        <div class="form-group" style="margin-top:10px;">
+          <label class="form-label">ESP32 Server URL (Optional)</label>
+          <input id="inp-server-url" type="text" class="form-input" value="" placeholder="http://192.168.4.1 or :8088">
         </div>
-        <button class="sync-btn" style="padding:10px;" onclick="saveConnectionSettings()">Apply &amp; Reconnect</button>
-        <div style="margin-top:16px; border-top:1px solid #1e293b; padding-top:12px;">
-          <a href="/" style="display:block; text-align:center; color:#38bdf8; font-size:0.85rem; text-decoration:none;">Open 800×800 Round Cockpit HUD ↗</a>
+        <button class="ctrl-btn" style="width:100%; padding:9px;" onclick="saveServerUrl()">Connect to Server</button>
+      </div>
+
+      <!-- Fleet Editor -->
+      <div class="card" style="margin-top:8px;">
+        <div class="card-title">
+          <span>Manage Regatta Fleet</span>
+          <button class="ctrl-btn" onclick="openAddBoatModal()">+ Add Boat</button>
         </div>
+        <div id="manage-fleet-list"></div>
+      </div>
+
+      <!-- Links -->
+      <div class="card" style="margin-top:8px; text-align:center;">
+        <a href="/" style="color:#38bdf8; font-size:0.85rem; text-decoration:none;">Open 800×800 Round Cockpit HUD ↗</a>
       </div>
     </div>
 
@@ -446,9 +554,13 @@
       <span class="nav-icon">🏆</span>
       <span>Fleet</span>
     </button>
+    <button class="nav-tab" onclick="switchTab('calc')">
+      <span class="nav-icon">🧮</span>
+      <span>Calc</span>
+    </button>
     <button class="nav-tab" onclick="switchTab('start')">
       <span class="nav-icon">⏱️</span>
-      <span>Start Gun</span>
+      <span>Start</span>
     </button>
     <button class="nav-tab" onclick="switchTab('settings')">
       <span class="nav-icon">⚙️</span>
@@ -458,15 +570,37 @@
 
   <script>
     let activeTab = 'tactics';
-    let feedMode = 'http'; // 'http' or 'auto'
+    let currentMode = 'demo'; // 'demo', 'gps', 'http'
     let serverBase = '';
     let isLiveConnected = false;
     let courseUp = true;
     let autoZoom = true;
     let currentRadiusNm = 0.55;
     let countdownSec = 272;
+    let soundEnabled = true;
+    let audioCtx = null;
+    let gpsWatchId = null;
+    let gpsActive = false;
 
     // Manchester Yacht Club Fleet State
+    const DEFAULT_FLEET = [
+      { mmsi: 368000001, sail_no: "USA 228", name: "Kahala", model: "Sabre 36-2", phrf: 108,
+        lat: 42.5585, lon: -70.7715, sog: 6.5, cog: 328.0, heading: 332.0, is_own_ship: true,
+        starboard_tack: true, dtm: 0.69, vmc: 5.9, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 1 },
+      { mmsi: 368000002, sail_no: "USA 32767", name: "Osprey", model: "C&C 44", phrf: 69,
+        lat: 42.5608, lon: -70.7735, sog: 7.2, cog: 330.0, heading: 334.0, is_own_ship: false,
+        starboard_tack: true, dtm: 0.58, vmc: 6.6, dist_delta_m: 200, corrected_delta_s: 18, status: "SAVING TIME", rank: 2 },
+      { mmsi: 368000003, sail_no: "USA 73335", name: "Mischief", model: "Frers 38", phrf: 81,
+        lat: 42.5592, lon: -70.7695, sog: 6.9, cog: 48.0, heading: 44.0, is_own_ship: false,
+        starboard_tack: false, dtm: 0.66, vmc: 6.1, dist_delta_m: 55, corrected_delta_s: -26, status: "LOSING TIME", rank: 3 },
+      { mmsi: 368000004, sail_no: "USA 30493", name: "Incentive", model: "Peterson 34", phrf: 120,
+        lat: 42.5570, lon: -70.7705, sog: 6.1, cog: 329.0, heading: 333.0, is_own_ship: false,
+        starboard_tack: true, dtm: 0.78, vmc: 5.5, dist_delta_m: -165, corrected_delta_s: 34, status: "SAVING TIME", rank: 4 },
+      { mmsi: 368000005, sail_no: "USA 227", name: "Puffin", model: "Pearson 10M", phrf: 150,
+        lat: 42.5552, lon: -70.7725, sog: 5.4, cog: 46.0, heading: 42.0, is_own_ship: false,
+        starboard_tack: false, dtm: 0.89, vmc: 4.7, dist_delta_m: -370, corrected_delta_s: -14, status: "TIE", rank: 5 },
+    ];
+
     let state = {
       twd: 10.0,
       tws: 14.0,
@@ -476,36 +610,128 @@
         windward: [42.5700, -70.7720],
         leeward: [42.5450, -70.7720]
       },
-      fleet: [
-        { mmsi: 368000001, sail_no: "USA 228", name: "Kahala", model: "Sabre 36-2", phrf: 108,
-          lat: 42.5585, lon: -70.7715, sog: 6.5, cog: 328.0, heading: 332.0, is_own_ship: true,
-          starboard_tack: true, dtm: 0.69, vmc: 5.9, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 1 },
-        { mmsi: 368000002, sail_no: "USA 32767", name: "Osprey", model: "C&C 44", phrf: 69,
-          lat: 42.5608, lon: -70.7735, sog: 7.2, cog: 330.0, heading: 334.0, is_own_ship: false,
-          starboard_tack: true, dtm: 0.58, vmc: 6.6, dist_delta_m: 200, corrected_delta_s: 18, status: "SAVING TIME", rank: 2 },
-        { mmsi: 368000003, sail_no: "USA 73335", name: "Mischief", model: "Frers 38", phrf: 81,
-          lat: 42.5592, lon: -70.7695, sog: 6.9, cog: 48.0, heading: 44.0, is_own_ship: false,
-          starboard_tack: false, dtm: 0.66, vmc: 6.1, dist_delta_m: 55, corrected_delta_s: -26, status: "LOSING TIME", rank: 3 },
-        { mmsi: 368000004, sail_no: "USA 30493", name: "Incentive", model: "Peterson 34", phrf: 120,
-          lat: 42.5570, lon: -70.7705, sog: 6.1, cog: 329.0, heading: 333.0, is_own_ship: false,
-          starboard_tack: true, dtm: 0.78, vmc: 5.5, dist_delta_m: -165, corrected_delta_s: 34, status: "SAVING TIME", rank: 4 },
-        { mmsi: 368000005, sail_no: "USA 227", name: "Puffin", model: "Pearson 10M", phrf: 150,
-          lat: 42.5552, lon: -70.7725, sog: 5.4, cog: 46.0, heading: 42.0, is_own_ship: false,
-          starboard_tack: false, dtm: 0.89, vmc: 4.7, dist_delta_m: -370, corrected_delta_s: -14, status: "TIE", rank: 5 },
-      ]
+      fleet: JSON.parse(localStorage.getItem('myc_custom_fleet')) || DEFAULT_FLEET
     };
 
+    // Mode Switching
+    function setMode(mode) {
+      currentMode = mode;
+      document.getElementById('chip-gps').classList.toggle('active', mode === 'gps');
+      document.getElementById('chip-http').classList.toggle('active', mode === 'http');
+      document.getElementById('chip-demo').classList.toggle('active', mode === 'demo');
+
+      if (mode === 'gps') {
+        enablePhoneGPS();
+        document.getElementById('status-dot').className = 'status-dot dot-gps';
+        document.getElementById('status-label').innerText = 'Phone GPS';
+      } else if (mode === 'http') {
+        disablePhoneGPS();
+        pollServer();
+      } else {
+        disablePhoneGPS();
+        document.getElementById('status-dot').className = 'status-dot dot-demo';
+        document.getElementById('status-label').innerText = 'Autonomous';
+      }
+    }
+
+    // Phone GPS implementation
+    function enablePhoneGPS() {
+      if (!navigator.geolocation) {
+        alert("Geolocation not supported by this browser.");
+        setMode('demo');
+        return;
+      }
+      gpsWatchId = navigator.geolocation.watchPosition((pos) => {
+        gpsActive = true;
+        const coords = pos.coords;
+        const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+        own.lat = coords.latitude;
+        own.lon = coords.longitude;
+        if (coords.speed !== null && !isNaN(coords.speed)) {
+          own.sog = coords.speed * 1.94384; // m/s to kn
+        }
+        if (coords.heading !== null && !isNaN(coords.heading)) {
+          own.cog = coords.heading;
+          own.heading = coords.heading;
+        }
+
+        // Compute DTM & VMC live to windward mark
+        own.dtm = geoDistNm(own.lat, own.lon, state.course.windward[0], state.course.windward[1]);
+        const brgToMark = (Math.atan2(
+          state.course.windward[1] - own.lon,
+          state.course.windward[0] - own.lat
+        ) * 180 / Math.PI + 360) % 360;
+        const diffRad = ((own.cog - brgToMark) * Math.PI) / 180;
+        own.vmc = own.sog * Math.cos(diffRad);
+
+        document.getElementById('gps-sensor-status').innerText = `Active (±${Math.round(coords.accuracy)}m)`;
+        document.getElementById('btn-toggle-gps').innerText = 'Disable GPS';
+        updateHUD();
+      }, (err) => {
+        document.getElementById('gps-sensor-status').innerText = `GPS Error: ${err.message}`;
+      }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 5000 });
+    }
+
+    function disablePhoneGPS() {
+      if (gpsWatchId !== null) {
+        navigator.geolocation.clearWatch(gpsWatchId);
+        gpsWatchId = null;
+      }
+      gpsActive = false;
+      document.getElementById('gps-sensor-status').innerText = 'GPS Idle (Off)';
+      document.getElementById('btn-toggle-gps').innerText = 'Enable GPS';
+    }
+
+    function toggleGPS() {
+      if (gpsActive) {
+        setMode('demo');
+      } else {
+        setMode('gps');
+      }
+    }
+
+    // Audio tone generator for start gun sequence
+    function playBeep(freq = 880, duration = 0.25, type = "sine") {
+      if (!soundEnabled) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {}
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      const btn = document.getElementById('btn-sound');
+      btn.innerText = soundEnabled ? "🔊 Sound ON" : "🔇 Sound OFF";
+      btn.classList.toggle('active', soundEnabled);
+      if (soundEnabled) playBeep(660, 0.2);
+    }
+
+    // Navigation Tabs
     function switchTab(name) {
       activeTab = name;
       document.querySelectorAll('.tab-pane').forEach(el => el.style.display = 'none');
       const target = document.getElementById(`tab-${name}`);
       if (target) target.style.display = 'block';
 
-      const tabs = ['tactics', 'leaderboard', 'start', 'settings'];
+      const tabs = ['tactics', 'leaderboard', 'calc', 'start', 'settings'];
       document.querySelectorAll('.nav-tab').forEach((el, idx) => {
         el.classList.toggle('active', tabs[idx] === name);
       });
+
       if (name === 'leaderboard') renderFleetList();
+      if (name === 'calc') initCalcTab();
+      if (name === 'settings') renderFleetManager();
     }
 
     function toggleOrient() {
@@ -528,15 +754,18 @@
       toggleAutoZoom();
     }
 
+    // Starting Gun & Timer
     function syncGun() {
       countdownSec = Math.round(countdownSec / 60) * 60;
       if (countdownSec <= 0) countdownSec = 60;
       updateTimerDisplay();
+      playBeep(880, 0.4, "triangle");
     }
 
     function resetTimer(s) {
       countdownSec = s;
       updateTimerDisplay();
+      playBeep(580, 0.3);
     }
 
     function updateTimerDisplay() {
@@ -545,23 +774,139 @@
       const txt = `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
       const el = document.getElementById('phone-timer');
       if (el) el.innerText = txt;
-    }
 
-    function openDrawer() {
-      switchTab('settings');
-    }
-
-    function changeFeedMode() {
-      feedMode = document.getElementById('sel-feed-mode').value;
-    }
-
-    function saveConnectionSettings() {
-      serverBase = document.getElementById('inp-server-url').value.trim();
-      if (serverBase && !serverBase.startsWith('http')) {
-        serverBase = 'http://' + serverBase;
+      // Audio beeps at key countdown moments
+      if (countdownSec === 300 || countdownSec === 240 || countdownSec === 60) {
+        playBeep(440, 1.2, "sawtooth"); // Horn blast
+      } else if (countdownSec <= 5 && countdownSec > 0) {
+        playBeep(880, 0.15, "sine"); // Final countdown beeps
+      } else if (countdownSec === 0) {
+        playBeep(440, 2.0, "sawtooth"); // Gun blast!
       }
-      switchTab('tactics');
-      pollServer();
+    }
+
+    // Start Line Ping Tool
+    function pingMark(type) {
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      if (type === 'rc') {
+        state.course.rc = [own.lat, own.lon];
+        alert(`📍 RC Boat recorded at ${own.lat.toFixed(5)}, ${own.lon.toFixed(5)}`);
+      } else {
+        state.course.pin = [own.lat, own.lon];
+        alert(`📍 Pin End recorded at ${own.lat.toFixed(5)}, ${own.lon.toFixed(5)}`);
+      }
+      computeLineBias();
+    }
+
+    function computeLineBias() {
+      const pin = state.course.pin;
+      const rc  = state.course.rc;
+      const lineDistM = geoDistNm(pin[0], pin[1], rc[0], rc[1]) * 1852.0;
+
+      // Line angle
+      const dLon = rc[1] - pin[1];
+      const dLat = rc[0] - pin[0];
+      const lineBrg = (Math.atan2(dLon, dLat) * 180 / Math.PI + 360) % 360;
+      const squareAngle = (lineBrg + 90) % 360;
+
+      // Bias angle
+      let diff = (state.twd - squareAngle + 540) % 360 - 180;
+      const favoredPin = diff > 0;
+      const biasDeg = Math.abs(Math.round(diff));
+      const advM = Math.round(lineDistM * Math.abs(Math.sin(diff * Math.PI / 180)));
+      const boatLengths = (advM / 10.9).toFixed(1);
+
+      const favName = favoredPin ? `PIN +${biasDeg}°` : `RC +${biasDeg}°`;
+      document.getElementById('bias-name').innerText = favName;
+      document.getElementById('bias-adv').innerText = `${advM}m advantage (~${boatLengths} BL)`;
+
+      const textEl = document.getElementById('bias-tactics-text');
+      if (textEl) {
+        textEl.innerText = `Line is ${Math.round(lineDistM)}m. Wind ${Math.round(state.twd)}° favors the ${favoredPin ? 'PIN' : 'RC'} end by ${advM}m (~${boatLengths} boat lengths). Advantageous approach on ${favoredPin ? 'Port' : 'Starboard'} approach.`;
+      }
+    }
+
+    // Standalone PHRF What-If Calculator
+    function initCalcTab() {
+      const sel = document.getElementById('calc-comp-select');
+      sel.innerHTML = '';
+      state.fleet.filter(b => !b.is_own_ship).forEach(b => {
+        const opt = document.createElement('option');
+        opt.value = b.phrf;
+        opt.innerText = `${b.name} (${b.model} - PHRF ${b.phrf})`;
+        sel.appendChild(opt);
+      });
+      runCalculator();
+    }
+
+    function loadSelectedComp() {
+      const sel = document.getElementById('calc-comp-select');
+      document.getElementById('calc-comp-phrf').value = sel.value;
+      runCalculator();
+    }
+
+    function setCompTimeNow() {
+      const now = new Date();
+      const h = String(now.getHours()).padStart(2, '0');
+      const m = String(now.getMinutes()).padStart(2, '0');
+      const s = String(now.getSeconds()).padStart(2, '0');
+      document.getElementById('calc-comp-time').value = `${h}:${m}:${s}`;
+      runCalculator();
+    }
+
+    function parseTimeStr(str) {
+      const parts = str.split(':').map(Number);
+      if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      if (parts.length === 2) return parts[0] * 60 + parts[1];
+      return 0;
+    }
+
+    function formatSecs(sec) {
+      sec = Math.round(sec);
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      if (h > 0) return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+      return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+    }
+
+    function runCalculator() {
+      const ownPhrf = parseFloat(document.getElementById('calc-own-phrf').value) || 108;
+      const compPhrf = parseFloat(document.getElementById('calc-comp-phrf').value) || 69;
+      const dist = parseFloat(document.getElementById('calc-dist').value) || 4.8;
+      const formula = document.getElementById('calc-formula').value;
+
+      let allowanceSec = 0;
+      if (formula === 'tod') {
+        allowanceSec = (compPhrf - ownPhrf) * dist; // ToD
+      } else {
+        const tcfOwn = 650 / (550 + ownPhrf);
+        const tcfComp = 650 / (550 + compPhrf);
+        const refElapsed = dist * 600; // estimated elapsed
+        allowanceSec = refElapsed * (1 - tcfComp / tcfOwn);
+      }
+
+      const owesUs = allowanceSec < 0;
+      const absSec = Math.abs(Math.round(allowanceSec));
+      const m = Math.floor(absSec / 60);
+      const s = absSec % 60;
+      const allowStr = `${owesUs ? '+' : '-'}${m}m ${s < 10 ? '0' : ''}${s}s`;
+
+      document.getElementById('calc-allowance-val').innerText = allowStr;
+      document.getElementById('calc-allowance-val').style.color = owesUs ? '#4ade80' : '#f87171';
+      document.getElementById('calc-allowance-desc').innerText = owesUs ?
+        `Competitor owes you ${Math.abs(Math.round(ownPhrf - compPhrf))} s/nm. Over ${dist} nm, they must beat you by at least ${m}m ${s}s on water.` :
+        `You owe competitor ${Math.abs(Math.round(ownPhrf - compPhrf))} s/nm. Over ${dist} nm, you must finish at least ${m}m ${s}s ahead on water.`;
+
+      // Deadline calculation
+      const compTimeStr = document.getElementById('calc-comp-time').value.trim();
+      const compSec = parseTimeStr(compTimeStr);
+      if (compSec > 0) {
+        const deadlineSec = compSec - allowanceSec;
+        document.getElementById('calc-deadline-val').innerText = formatSecs(deadlineSec);
+        const targetSpd = (dist / (deadlineSec / 3600)).toFixed(1);
+        document.getElementById('calc-deadline-desc').innerText = `To beat them on handicap, you must finish in ${formatSecs(deadlineSec)} or faster (Target pace: ${targetSpd} kn).`;
+      }
     }
 
     // Great circle distance in nautical miles
@@ -572,7 +917,6 @@
       return Math.hypot(dLat, dLon);
     }
 
-    // Auto-zoom calculation
     function computeAutoZoom(own) {
       let maxDist = 0.15;
       for (const b of state.fleet) {
@@ -583,7 +927,6 @@
       return Math.max(0.35, maxDist * 1.35);
     }
 
-    // Rectangular Mercator Projection
     function project(lat, lon, ownLat, ownLon, headingDeg, w, h) {
       const mPerLat = 1852.0 * 60.0;
       const mPerLon = 1852.0 * 60.0 * Math.cos((ownLat * Math.PI) / 180.0);
@@ -603,7 +946,7 @@
       return { x: (w / 2) + px, y: (h / 2) + py };
     }
 
-    // Render Rectangular Tactical Canvas
+    // Render Canvas
     const canvas = document.getElementById('chartCanvas');
     const ctx = canvas.getContext('2d');
 
@@ -612,11 +955,9 @@
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
 
-      // Water background
       ctx.fillStyle = "#0c121c";
       ctx.fillRect(0, 0, w, h);
 
-      // Grid / range rings
       ctx.strokeStyle = "rgba(51, 65, 85, 0.4)";
       ctx.lineWidth = 1;
       const cx = w / 2, cy = h / 2;
@@ -649,7 +990,6 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Marks
       ctx.fillStyle = "#f97316";
       ctx.beginPath(); ctx.arc(pin.x, pin.y, 6, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#3b82f6";
@@ -694,7 +1034,6 @@
         const effHdg = courseUp ? (b.heading - rotAngle) : b.heading;
         const rad = (effHdg * Math.PI) / 180;
 
-        // Speed Vector
         const effCog = courseUp ? (b.cog - rotAngle) : b.cog;
         const cogRad = (effCog * Math.PI) / 180;
         const vLen = b.sog * 10;
@@ -705,7 +1044,6 @@
         ctx.lineTo(p.x + Math.sin(cogRad) * vLen, p.y - Math.cos(cogRad) * vLen);
         ctx.stroke();
 
-        // Hull
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(rad);
@@ -718,7 +1056,6 @@
         ctx.fill(); ctx.stroke();
         ctx.restore();
 
-        // Text label
         ctx.fillStyle = "#ffffff";
         ctx.font = "bold 10px sans-serif";
         const tag = b.is_own_ship ? "★ KAHALA" : `${b.name}`;
@@ -729,7 +1066,6 @@
         ctx.fillText(sub, p.x + 10, p.y + 8);
       }
 
-      // Compass scale on bottom left
       ctx.fillStyle = "#94a3b8";
       ctx.font = "10px monospace";
       ctx.fillText(`Scale: ${currentRadiusNm.toFixed(2)} nm ${autoZoom ? '(Auto)' : ''}`, 12, h - 12);
@@ -737,14 +1073,13 @@
       requestAnimationFrame(drawChart);
     }
 
-    // Render Leaderboard list
+    // Render Fleet Leaderboard
     function renderFleetList() {
       const container = document.getElementById('fleet-list');
       if (!container) return;
       container.innerHTML = '';
 
       const sorted = [...state.fleet].sort((a, b) => b.corrected_delta_s - a.corrected_delta_s);
-      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
 
       sorted.forEach((b, idx) => {
         const item = document.createElement('div');
@@ -772,7 +1107,80 @@
       });
     }
 
-    // Update HUD & Intervals
+    // Fleet Manager Editor
+    function renderFleetManager() {
+      const container = document.getElementById('manage-fleet-list');
+      if (!container) return;
+      container.innerHTML = '';
+
+      state.fleet.forEach((b, idx) => {
+        const row = document.createElement('div');
+        row.style.display = 'flex';
+        row.style.justifyContent = 'space-between';
+        row.style.alignItems = 'center';
+        row.style.background = '#1e293b';
+        row.style.padding = '8px 12px';
+        row.style.borderRadius = '8px';
+        row.style.marginBottom = '6px';
+
+        row.innerHTML = `
+          <div>
+            <div style="font-size:0.85rem; font-weight:700;">${b.name} (${b.sail_no})</div>
+            <div style="font-size:0.72rem; color:#94a3b8;">${b.model} • PHRF ${b.phrf}</div>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button class="ctrl-btn" onclick="editBoatPhrf(${idx})">Edit PHRF</button>
+          </div>
+        `;
+        container.appendChild(row);
+      });
+    }
+
+    function editBoatPhrf(idx) {
+      const b = state.fleet[idx];
+      const val = prompt(`Enter new PHRF rating for ${b.name}:`, b.phrf);
+      if (val !== null && !isNaN(val) && val !== "") {
+        b.phrf = parseInt(val, 10);
+        localStorage.setItem('myc_custom_fleet', JSON.stringify(state.fleet));
+        renderFleetManager();
+        initCalcTab();
+      }
+    }
+
+    function openAddBoatModal() {
+      const name = prompt("Enter Boat Name:");
+      if (!name) return;
+      const sail = prompt("Enter Sail Number (e.g. USA 450):", "USA");
+      const model = prompt("Enter Boat Model (e.g. J/105, C&C 35):", "Custom Sloop");
+      const phrf = parseInt(prompt("Enter PHRF rating:", "100"), 10) || 100;
+
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      const newBoat = {
+        mmsi: 368000000 + state.fleet.length + 1,
+        sail_no: sail,
+        name: name,
+        model: model,
+        phrf: phrf,
+        lat: own.lat - 0.002,
+        lon: own.lon - 0.001,
+        sog: 6.0,
+        cog: 330.0,
+        heading: 332.0,
+        is_own_ship: false,
+        starboard_tack: true,
+        dtm: 0.8,
+        vmc: 5.4,
+        dist_delta_m: -100,
+        corrected_delta_s: 0,
+        status: "TIE",
+        rank: state.fleet.length + 1
+      };
+      state.fleet.push(newBoat);
+      localStorage.setItem('myc_custom_fleet', JSON.stringify(state.fleet));
+      renderFleetManager();
+      initCalcTab();
+    }
+
     function updateHUD() {
       const sorted = [...state.fleet].sort((a, b) => b.corrected_delta_s - a.corrected_delta_s);
       const ownIdx = sorted.findIndex(b => b.is_own_ship);
@@ -793,7 +1201,6 @@
       tackEl.innerText = tackTxt;
       tackEl.style.color = own.starboard_tack ? "#4ade80" : "#f87171";
 
-      // Ahead & Behind
       const ahead = ownIdx > 0 ? sorted[ownIdx - 1] : null;
       const behind = ownIdx < sorted.length - 1 ? sorted[ownIdx + 1] : null;
 
@@ -818,9 +1225,8 @@
       document.getElementById('interval-you').innerText = `★ ${own.name.toUpperCase()}`;
     }
 
-    // Polling HTTP API
     async function pollServer() {
-      if (feedMode === 'http') {
+      if (currentMode === 'http') {
         try {
           const endpoint = (serverBase || '') + '/api/race';
           const res = await fetch(endpoint);
@@ -840,13 +1246,10 @@
         } catch (e) {
           isLiveConnected = false;
           document.getElementById('status-dot').className = 'status-dot dot-demo';
-          document.getElementById('status-label').innerText = 'Demo (Auto)';
-          // Autonomous movement fallback
+          document.getElementById('status-label').innerText = 'Autonomous';
           stepAutonomous();
         }
-      } else {
-        document.getElementById('status-dot').className = 'status-dot dot-demo';
-        document.getElementById('status-label').innerText = 'Autonomous';
+      } else if (currentMode === 'demo') {
         stepAutonomous();
       }
 
@@ -862,6 +1265,15 @@
         b.lat += (Math.cos((b.cog * Math.PI) / 180) * b.sog * 0.000003);
         b.lon += (Math.sin((b.cog * Math.PI) / 180) * b.sog * 0.000003);
       }
+    }
+
+    function saveServerUrl() {
+      serverBase = document.getElementById('inp-server-url').value.trim();
+      if (serverBase && !serverBase.startsWith('http')) {
+        serverBase = 'http://' + serverBase;
+      }
+      setMode('http');
+      switchTab('tactics');
     }
 
     setInterval(pollServer, 1000);
