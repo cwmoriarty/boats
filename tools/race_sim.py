@@ -268,47 +268,48 @@ class SimulatedBoat:
 
 
 class RaceSim:
-    def __init__(self, center_lat=47.6005, center_lon=-122.3550):
+    def __init__(self, center_lat=42.5535, center_lon=-70.7710):
+        # Default center: Gales Ledge off Manchester-by-the-Sea, MA (Manchester Yacht Club Patton Bowl)
         self.center_lat = center_lat
         self.center_lon = center_lon
-        self.twd = 0.0          # True Wind Direction (North)
-        self.tws = 12.0         # 12 knots breeze
+        self.twd = 10.0         # True Wind Direction (NNE 010°)
+        self.tws = 14.0         # 14 knots breeze
         self.wind_shift_t = 0.0
 
-        # Course marks
+        # Course marks for Manchester Bay (Gales Ledge to House Island / Misery Island)
         # Start line: Pin and RC Boat
         self.pin_lat, self.pin_lon = geo_project(center_lat, center_lon, 270.0, 0.15)
         self.rc_lat, self.rc_lon = geo_project(center_lat, center_lon, 90.0, 0.15)
 
-        # Windward Mark: 1.5 nm North
-        self.windward_lat, self.windward_lon = geo_project(center_lat, center_lon, 0.0, 1.5)
+        # Windward Mark (House Island): 1.2 nm North
+        self.windward_lat, self.windward_lon = geo_project(center_lat, center_lon, 0.0, 1.2)
         # Leeward Mark: 0.1 nm South of start line
         self.leeward_lat, self.leeward_lon = geo_project(center_lat, center_lon, 180.0, 0.1)
 
         self.target_lat = self.windward_lat
         self.target_lon = self.windward_lon
 
-        # Fleet definition:
-        # - Our Boat: J/105 (PHRF 90)
-        # - Velocity: J/105 (PHRF 90)
-        # - Flash: Melges 24 (PHRF 81)
-        # - Warhorse: C&C 35 (PHRF 120)
-        # - Blue Streak: J/24 (PHRF 168)
+        # Real fleet from Manchester Yacht Club (Manchester-by-the-Sea, MA) Patton Bowl Regatta:
+        # - Kahala: Sabre 36-2 (PHRF 108, Mike Opal - MYC, 70th Patton Bowl Overall Winner)
+        # - Osprey: C&C 44 (PHRF 69, David Martz - MYC, Class B Winner)
+        # - Mischief: Frers 38 (PHRF 81, Wilfred Shrigley - Sandy Bay / MYC, Class B 2nd)
+        # - Incentive: Peterson 34 (PHRF 120, Carl Doane - MYC, Class C Winner)
+        # - Puffin: Pearson 10M (PHRF 150, Guy Johnson - Jubilee / MYC, Class C 2nd)
         p0_lat, p0_lon = geo_project(center_lat, center_lon, 180.0, 0.05)
         self.fleet = [
-            SimulatedBoat(368000001, "USA 105", "Our J/105",   "J/105",     90,
-                          (42, 6.4), (142, 7.8), p0_lat, p0_lon, is_own_ship=True),
-            SimulatedBoat(368000002, "USA 42",  "Velocity",    "J/105",     90,
-                          (42, 6.3), (142, 7.7),
+            SimulatedBoat(368000001, "USA 228",   "Kahala",    "Sabre 36-2",  108,
+                          (43, 6.5), (142, 7.5), p0_lat, p0_lon, is_own_ship=True),
+            SimulatedBoat(368000002, "USA 32767", "Osprey",    "C&C 44",      69,
+                          (41, 7.2), (138, 8.4),
                           *geo_project(p0_lat, p0_lon, 270.0, 0.04)),
-            SimulatedBoat(368000003, "USA 500", "Flash",       "Melges 24", 81,
-                          (41, 6.7), (135, 9.2),
+            SimulatedBoat(368000003, "USA 73335", "Mischief",  "Frers 38",    81,
+                          (42, 6.9), (140, 8.1),
                           *geo_project(p0_lat, p0_lon, 310.0, 0.06)),
-            SimulatedBoat(368000004, "CAN 99",  "Warhorse",    "C&C 35",    120,
-                          (44, 5.9), (145, 6.9),
+            SimulatedBoat(368000004, "USA 30493", "Incentive", "Peterson 34", 120,
+                          (43, 6.2), (144, 7.2),
                           *geo_project(p0_lat, p0_lon, 90.0, 0.05)),
-            SimulatedBoat(368000005, "118",     "Blue Streak", "J/24",      168,
-                          (45, 5.3), (148, 6.1),
+            SimulatedBoat(368000005, "USA 227",   "Puffin",    "Pearson 10M", 150,
+                          (45, 5.5), (148, 6.6),
                           *geo_project(p0_lat, p0_lon, 120.0, 0.07)),
         ]
 
@@ -486,8 +487,8 @@ def run_tcp_server(sim, port):
 def main():
     global sim_instance
     parser = argparse.ArgumentParser(description="Sailing Race & Handicap Simulator")
-    parser.add_argument("--lat", type=float, default=47.6005, help="Centre latitude (default Seattle)")
-    parser.add_argument("--lon", type=float, default=-122.3550, help="Centre longitude")
+    parser.add_argument("--lat", type=float, default=42.5535, help="Centre latitude (default Manchester-by-the-Sea, MA 42.5535)")
+    parser.add_argument("--lon", type=float, default=-70.7710, help="Centre longitude (default Manchester-by-the-Sea, MA -70.7710)")
     parser.add_argument("--port", type=int, default=10110, help="TCP NMEA port (default 10110)")
     parser.add_argument("--udp", type=int, default=10110, help="UDP broadcast port (default 10110)")
     parser.add_argument("--web", type=int, default=8088, help="Web dashboard port (default 8088)")

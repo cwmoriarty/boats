@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Sailing Race Handicap Monitor & Cockpit Simulator</title>
+  <title>Manchester Yacht Club - Tactical Handicap Race Simulator</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -14,14 +14,8 @@
       flex-direction: column;
       align-items: center;
       min-height: 100vh;
-      padding: 20px;
+      padding: 16px;
     }
-    header {
-      text-align: center;
-      margin-bottom: 16px;
-    }
-    h1 { font-size: 1.5rem; font-weight: 600; color: #38bdf8; letter-spacing: 0.5px; }
-    p.subtitle { font-size: 0.85rem; color: #94a3b8; margin-top: 4px; }
 
     .simulator-container {
       position: relative;
@@ -172,18 +166,13 @@
 </head>
 <body>
 
-  <header>
-    <h1>800×800 Tactical Sailing Handicap Display</h1>
-    <p class="subtitle">Waveshare ESP32-P4 Cockpit Simulator &amp; Near-Boat Race Tracker</p>
-  </header>
-
   <div class="simulator-container">
     <canvas id="cockpit" width="800" height="800"></canvas>
 
     <!-- Leaderboard Modal -->
     <div id="modal-leaderboard" class="overlay-modal">
       <div class="modal-header">
-        <div class="modal-title">Fleet Handicap Standings (PHRF ToD)</div>
+        <div class="modal-title">Manchester Yacht Club Fleet Handicap (PHRF-NE ToD)</div>
         <button class="btn-close" onclick="closeModals()">✕</button>
       </div>
       <table class="leaderboard-tbl">
@@ -328,31 +317,32 @@
     }
 
     // Local simulation state (in case Python server is not running)
+    // Real fleet data from Manchester Yacht Club (Manchester-by-the-Sea, MA) Patton Bowl Regatta
     let state = {
       twd: 10.0,
-      tws: 12.5,
+      tws: 14.0,
       fleet: [
-        { mmsi: 368000001, sail_no: "USA 105", name: "Our J/105", model: "J/105", phrf: 90,
-          lat: 47.6105, lon: -122.3530, sog: 6.4, cog: 32.0, heading: 28.0, is_own_ship: true,
-          starboard_tack: false, dtm: 0.88, vmc: 5.8, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 1 },
-        { mmsi: 368000002, sail_no: "USA 42", name: "Velocity", model: "J/105", phrf: 90,
-          lat: 47.6090, lon: -122.3525, sog: 6.2, cog: 34.0, heading: 30.0, is_own_ship: false,
-          starboard_tack: false, dtm: 0.98, vmc: 5.5, dist_delta_m: -180, corrected_delta_s: 72, status: "SAVING TIME", rank: 2 },
-        { mmsi: 368000003, sail_no: "USA 500", name: "Flash", model: "Melges 24", phrf: 81,
-          lat: 47.6118, lon: -122.3542, sog: 6.8, cog: 328.0, heading: 332.0, is_own_ship: false,
-          starboard_tack: true, dtm: 0.81, vmc: 6.1, dist_delta_m: 130, corrected_delta_s: -22, status: "LOSING TIME", rank: 3 },
-        { mmsi: 368000004, sail_no: "CAN 99", name: "Warhorse", model: "C&C 35", phrf: 120,
-          lat: 47.6082, lon: -122.3540, sog: 5.8, cog: 326.0, heading: 330.0, is_own_ship: false,
-          starboard_tack: true, dtm: 1.02, vmc: 5.1, dist_delta_m: -260, corrected_delta_s: 18, status: "SAVING TIME", rank: 4 },
-        { mmsi: 368000005, sail_no: "118", name: "Blue Streak", model: "J/24", phrf: 168,
-          lat: 47.6075, lon: -122.3532, sog: 5.2, cog: 30.0, heading: 26.0, is_own_ship: false,
-          starboard_tack: false, dtm: 1.06, vmc: 4.6, dist_delta_m: -330, corrected_delta_s: -35, status: "LOSING TIME", rank: 5 },
+        { mmsi: 368000001, sail_no: "USA 228", name: "Kahala", model: "Sabre 36-2", phrf: 108,
+          lat: 42.5585, lon: -70.7715, sog: 6.5, cog: 328.0, heading: 332.0, is_own_ship: true,
+          starboard_tack: true, dtm: 0.69, vmc: 5.9, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 1 },
+        { mmsi: 368000002, sail_no: "USA 32767", name: "Osprey", model: "C&C 44", phrf: 69,
+          lat: 42.5608, lon: -70.7735, sog: 7.2, cog: 330.0, heading: 334.0, is_own_ship: false,
+          starboard_tack: true, dtm: 0.58, vmc: 6.6, dist_delta_m: 200, corrected_delta_s: 18, status: "SAVING TIME", rank: 2 },
+        { mmsi: 368000003, sail_no: "USA 73335", name: "Mischief", model: "Frers 38", phrf: 81,
+          lat: 42.5592, lon: -70.7695, sog: 6.9, cog: 48.0, heading: 44.0, is_own_ship: false,
+          starboard_tack: false, dtm: 0.66, vmc: 6.1, dist_delta_m: 55, corrected_delta_s: -26, status: "LOSING TIME", rank: 3 },
+        { mmsi: 368000004, sail_no: "USA 30493", name: "Incentive", model: "Peterson 34", phrf: 120,
+          lat: 42.5570, lon: -70.7705, sog: 6.1, cog: 329.0, heading: 333.0, is_own_ship: false,
+          starboard_tack: true, dtm: 0.78, vmc: 5.5, dist_delta_m: -165, corrected_delta_s: 34, status: "SAVING TIME", rank: 4 },
+        { mmsi: 368000005, sail_no: "USA 227", name: "Puffin", model: "Pearson 10M", phrf: 150,
+          lat: 42.5552, lon: -70.7725, sog: 5.4, cog: 46.0, heading: 42.0, is_own_ship: false,
+          starboard_tack: false, dtm: 0.89, vmc: 4.7, dist_delta_m: -370, corrected_delta_s: -14, status: "TIE", rank: 5 },
       ],
       marks: {
-        windward: { name: "Windward Mark", lat: 47.6250, lon: -122.3535 },
-        leeward:  { name: "Leeward Gate", lat: 47.5990, lon: -122.3535 },
-        rc:       { name: "RC Boat", lat: 47.6000, lon: -122.3515 },
-        pin:      { name: "Pin End", lat: 47.6000, lon: -122.3555 }
+        windward: { name: "House Island", lat: 42.5700, lon: -70.7720 },
+        leeward:  { name: "Gales Ledge Gate", lat: 42.5450, lon: -70.7720 },
+        rc:       { name: "RC Gales", lat: 42.5535, lon: -70.7685 },
+        pin:      { name: "Pin Gales", lat: 42.5535, lon: -70.7745 }
       }
     };
 
@@ -653,7 +643,7 @@
         // Labels: Name, SOG, Handicap Delta
         ctx.fillStyle = "#ffffff";
         ctx.font = "bold 11px sans-serif";
-        const tag = b.is_own_ship ? "★ OUR BOAT" : `${b.sail_no}`;
+        const tag = b.is_own_ship ? `★ ${b.name.toUpperCase()}` : `${b.name}`;
         ctx.fillText(tag, p.x + 12, p.y - 6);
 
         ctx.font = "10px sans-serif";
@@ -896,7 +886,7 @@
         drawCurvedText(segs[2].aStart, segs[2].aEnd, R_MID, () => {
           ctx.fillStyle = "#38bdf8";
           ctx.font = "bold 12px sans-serif";
-          ctx.fillText("★ OUR BOAT", 0, -4);
+          ctx.fillText(`★ ${own.name.toUpperCase()}`, 0, -4);
           ctx.fillStyle = "#e0f2fe";
           ctx.font = "bold 10px monospace";
           ctx.fillText(`${own.sog.toFixed(1)}k • ${own.vmc ? own.vmc.toFixed(1) : own.sog.toFixed(1)} vmc`, 0, 9);
@@ -966,7 +956,7 @@
           drawCurvedText(aStart, aEnd, R_MID, () => {
             ctx.fillStyle = badgeTextCol;
             ctx.font = "bold 11px sans-serif";
-            const nameTag = b.is_own_ship ? `${i + 1}.★YOU` : `${i + 1}.${b.sail_no}`;
+            const nameTag = b.is_own_ship ? `${i + 1}.★${b.name.toUpperCase()}` : `${i + 1}.${b.name}`;
             ctx.fillText(nameTag, 0, -4);
 
             ctx.fillStyle = "#cbd5e1";
@@ -1016,7 +1006,7 @@
           drawCurvedText(aStart, aEnd, 343, () => {
             ctx.fillStyle = b.is_own_ship ? "#38bdf8" : "#f8fafc";
             ctx.font = "bold 11px sans-serif";
-            const label = b.is_own_ship ? "★YOU" : `${i + 1}.${b.sail_no}`;
+            const label = b.is_own_ship ? `★${b.name.toUpperCase()}` : `${i + 1}.${b.name}`;
             ctx.fillText(label, 0, -2);
             ctx.font = "9px monospace";
             ctx.fillStyle = "#94a3b8";

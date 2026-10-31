@@ -10,10 +10,13 @@ A standalone display for local AIS traffic. It runs on the Waveshare ESP32-P4-WI
 
 ```
 firmware/        ESP-IDF project (C, LVGL 9) for the display
+  components/race/ Pure C handicap calculator & tactical sailing engine
 coprocessor/     ESP-Hosted firmware for the board's ESP32-C6 Wi-Fi chip
 enclosure/       OpenSCAD desk stand (and a full case), with ready-to-print STLs
 mapbuilder/      Python tool that renders NOAA ENC charts into a map set for the display
 tools/ais_sim.py AIS test server (simulated traffic or replay of a capture)
+tools/race_sim.py Sailing race simulator with real Manchester Yacht Club PHRF fleet
+tools/web_preview/ 800×800 circular tactical cockpit display simulator
 ```
 
 ## Using the display
@@ -118,6 +121,108 @@ On first boot there's no saved Wi-Fi network, so the display starts in setup mod
 - **Touch lands in the wrong place.** Set the swap and mirror options under `idf.py menuconfig` → *AIS Display*. The defaults (all off) come from the Waveshare BSP. Your ESPHome config used `swap_xy` + `mirror_x`, but ESPHome applies its own transform on top, so the two may not match.
 - **No Wi-Fi.** Wi-Fi runs on the board's ESP32-C6 co-processor through ESP-Hosted over SDIO. If the log shows ESP-Hosted version or RPC errors, the C6's firmware doesn't match the host library. Build `coprocessor/` (`. ~/esp/esp-idf/export.sh; cd coprocessor; idf.py set-target esp32c6; idf.py build`; the `set-target` step is only needed on a fresh checkout). Upload `coprocessor/build/eh_cp_ota_coprocessor_ota.bin` on the config page. If the C6's current firmware is too old to accept that, flash it once over its own USB/serial port with `idf.py -p <port> flash`.
 - **Pins** come from the ESPHome config and the Waveshare BSP. Display: MIPI-DSI, 2 lanes, JD9365 controller, reset on GPIO27. Backlight: GPIO26 PWM, inverted. Touch: GT911 on I2C, GPIO7/8. C6: SDIO CLK 18, CMD 19, D0–D3 14–17, reset 54.
+
+## Sailing Race Handicap Monitor & Tactical Cockpit
+
+This repository has been adapted into a real-time sailing race handicap computer and tactical near-boat tracker for circular displays (Waveshare ESP32-P4 800×800 round touchscreen) and browser cockpits.
+
+Instead of waiting hours after crossing the finish line for race committee scoring, the tactical engine continuously computes live handicap deltas on the water, showing whether you are currently saving your time (+lead) or losing time on handicap against nearby competitors.
+
+```mermaid
+flowchart LR
+    A["NMEA 0183 Feed / AIS Receiver\n(!AIVDO Own Ship, !AIVDM Fleet)"] --> B["Race Handicap Engine\n(components/race)"]
+    B --> C["Tactical Calculations\n- PHRF ToD & ToT Deltas\n- VMC to Mark\n- Line Bias & Burn\n- Fleet Rank Sorting"]
+    C --> D["800x800 Round Cockpit\n- Auto-Zoom Framing\n- Bottom Curved Arc Ribbons\n- Pre-Start Gun Sync"]
+```
+
+### 1. Racing & Handicap Calculator Engine (`firmware/components/race`)
+
+Built as a pure C99 modular library with zero mandatory ESP-IDF dependencies, fully tested with host-side unit tests:
+
+* **PHRF Time-on-Distance (ToD)**:
+  $$\Delta t_{\text{allowance}} = (PHRF_{\text{competitor}} - PHRF_{\text{own}}) \times D_{\text{remaining}}$$
+  $$\text{Water Lead} = \left(\frac{D_{\text{competitor}}}{SOG_{\text{competitor}}} - \frac{D_{\text{own}}}{SOG_{\text{own}}}\right) \times 3600$$
+  $$\text{Corrected Delta} = \text{Water Lead} - \Delta t_{\text{allowance}}$$
+  Positive values indicate your boat is saving time (ahead on handicap); negative values indicate you are losing time.
+* **Velocity Made on Course to Mark (VMC)**:
+  $$VMC = SOG \times \cos(COG - BRG_{\text{mark}})$$
+  Measures actual speed made good directly toward the target buoy, distinguishing fast boats sailing the wrong heading from tactically superior boats.
+* **Dynamic Tack Determination**:
+  Calculates Port vs. Starboard tack relative to True Wind Direction (TWD) and True Wind Angle (TWA) with an internal $\pm 2^\circ$ deadband to eliminate tack-flicker in choppy seas.
+* **Pre-Start Starting Sequence**:
+  * 5-minute countdown timer with 1-touch **SYNC GUN** (rounds to nearest whole minute).
+  * Starting Line Bias: Calculates Pin vs. RC boat favored end in degrees and line advantage in meters:
+    $$\text{Line Angle} = BRG(\text{Pin}, \text{RC}) + 90^\circ$$
+    $$\text{Bias Angle} = TWD - \text{Line Angle}$$
+    $$\text{Advantage (meters)} = L_{\text{line}} \times |\sin(\text{Bias Angle})|$$
+  * Distance to Line and **Time-to-Burn**: Compares time required to reach the line at current SOG against countdown remaining, signaling whether you must slow down or accelerate to hit the line at the gun.
+* **Fleet Ranking**: Real-time rank sorting ($O(N \log N)$) across all fleet boats.
+
+### 2. Standalone Regatta Simulator (`tools/race_sim.py`)
+
+A standalone Python regatta simulator broadcasts live NMEA 0183 sentences, runs an interactive terminal leaderboard, and serves JSON telemetry for hardware-free development:
+
+* **Authentic Fleet from Manchester Yacht Club (Manchester-by-the-Sea, MA)**:
+  Modeled on real boats, sail numbers, boat models, and verified PHRF-NE ratings from the **70th Patton Bowl Regatta**:
+  | Boat | Sail # | Design | PHRF-NE | Skipper & Club | Role in Sim |
+  | :--- | :--- | :--- | :---: | :--- | :--- |
+  | **Kahala** | USA 228 | Sabre 36-2 | **108** | Mike Opal (Manchester Yacht Club) | **Own Boat** (Patton Bowl Overall Winner) |
+  | **Osprey** | USA 32767 | C&C 44 | **69** | David Martz (Manchester Yacht Club) | Competitor (Class B Winner) |
+  | **Mischief** | USA 73335 | Frers 38 | **81** | Wilfred Shrigley (Sandy Bay / Manchester) | Competitor (Class B 2nd) |
+  | **Incentive** | USA 30493 | Peterson 34 | **120** | Carl Doane (Manchester Yacht Club) | Competitor (Class C Winner) |
+  | **Puffin** | USA 227 | Pearson 10M | **150** | Guy Johnson (Jubilee / Manchester) | Competitor (Class C 2nd) |
+
+* **Real Manchester Bay Course & Marks**:
+  * Start Line: **Gales Ledge** (`42.5535° N, -70.7710° W`) off the entrance to Manchester Harbor (Pin and RC Boat).
+  * Windward Mark: **House Island** (`42.5700° N, -70.7720° W`) near Saquatucket Rock.
+  * Leeward Mark: **Gales Ledge Gate** (`42.5450° N, -70.7720° W`) near Baker's & Misery Islands.
+* **Physics & Tactics Engine**:
+  * Upwind and downwind polar speed & angle models for each hull.
+  * Oscillating True Wind Direction ($\pm 8^\circ$ shifts over 90s periods).
+  * Automatic layline detection and tactical tacking.
+* **NMEA 0183 Broadcast**:
+  * `!AIVDO` own-ship position and static reports.
+  * `!AIVDM` Type 18 position reports and Type 24 static data reports for competitors.
+  * `!AIVDM` Type 21 Aids to Navigation (AtoN) for racecourse marks.
+  * `$GPRMC` GPS telemetry sentences.
+  * Broadcasts over TCP port 10110 and UDP port 10110.
+
+### 3. 800×800 Tactical Cockpit Simulator (`tools/web_preview/index.html`)
+
+A pure browser-based reproduction of the 800×800 circular Waveshare touchscreen display:
+
+* **Continuous Auto-Zoom**:
+  Automatically calculates great-circle distance $D_{\text{max}}$ to all fleet boats and smoothly scales the radar range:
+  $$R_{\text{target}} = \max\left(0.35\text{ nm}, D_{\text{max}} \times 1.35\right)$$
+  The 35% margin ensures that boat hulls, laylines, velocity vectors, and labels never touch the compass ring or outer bezels. Includes an `Auto-Zoom: ON/OFF` toggle button and mouse wheel override.
+* **Three Bottom Curved Arc Leaderboards ($146^\circ \to 34^\circ$)**:
+  All three styles hug the circular bottom arc with upright tangent text rotation ($\theta - 90^\circ$):
+  1. **F1 Interval Arc**: 4 curved contour pills showing current rank (`P1/5`), target ahead (`▲ -18s`), own boat (`★ KAHALA 6.5k`), and buffer behind (`▼ +34s`).
+  2. **TV Ticker Arc**: Multi-boat curved segmented ticker along the bottom circle perimeter, color-coded by handicap standing (green: saving time, red: losing time, yellow: tight margin, cyan: own boat).
+  3. **Curved Arc Gauge**: Continuous dual-track perimeter status arc and ribbon hugging the bottom with floating tactical wind/VMC capsule.
+* **Interactive Controls & Modals**:
+  * Tap bottom arc or click bottom format buttons to switch styles on the fly.
+  * Tap top bubble or click **Start Timer** to view countdown, sync gun, and view line bias.
+  * Tap left bubble or click **Handicap Table** for full fleet scratch sheet.
+  * Tap right bubble or click **Course-Up** to toggle Course-Up and North-Up modes.
+
+### Running the Simulator & Cockpit
+
+1. **Launch the Regatta Simulator**:
+   ```sh
+   python3 tools/race_sim.py --web 8088
+   ```
+   * Outputs a live ASCII terminal leaderboard.
+   * Serves NMEA 0183 on TCP and UDP port 10110.
+   * Serves live telemetry API at `http://localhost:8088/api/race`.
+
+2. **Open the 800×800 Cockpit Display**:
+   Open `tools/web_preview/index.html` in any browser, or visit `http://localhost:8088` while `race_sim.py` is running.
+
+3. **Run Host Unit Tests**:
+   ```sh
+   firmware/test/host/run_tests.sh
+   ```
 
 ## Testing
 
