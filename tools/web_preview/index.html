@@ -234,6 +234,10 @@
 
   <div class="controls-bar">
     <button id="btn-orient" class="btn-ctrl active" onclick="toggleOrientation()">Course-Up</button>
+    <button class="btn-ctrl" onclick="zoomIn()">Zoom In (+)</button>
+    <button class="btn-ctrl" onclick="zoomOut()">Zoom Out (−)</button>
+    <span id="zoom-text" style="font-size:0.85rem; color:#38bdf8; font-weight:600; margin: 0 4px;">1.0 nm</span>
+    <button class="btn-ctrl" onclick="resetView()">Reset View</button>
     <button class="btn-ctrl" onclick="openModal('modal-leaderboard')">Handicap Table</button>
     <button class="btn-ctrl" onclick="openModal('modal-start')">Start Timer</button>
     <button id="btn-source" class="btn-ctrl" onclick="toggleDataSource()">Source: Simulated</button>
@@ -251,10 +255,43 @@
     const ctx = canvas.getContext('2d');
     const WIDTH = 800, HEIGHT = 800, CENTER = 400, RADIUS = 392;
 
+    const ZOOM_RADII = [0.25, 0.5, 1.0, 2.0, 4.0, 10.0]; // Nautical miles
+    let zoomIndex = 2; // Default 1.0 nm
+    let panOffsetX = 0, panOffsetY = 0;
+    let isDragging = false;
+    let dragStartX = 0, dragStartY = 0;
+    let dragMoved = false;
+
     let courseUp = true;
     let useLiveApi = false;
     let countdownRemaining = 272; // seconds
     let activeModal = null;
+
+    function zoomIn() {
+      if (zoomIndex > 0) {
+        zoomIndex--;
+        updateZoomUI();
+      }
+    }
+
+    function zoomOut() {
+      if (zoomIndex < ZOOM_RADII.length - 1) {
+        zoomIndex++;
+        updateZoomUI();
+      }
+    }
+
+    function resetView() {
+      panOffsetX = 0;
+      panOffsetY = 0;
+      zoomIndex = 2; // 1.0 nm
+      updateZoomUI();
+    }
+
+    function updateZoomUI() {
+      const zText = document.getElementById('zoom-text');
+      if (zText) zText.innerText = `${ZOOM_RADII[zoomIndex]} nm`;
+    }
 
     // Local simulation state (in case Python server is not running)
     let state = {
@@ -318,8 +355,43 @@
       countdownRemaining = s;
     }
 
+    // Wheel event to zoom in / out
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (e.deltaY < 0) zoomIn();
+      else if (e.deltaY > 0) zoomOut();
+    }, { passive: false });
+
+    // Drag to pan
+    canvas.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      dragMoved = false;
+      dragStartX = e.clientX - panOffsetX;
+      dragStartY = e.clientY - panOffsetY;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      const newX = e.clientX - dragStartX;
+      const newY = e.clientY - dragStartY;
+      if (Math.hypot(newX - panOffsetX, newY - panOffsetY) > 4) {
+        dragMoved = true;
+      }
+      panOffsetX = newX;
+      panOffsetY = newY;
+    });
+
+    window.addEventListener('mouseup', () => {
+      isDragging = false;
+    });
+
+    canvas.addEventListener('dblclick', () => {
+      resetView();
+    });
+
     // Hit-testing on the round display pills
     canvas.addEventListener('click', (e) => {
+      if (dragMoved) return; // Don't trigger button clicks after panning
       const rect = canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
@@ -327,7 +399,7 @@
       const dist = Math.hypot(dx, dy);
 
       // Edge pills
-      if (dist >= 330 && dist <= 385) {
+      if (dist >= 310 && dist <= 390) {
         // Top arc (Start timer)
         if (y < 120 && Math.abs(dx) < 150) {
           openModal('modal-start');
@@ -338,8 +410,23 @@
           openModal('modal-leaderboard');
           return;
         }
-        // Right arc (Toggle Orientation)
-        if (x > 680 && Math.abs(dy) < 120) {
+        // Right edge: Zoom In (+)
+        if (x > 690 && y >= 320 && y <= 370) {
+          zoomIn();
+          return;
+        }
+        // Right edge: Zoom radius text (Reset)
+        if (x > 690 && y > 370 && y < 420) {
+          resetView();
+          return;
+        }
+        // Right edge: Zoom Out (−)
+        if (x > 690 && y >= 420 && y <= 470) {
+          zoomOut();
+          return;
+        }
+        // Right upper arc: Toggle Orientation
+        if (x > 660 && y >= 190 && y <= 270) {
           toggleOrientation();
           return;
         }
@@ -354,8 +441,10 @@
       const dy = (lat - ownLat) * mPerLat;
       const dx = (lon - ownLon) * mPerLon;
 
-      // 100 meters per 25 pixels -> scale = 0.25 px/m
-      const scale = 0.22;
+      // Scale dynamically based on current zoom radius
+      const currentRadiusNm = ZOOM_RADII[zoomIndex];
+      const scale = (RADIUS - 50) / (currentRadiusNm * 1852.0);
+
       let px = dx * scale;
       let py = -dy * scale; // Inverted Y for screen coordinates
 
@@ -365,7 +454,7 @@
         const ry = px * Math.sin(rad) + py * Math.cos(rad);
         px = rx; py = ry;
       }
-      return { x: CENTER + px, y: CENTER + py };
+      return { x: CENTER + px + panOffsetX, y: CENTER + py + panOffsetY };
     }
 
     // Render loop
@@ -661,8 +750,33 @@
         ctx.fillText(`TWD ${Math.round(state.twd)}° @ ${state.tws.toFixed(0)}k | VMC ${own.vmc.toFixed(1)}k`, 0, 4);
       });
 
-      // Right Pill: View Mode
-      drawBubble(WIDTH - 70, CENTER, 110, 36, () => {
+      // Right edge Zoom Controls:
+      // "+" Zoom In
+      drawBubble(WIDTH - 55, 345, 46, 32, () => {
+        ctx.fillStyle = "#38bdf8";
+        ctx.font = "bold 18px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("+", 0, 6);
+      });
+
+      // Zoom radius text (e.g. 1.0 nm)
+      drawBubble(WIDTH - 55, 395, 68, 32, () => {
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 11px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`${ZOOM_RADII[zoomIndex]} nm`, 0, 4);
+      });
+
+      // "-" Zoom Out
+      drawBubble(WIDTH - 55, 445, 46, 32, () => {
+        ctx.fillStyle = "#38bdf8";
+        ctx.font = "bold 20px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("−", 0, 6);
+      });
+
+      // Right upper: View Mode (COURSE-UP / NORTH-UP)
+      drawBubble(WIDTH - 75, 230, 110, 34, () => {
         ctx.fillStyle = "#f8fafc";
         ctx.font = "bold 11px sans-serif";
         ctx.textAlign = "center";
