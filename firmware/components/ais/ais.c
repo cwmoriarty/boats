@@ -1,6 +1,7 @@
 #include "ais.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,10 +24,12 @@ static int hexval(char c)
 }
 
 // Locate "!xxVDM," or "!xxVDO," anywhere in the line.
-static const char *find_sentence(const char *line)
+static const char *find_sentence(const char *line, bool *is_vdo)
 {
+    if (is_vdo) *is_vdo = false;
     for (const char *s = strchr(line, '!'); s; s = strchr(s + 1, '!')) {
         if (s[1] && s[2] && s[3] == 'V' && s[4] == 'D' && (s[5] == 'M' || s[5] == 'O') && s[6] == ',') {
+            if (is_vdo) *is_vdo = (s[5] == 'O');
             return s;
         }
     }
@@ -66,7 +69,8 @@ ais_result_t ais_parse_line(ais_parser_t *p, const char *line, uint32_t now_ms, 
 {
     p->stats.lines++;
 
-    const char *s = find_sentence(line);
+    bool is_vdo = false;
+    const char *s = find_sentence(line, &is_vdo);
     if (!s) {
         p->stats.ignored++;
         return AIS_RESULT_IGNORED;
@@ -128,8 +132,10 @@ ais_result_t ais_parse_line(ais_parser_t *p, const char *line, uint32_t now_ms, 
     ais_result_t r;
     if (count == 1) {
         r = ais_decode_payload(payload, fill_bits, out);
+        if (r == AIS_RESULT_REPORT) out->is_own_ship = is_vdo;
     } else {
         ais_frag_slot_t *slot = find_slot(p, seq_id, channel, (uint8_t)count, now_ms);
+        slot->is_vdo = is_vdo;
         strcpy(slot->part[num - 1], payload);
         slot->received |= (uint16_t)(1u << (num - 1));
         if (num == count) {
@@ -143,8 +149,10 @@ ais_result_t ais_parse_line(ais_parser_t *p, const char *line, uint32_t now_ms, 
         for (int i = 0; i < count; i++) {
             strcat(full, slot->part[i]);
         }
+        bool was_vdo = slot->is_vdo;
         slot->in_use = false;
         r = ais_decode_payload(full, slot->fill_bits, out);
+        if (r == AIS_RESULT_REPORT) out->is_own_ship = was_vdo;
     }
 
     if (r == AIS_RESULT_REPORT) {
@@ -1033,4 +1041,74 @@ const char *ais_msg_type_str(uint8_t type)
         "Long-range position report",
     };
     return type < 28 ? names[type] : "Unknown";
+}
+
+bool nmea_parse_rmc(const char *line, ais_report_t *out)
+{
+    if (!line || !out) return false;
+    const char *s = strchr(line, '$');
+    if (!s) return false;
+    if (strncmp(s + 3, "RMC,", 4) != 0) return false;
+
+    // Checksum verification
+    const char *star = strchr(s, '*');
+    if (!star || hexval(star[1]) < 0 || hexval(star[2]) < 0) return false;
+    uint8_t sum = 0;
+    for (const char *c = s + 1; c < star; c++) sum ^= (uint8_t)*c;
+    if (sum != (uint8_t)(hexval(star[1]) << 4 | hexval(star[2]))) return false;
+
+    // Split fields
+    char buf[128];
+    size_t len = (size_t)(star - s);
+    if (len >= sizeof(buf)) return false;
+    memcpy(buf, s, len);
+    buf[len] = '\0';
+
+    char *fields[13];
+    int nf = 0;
+    char *cur = buf;
+    while (nf < 13 && cur) {
+        fields[nf++] = cur;
+        char *comma = strchr(cur, ',');
+        if (!comma) break;
+        *comma = '\0';
+        cur = comma + 1;
+    }
+    if (nf < 10) return false;
+
+    // Field 2: Status ('A' = Active, 'V' = Void)
+    if (fields[2][0] != 'A') return false;
+
+    // Field 3, 4: Lat ddmm.mmmm, N/S
+    double raw_lat = atof(fields[3]);
+    if (raw_lat <= 0.0) return false;
+    int lat_deg = (int)(raw_lat / 100.0);
+    double lat_min = raw_lat - (lat_deg * 100.0);
+    double lat = lat_deg + (lat_min / 60.0);
+    if (fields[4][0] == 'S' || fields[4][0] == 's') lat = -lat;
+
+    // Field 5, 6: Lon dddmm.mmmm, E/W
+    double raw_lon = atof(fields[5]);
+    if (raw_lon <= 0.0) return false;
+    int lon_deg = (int)(raw_lon / 100.0);
+    double lon_min = raw_lon - (lon_deg * 100.0);
+    double lon = lon_deg + (lon_min / 60.0);
+    if (fields[6][0] == 'W' || fields[6][0] == 'w') lon = -lon;
+
+    // Field 7: SOG in knots
+    float sog = (float)atof(fields[7]);
+
+    // Field 8: COG in degrees
+    float cog = (float)atof(fields[8]);
+
+    memset(out, 0, sizeof(*out));
+    out->lat = lat;
+    out->lon = lon;
+    out->sog_kn = sog;
+    out->cog_deg = cog;
+    out->heading = (uint16_t)roundf(cog);
+    out->fields = AIS_F_POS | AIS_F_SOG | AIS_F_COG | AIS_F_HEADING;
+    out->cls = AIS_CLASS_B;
+    out->is_own_ship = true;
+    return true;
 }

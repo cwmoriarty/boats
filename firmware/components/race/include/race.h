@@ -1,0 +1,163 @@
+// Sailing race handicap monitor and tactical engine for near boats.
+//
+// Pure C with no ESP-IDF dependencies so it can run on host, unit tests, and firmware.
+
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define RACE_MAX_MARKS      16
+#define RACE_MAX_FLEET      32
+#define RACE_NAME_MAX       32
+
+typedef enum {
+    RACE_SCORING_PHRF_TOD = 0, // PHRF Time-on-Distance (ratings in sec/nm)
+    RACE_SCORING_PHRF_TOT,     // PHRF Time-on-Time (TCF = A / (B + PHRF))
+    RACE_SCORING_PORTSMOUTH,   // Portsmouth Yardstick
+} race_scoring_t;
+
+typedef enum {
+    RACE_STATE_IDLE = 0,
+    RACE_STATE_PRESTART,       // 5-4-1-0 countdown active
+    RACE_STATE_RACING,         // Start gun fired, racing on course
+    RACE_STATE_FINISHED,
+} race_state_t;
+
+typedef enum {
+    RACE_ROUNDING_ANY = 0,
+    RACE_ROUNDING_PORT,        // Leave mark to port (red)
+    RACE_ROUNDING_STARBOARD,   // Leave mark to starboard (green)
+} race_rounding_t;
+
+typedef enum {
+    RACE_MATCH_UNKNOWN = 0,
+    RACE_MATCH_SAVING_TIME,    // Own ship winning on corrected handicap (> +15 s)
+    RACE_MATCH_LOSING_TIME,    // Competitor winning on corrected handicap (< -15 s)
+    RACE_MATCH_TIE,            // Within +/- 15 seconds
+} race_match_status_t;
+
+typedef struct {
+    char name[16];
+    double lat, lon;
+    race_rounding_t rounding;
+    uint32_t aton_mmsi;        // AIS AtoN MMSI if this mark broadcasts AIS (0 if virtual)
+} race_mark_t;
+
+typedef struct {
+    char name[RACE_NAME_MAX];
+    race_mark_t start_pin;     // Left end of start line (facing upwind)
+    race_mark_t start_boat;    // Right end / Race Committee boat
+    race_mark_t marks[RACE_MAX_MARKS];
+    int mark_count;
+    int active_mark_idx;       // 0 to mark_count - 1
+} race_course_t;
+
+typedef struct {
+    uint32_t mmsi;
+    char sail_no[16];
+    char name[24];
+    char boat_model[20];       // e.g. "J/105", "J/24", "C&C 35"
+    int16_t phrf;              // PHRF rating in sec/nm (e.g. 90, 168)
+    float tcf;                 // Time Correction Factor (e.g. 0.950)
+
+    // Dynamic telemetry (from AIS or telemetry stream)
+    double lat, lon;
+    float sog_kn;
+    float cog_deg;
+    uint16_t heading;
+    bool has_pos;
+    bool is_own_ship;
+    int64_t last_heard_us;
+
+    // Tactical calculated metrics
+    float dtm_nm;              // Distance to active mark (nm)
+    float brg_deg;             // Bearing to active mark (deg true)
+    float vmc_kn;              // Velocity Made Good to mark (knots)
+    bool starboard_tack;       // true = Starboard tack (right of way), false = Port tack
+
+    // Handicap deltas relative to Own Ship
+    float dist_delta_m;        // Lead on water along course axis (+ ahead of own ship, - behind)
+    float time_owed_s;         // Time owed between boats over remaining course (+ own owes, - comp owes)
+    float corrected_delta_s;   // Projected corrected margin (+ own ship saving time, - competitor winning)
+    race_match_status_t match_status;
+    int rank;                  // Projected fleet rank on corrected time (1 = 1st)
+} race_boat_t;
+
+typedef struct {
+    race_state_t state;
+    race_scoring_t scoring;
+    char division[RACE_NAME_MAX]; // e.g. "PHRF Spinnaker A"
+    uint32_t own_mmsi;
+
+    // Start line and countdown timer
+    int countdown_total_s;     // Total countdown length (e.g. 300 s)
+    int countdown_rem_s;       // Seconds remaining to start gun
+    int64_t countdown_start_us;
+    int64_t race_start_us;
+
+    // Wind conditions
+    float twd_deg;             // True Wind Direction (degrees true)
+    float tws_kn;              // True Wind Speed (knots)
+
+    // Start line tactical parameters
+    float start_line_len_m;    // Length of start line in meters
+    float start_line_bias_deg; // Bias angle (+ = Pin favored, - = Boat favored)
+    float start_line_bias_m;   // Distance advantage of favored end (meters)
+    float own_dist_to_line_m;  // Own boat distance to line (meters, negative if OCS/over line)
+    float own_time_to_burn_s;  // Time to burn before reaching line at current speed (+ early, - late)
+
+    // Course and fleet
+    race_course_t course;
+    race_boat_t fleet[RACE_MAX_FLEET];
+    int fleet_count;
+} race_session_t;
+
+// Initialize a race session
+void race_init(race_session_t *r);
+
+// Configure scoring parameters
+void race_set_scoring(race_session_t *r, race_scoring_t scoring);
+
+// Start sequence controls
+void race_start_countdown(race_session_t *r, int duration_s, int64_t now_us);
+void race_sync_countdown(race_session_t *r, int round_to_min, int64_t now_us); // Gun sync to nearest minute
+void race_cancel_countdown(race_session_t *r);
+
+// Course and marks management
+void race_set_start_line(race_session_t *r, double pin_lat, double pin_lon, double boat_lat, double boat_lon);
+bool race_add_mark(race_session_t *r, const char *name, double lat, double lon, race_rounding_t rounding, uint32_t aton_mmsi);
+void race_clear_marks(race_session_t *r);
+bool race_set_active_mark(race_session_t *r, int mark_idx);
+bool race_advance_mark(race_session_t *r);
+
+// Fleet management
+bool race_add_boat(race_session_t *r, uint32_t mmsi, const char *sail_no, const char *name, const char *boat_model, int16_t phrf);
+void race_set_own_mmsi(race_session_t *r, uint32_t mmsi);
+race_boat_t *race_find_boat(race_session_t *r, uint32_t mmsi);
+const race_boat_t *race_get_own_boat(const race_session_t *r);
+
+// Telemetry update: update a boat's position, speed, and course
+void race_update_boat_telemetry(race_session_t *r, uint32_t mmsi, double lat, double lon, float sog_kn, float cog_deg, uint16_t heading, int64_t now_us);
+
+// Wind update
+void race_set_wind(race_session_t *r, float twd_deg, float tws_kn);
+
+// Recompute all race metrics (DTM, VMC, laylines, handicap deltas, ranks)
+void race_recompute(race_session_t *r, int64_t now_us);
+
+// Calculations and math helpers
+float race_calc_vmc(float sog_kn, float cog_deg, float brg_deg);
+bool race_calc_starboard_tack(float cog_deg, float twd_deg);
+float race_calc_phrf_tod_delta(int16_t own_phrf, int16_t comp_phrf, float dist_rem_nm,
+                              float own_sog_kn, float comp_sog_kn, float own_dtm_nm, float comp_dtm_nm);
+float race_calc_phrf_tot_factor(int16_t phrf, float a, float b);
+
+#ifdef __cplusplus
+}
+#endif

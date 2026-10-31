@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Sailing Race Handicap Monitor & Cockpit Simulator</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: #0b0f14;
+      color: #e1e7ec;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    header {
+      text-align: center;
+      margin-bottom: 16px;
+    }
+    h1 { font-size: 1.5rem; font-weight: 600; color: #38bdf8; letter-spacing: 0.5px; }
+    p.subtitle { font-size: 0.85rem; color: #94a3b8; margin-top: 4px; }
+
+    .simulator-container {
+      position: relative;
+      width: 820px;
+      height: 820px;
+      background: radial-gradient(circle at center, #1b2430 0%, #0d1218 80%);
+      border-radius: 50%;
+      box-shadow: 0 25px 60px rgba(0,0,0,0.8), inset 0 0 0 10px #1e293b, inset 0 0 0 12px #334155;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      user-select: none;
+    }
+
+    canvas#cockpit {
+      width: 800px;
+      height: 800px;
+      border-radius: 50%;
+      cursor: crosshair;
+    }
+
+    /* Modal overlays */
+    .overlay-modal {
+      position: absolute;
+      width: 580px;
+      max-height: 580px;
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid #334155;
+      border-radius: 18px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.7);
+      backdrop-filter: blur(12px);
+      padding: 24px;
+      display: none;
+      flex-direction: column;
+      z-index: 50;
+      animation: fadeIn 0.15s ease-out;
+    }
+    @keyframes fadeIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #334155;
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+    }
+    .modal-title { font-size: 1.15rem; font-weight: 600; color: #f8fafc; }
+    .btn-close {
+      background: #1e293b;
+      border: 1px solid #475569;
+      color: #94a3b8;
+      font-size: 1.2rem;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-close:hover { background: #334155; color: #fff; }
+
+    /* Leaderboard table */
+    table.leaderboard-tbl {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+    table.leaderboard-tbl th {
+      text-align: left;
+      padding: 8px 6px;
+      color: #94a3b8;
+      font-weight: 500;
+      border-bottom: 1px solid #334155;
+    }
+    table.leaderboard-tbl td {
+      padding: 10px 6px;
+      border-bottom: 1px solid rgba(51, 65, 85, 0.4);
+    }
+    .status-saving { color: #4ade80; font-weight: 600; }
+    .status-losing { color: #f87171; font-weight: 600; }
+    .status-tie    { color: #facc15; font-weight: 600; }
+    .row-own { background: rgba(56, 189, 248, 0.12); font-weight: 600; }
+
+    /* Pre-Start controls */
+    .start-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      text-align: center;
+    }
+    .countdown-display {
+      grid-column: span 2;
+      background: #0f172a;
+      border: 1px solid #38bdf8;
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .countdown-timer { font-size: 3.5rem; font-weight: 700; font-family: monospace; color: #38bdf8; }
+    .bias-box {
+      background: #1e293b;
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .bias-val { font-size: 1.4rem; font-weight: 600; margin-top: 4px; }
+    .bias-pin { color: #38bdf8; }
+    .bias-rc  { color: #f472b6; }
+
+    /* Bottom toolbar */
+    .controls-bar {
+      margin-top: 18px;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      background: #1e293b;
+      padding: 10px 20px;
+      border-radius: 30px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+    }
+    .btn-ctrl {
+      background: #334155;
+      color: #f1f5f9;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-ctrl:hover { background: #475569; }
+    .btn-ctrl.active { background: #0284c7; color: white; }
+    .legend {
+      display: flex;
+      gap: 16px;
+      font-size: 0.8rem;
+      margin-left: 12px;
+    }
+    .legend-item { display: flex; align-items: center; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; }
+    .dot-green { background: #22c55e; }
+    .dot-red { background: #ef4444; }
+    .dot-yellow { background: #eab308; }
+    .dot-blue { background: #38bdf8; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>800×800 Tactical Sailing Handicap Display</h1>
+    <p class="subtitle">Waveshare ESP32-P4 Cockpit Simulator &amp; Near-Boat Race Tracker</p>
+  </header>
+
+  <div class="simulator-container">
+    <canvas id="cockpit" width="800" height="800"></canvas>
+
+    <!-- Leaderboard Modal -->
+    <div id="modal-leaderboard" class="overlay-modal">
+      <div class="modal-header">
+        <div class="modal-title">Fleet Handicap Standings (PHRF ToD)</div>
+        <button class="btn-close" onclick="closeModals()">✕</button>
+      </div>
+      <table class="leaderboard-tbl">
+        <thead>
+          <tr>
+            <th>Pos</th>
+            <th>Sail #</th>
+            <th>Boat</th>
+            <th>PHRF</th>
+            <th>DTM</th>
+            <th>SOG / VMC</th>
+            <th>Water Lead</th>
+            <th>Corrected Delta</th>
+          </tr>
+        </thead>
+        <tbody id="tbl-body"></tbody>
+      </table>
+    </div>
+
+    <!-- Start Line / Pre-Start Modal -->
+    <div id="modal-start" class="overlay-modal">
+      <div class="modal-header">
+        <div class="modal-title">Starting Sequence &amp; Line Bias</div>
+        <button class="btn-close" onclick="closeModals()">✕</button>
+      </div>
+      <div class="start-grid">
+        <div class="countdown-display">
+          <div style="font-size:0.85rem; color:#94a3b8; text-transform:uppercase;">Time to Start Gun</div>
+          <div id="cnt-timer" class="countdown-timer">04:32</div>
+          <div style="margin-top:10px;">
+            <button class="btn-ctrl" onclick="syncCountdown()">SYNC GUN (Round Min)</button>
+            <button class="btn-ctrl" onclick="resetCountdown(300)">RESET 5 MIN</button>
+          </div>
+        </div>
+        <div class="bias-box">
+          <div style="font-size:0.8rem; color:#94a3b8;">Line Bias</div>
+          <div id="bias-desc" class="bias-val bias-pin">PIN +6° (Favored)</div>
+          <div id="bias-dist" style="font-size:0.8rem; color:#94a3b8; margin-top:2px;">Advantage: 18m</div>
+        </div>
+        <div class="bias-box">
+          <div style="font-size:0.8rem; color:#94a3b8;">Distance to Line</div>
+          <div id="dist-line" class="bias-val" style="color:#f8fafc;">145 m</div>
+          <div id="time-burn" style="font-size:0.8rem; color:#38bdf8; margin-top:2px;">Burn: +12s (Slow down)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="controls-bar">
+    <button id="btn-orient" class="btn-ctrl active" onclick="toggleOrientation()">Course-Up</button>
+    <button class="btn-ctrl" onclick="openModal('modal-leaderboard')">Handicap Table</button>
+    <button class="btn-ctrl" onclick="openModal('modal-start')">Start Timer</button>
+    <button id="btn-source" class="btn-ctrl" onclick="toggleDataSource()">Source: Simulated</button>
+
+    <div class="legend">
+      <div class="legend-item"><span class="dot dot-blue"></span> Own Boat</div>
+      <div class="legend-item"><span class="dot dot-green"></span> Saving Time (+Lead)</div>
+      <div class="legend-item"><span class="dot dot-red"></span> Losing Time</div>
+      <div class="legend-item"><span class="dot dot-yellow"></span> Tight Margin (±15s)</div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('cockpit');
+    const ctx = canvas.getContext('2d');
+    const WIDTH = 800, HEIGHT = 800, CENTER = 400, RADIUS = 392;
+
+    let courseUp = true;
+    let useLiveApi = false;
+    let countdownRemaining = 272; // seconds
+    let activeModal = null;
+
+    // Local simulation state (in case Python server is not running)
+    let state = {
+      twd: 10.0,
+      tws: 12.5,
+      fleet: [
+        { mmsi: 368000001, sail_no: "USA 105", name: "Our J/105", model: "J/105", phrf: 90,
+          lat: 47.6105, lon: -122.3530, sog: 6.4, cog: 32.0, heading: 28.0, is_own_ship: true,
+          starboard_tack: false, dtm: 0.88, vmc: 5.8, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 1 },
+        { mmsi: 368000002, sail_no: "USA 42", name: "Velocity", model: "J/105", phrf: 90,
+          lat: 47.6090, lon: -122.3525, sog: 6.2, cog: 34.0, heading: 30.0, is_own_ship: false,
+          starboard_tack: false, dtm: 0.98, vmc: 5.5, dist_delta_m: -180, corrected_delta_s: 72, status: "SAVING TIME", rank: 2 },
+        { mmsi: 368000003, sail_no: "USA 500", name: "Flash", model: "Melges 24", phrf: 81,
+          lat: 47.6118, lon: -122.3542, sog: 6.8, cog: 328.0, heading: 332.0, is_own_ship: false,
+          starboard_tack: true, dtm: 0.81, vmc: 6.1, dist_delta_m: 130, corrected_delta_s: -22, status: "LOSING TIME", rank: 3 },
+        { mmsi: 368000004, sail_no: "CAN 99", name: "Warhorse", model: "C&C 35", phrf: 120,
+          lat: 47.6082, lon: -122.3540, sog: 5.8, cog: 326.0, heading: 330.0, is_own_ship: false,
+          starboard_tack: true, dtm: 1.02, vmc: 5.1, dist_delta_m: -260, corrected_delta_s: 18, status: "SAVING TIME", rank: 4 },
+        { mmsi: 368000005, sail_no: "118", name: "Blue Streak", model: "J/24", phrf: 168,
+          lat: 47.6075, lon: -122.3532, sog: 5.2, cog: 30.0, heading: 26.0, is_own_ship: false,
+          starboard_tack: false, dtm: 1.06, vmc: 4.6, dist_delta_m: -330, corrected_delta_s: -35, status: "LOSING TIME", rank: 5 },
+      ],
+      marks: {
+        windward: { name: "Windward Mark", lat: 47.6250, lon: -122.3535 },
+        leeward:  { name: "Leeward Gate", lat: 47.5990, lon: -122.3535 },
+        rc:       { name: "RC Boat", lat: 47.6000, lon: -122.3515 },
+        pin:      { name: "Pin End", lat: 47.6000, lon: -122.3555 }
+      }
+    };
+
+    function toggleOrientation() {
+      courseUp = !courseUp;
+      document.getElementById('btn-orient').innerText = courseUp ? "Course-Up" : "North-Up";
+      document.getElementById('btn-orient').classList.toggle('active', courseUp);
+    }
+
+    function toggleDataSource() {
+      useLiveApi = !useLiveApi;
+      document.getElementById('btn-source').innerText = useLiveApi ? "Source: Live API" : "Source: Autonomous";
+      document.getElementById('btn-source').classList.toggle('active', useLiveApi);
+    }
+
+    function openModal(id) {
+      closeModals();
+      document.getElementById(id).style.display = 'flex';
+      activeModal = id;
+      if (id === 'modal-leaderboard') updateLeaderboardTable();
+    }
+
+    function closeModals() {
+      document.querySelectorAll('.overlay-modal').forEach(m => m.style.display = 'none');
+      activeModal = null;
+    }
+
+    function syncCountdown() {
+      countdownRemaining = Math.round(countdownRemaining / 60) * 60;
+      if (countdownRemaining <= 0) countdownRemaining = 60;
+    }
+
+    function resetCountdown(s) {
+      countdownRemaining = s;
+    }
+
+    // Hit-testing on the round display pills
+    canvas.addEventListener('click', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const dx = x - CENTER, dy = y - CENTER;
+      const dist = Math.hypot(dx, dy);
+
+      // Edge pills
+      if (dist >= 330 && dist <= 385) {
+        // Top arc (Start timer)
+        if (y < 120 && Math.abs(dx) < 150) {
+          openModal('modal-start');
+          return;
+        }
+        // Left arc (Leaderboard)
+        if (x < 120 && Math.abs(dy) < 120) {
+          openModal('modal-leaderboard');
+          return;
+        }
+        // Right arc (Toggle Orientation)
+        if (x > 680 && Math.abs(dy) < 120) {
+          toggleOrientation();
+          return;
+        }
+      }
+      closeModals();
+    });
+
+    // Web Mercator projection relative to own boat
+    function project(lat, lon, ownLat, ownLon, headingDeg) {
+      const mPerLat = 1852.0 * 60.0;
+      const mPerLon = 1852.0 * 60.0 * Math.cos((ownLat * Math.PI) / 180.0);
+      const dy = (lat - ownLat) * mPerLat;
+      const dx = (lon - ownLon) * mPerLon;
+
+      // 100 meters per 25 pixels -> scale = 0.25 px/m
+      const scale = 0.22;
+      let px = dx * scale;
+      let py = -dy * scale; // Inverted Y for screen coordinates
+
+      if (courseUp) {
+        const rad = -(headingDeg * Math.PI) / 180.0;
+        const rx = px * Math.cos(rad) - py * Math.sin(rad);
+        const ry = px * Math.sin(rad) + py * Math.cos(rad);
+        px = rx; py = ry;
+      }
+      return { x: CENTER + px, y: CENTER + py };
+    }
+
+    // Render loop
+    function draw() {
+      ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+      // Clip inside round circle
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(CENTER, CENTER, RADIUS, 0, Math.PI * 2);
+      ctx.clip();
+
+      // Background chart water
+      ctx.fillStyle = "#111827";
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      const rotAngle = courseUp ? own.heading : 0;
+
+      // Draw Course Marks and Start Line
+      drawCourse(own, rotAngle);
+
+      // Draw Competitor Boats & Own Ship
+      drawFleet(own, rotAngle);
+
+      // Draw Compass Rose around rim
+      drawCompassRose(rotAngle);
+
+      // Draw Tactical Edge Indicators (Wind Arrow & Mark Bearing)
+      drawTacticalArrows(own, rotAngle);
+
+      // Draw Rim Pills (Top: Timer/Wind, Left: Rank/Handicap, Right: Mode)
+      drawPills(own);
+
+      ctx.restore();
+
+      // Outer bezel ring
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(CENTER, CENTER, RADIUS, 0, Math.PI * 2);
+      ctx.stroke();
+
+      requestAnimationFrame(draw);
+    }
+
+    function drawCourse(own, rotAngle) {
+      const pin = project(state.marks.pin.lat, state.marks.pin.lon, own.lat, own.lon, rotAngle);
+      const rc  = project(state.marks.rc.lat, state.marks.rc.lon, own.lat, own.lon, rotAngle);
+      const ww  = project(state.marks.windward.lat, state.marks.windward.lon, own.lat, own.lon, rotAngle);
+
+      // Start line
+      ctx.strokeStyle = "#f43f5e";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(pin.x, pin.y);
+      ctx.lineTo(rc.x, rc.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Pin Mark (Orange triangle)
+      ctx.fillStyle = "#f97316";
+      ctx.beginPath();
+      ctx.arc(pin.x, pin.y, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "11px monospace";
+      ctx.fillText("PIN", pin.x - 10, pin.y + 18);
+
+      // RC Boat
+      ctx.fillStyle = "#3b82f6";
+      ctx.fillRect(rc.x - 6, rc.y - 12, 12, 24);
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillText("RC", rc.x - 8, rc.y + 24);
+
+      // Windward Mark (Yellow diamond buoy)
+      ctx.fillStyle = "#eab308";
+      ctx.beginPath();
+      ctx.moveTo(ww.x, ww.y - 10);
+      ctx.lineTo(ww.x + 8, ww.y);
+      ctx.lineTo(ww.x, ww.y + 10);
+      ctx.lineTo(ww.x - 8, ww.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = "#facc15";
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText("WINDWARD", ww.x - 34, ww.y - 14);
+
+      // Laylines from Windward mark (42 degrees off wind)
+      const twdRel = courseUp ? state.twd - rotAngle : state.twd;
+      const portLay = ((twdRel + 180 + 42) * Math.PI) / 180;
+      const stbdLay = ((twdRel + 180 - 42) * Math.PI) / 180;
+
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(ww.x, ww.y);
+      ctx.lineTo(ww.x + Math.sin(portLay) * 500, ww.y - Math.cos(portLay) * 500);
+      ctx.moveTo(ww.x, ww.y);
+      ctx.lineTo(ww.x + Math.sin(stbdLay) * 500, ww.y - Math.cos(stbdLay) * 500);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    function drawFleet(own, rotAngle) {
+      for (const b of state.fleet) {
+        const p = project(b.lat, b.lon, own.lat, own.lon, rotAngle);
+        if (p.x < -40 || p.x > WIDTH + 40 || p.y < -40 || p.y > HEIGHT + 40) continue;
+
+        // Determine color based on handicap standing
+        let hullColor = "#38bdf8"; // Own boat default blue
+        if (!b.is_own_ship) {
+          if (b.status === "SAVING TIME") hullColor = "#22c55e"; // Green: we are beating them!
+          else if (b.status === "LOSING TIME") hullColor = "#ef4444"; // Red: they are beating us!
+          else hullColor = "#eab308"; // Yellow: close
+        }
+
+        // Boat rotation
+        const effHeading = courseUp ? (b.heading - rotAngle) : b.heading;
+        const rad = (effHeading * Math.PI) / 180;
+
+        // Draw COG speed vector (dashed)
+        const effCog = courseUp ? (b.cog - rotAngle) : b.cog;
+        const cogRad = (effCog * Math.PI) / 180;
+        const vLen = b.sog * 12;
+
+        ctx.strokeStyle = "rgba(255,255,255,0.7)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + Math.sin(cogRad) * vLen, p.y - Math.cos(cogRad) * vLen);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Draw Hull polygon
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(rad);
+
+        const hl = 16, hw = 7;
+        ctx.fillStyle = hullColor;
+        ctx.strokeStyle = "#000000";
+        ctx.lineWidth = 2;
+
+        ctx.beginPath();
+        ctx.moveTo(0, -hl);
+        ctx.lineTo(hw, -hl * 0.3);
+        ctx.lineTo(hw * 0.8, hl);
+        ctx.lineTo(-hw * 0.8, hl);
+        ctx.lineTo(-hw, -hl * 0.3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.restore();
+
+        // Labels: Name, SOG, Handicap Delta
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 11px sans-serif";
+        const tag = b.is_own_ship ? "★ OUR BOAT" : `${b.sail_no}`;
+        ctx.fillText(tag, p.x + 12, p.y - 6);
+
+        ctx.font = "10px sans-serif";
+        ctx.fillStyle = "#cbd5e1";
+        const deltaLabel = b.is_own_ship ? `${b.sog.toFixed(1)} kn` : `${b.sog.toFixed(1)}k | ${b.corrected_delta_s > 0 ? '+' : ''}${Math.round(b.corrected_delta_s)}s`;
+        ctx.fillText(deltaLabel, p.x + 12, p.y + 8);
+      }
+    }
+
+    function drawCompassRose(rotAngle) {
+      ctx.save();
+      ctx.translate(CENTER, CENTER);
+      const angleOffset = courseUp ? -rotAngle : 0;
+
+      ctx.strokeStyle = "#475569";
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "10px monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      for (let deg = 0; deg < 360; deg += 10) {
+        const rad = ((deg + angleOffset) * Math.PI) / 180;
+        const isMajor = deg % 30 === 0;
+        const isCard = deg % 90 === 0;
+        const r1 = RADIUS - 18;
+        const r2 = r1 - (isCard ? 14 : isMajor ? 10 : 5);
+
+        const x1 = Math.sin(rad) * r1, y1 = -Math.cos(rad) * r1;
+        const x2 = Math.sin(rad) * r2, y2 = -Math.cos(rad) * r2;
+
+        ctx.lineWidth = isCard ? 2 : 1;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+
+        if (isMajor) {
+          const rx = Math.sin(rad) * (r1 - 24);
+          const ry = -Math.cos(rad) * (r1 - 24);
+          let label = `${deg}°`;
+          if (deg === 0) label = "N";
+          else if (deg === 90) label = "E";
+          else if (deg === 180) label = "S";
+          else if (deg === 270) label = "W";
+
+          ctx.fillStyle = isCard ? "#38bdf8" : "#94a3b8";
+          ctx.fillText(label, rx, ry);
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawTacticalArrows(own, rotAngle) {
+      // Wind arrow on outer edge pointing IN
+      const effTwd = courseUp ? (state.twd - rotAngle) : state.twd;
+      const windRad = (effTwd * Math.PI) / 180;
+      const arrowR = RADIUS - 8;
+
+      const ax = CENTER + Math.sin(windRad) * arrowR;
+      const ay = CENTER - Math.cos(windRad) * arrowR;
+
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(windRad + Math.PI); // Point inward
+
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(8, 18);
+      ctx.lineTo(3, 16);
+      ctx.lineTo(3, 28);
+      ctx.lineTo(-3, 28);
+      ctx.lineTo(-3, 16);
+      ctx.lineTo(-8, 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // Bearing to mark bug (Magenta triangle)
+      const brgToMark = 0.0; // Bearing to Windward mark
+      const effBrg = courseUp ? (brgToMark - rotAngle) : brgToMark;
+      const brgRad = (effBrg * Math.PI) / 180;
+
+      const bx = CENTER + Math.sin(brgRad) * (RADIUS - 12);
+      const by = CENTER - Math.cos(brgRad) * (RADIUS - 12);
+
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(brgRad);
+      ctx.fillStyle = "#ec4899";
+      ctx.beginPath();
+      ctx.moveTo(0, -8);
+      ctx.lineTo(6, 6);
+      ctx.lineTo(-6, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawPills(own) {
+      // Top Pill: Time / Countdown
+      drawBubble(CENTER, 36, 170, 36, () => {
+        ctx.fillStyle = "#38bdf8";
+        ctx.font = "bold 14px monospace";
+        ctx.textAlign = "center";
+        const m = Math.floor(countdownRemaining / 60);
+        const s = countdownRemaining % 60;
+        ctx.fillText(`START -${m}:${s < 10 ? '0' : ''}${s}`, 0, 5);
+      });
+
+      // Left Pill: Fleet Rank & Lead
+      drawBubble(80, CENTER, 130, 40, () => {
+        ctx.fillStyle = "#4ade80";
+        ctx.font = "bold 13px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`FLEET: 1st / 5`, 0, -2);
+        ctx.font = "10px sans-serif";
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillText(`+72s on #2`, 0, 11);
+      });
+
+      // Bottom Pill: Wind & VMC
+      drawBubble(CENTER, HEIGHT - 36, 180, 36, () => {
+        ctx.fillStyle = "#facc15";
+        ctx.font = "bold 12px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`TWD ${Math.round(state.twd)}° @ ${state.tws.toFixed(0)}k | VMC ${own.vmc.toFixed(1)}k`, 0, 4);
+      });
+
+      // Right Pill: View Mode
+      drawBubble(WIDTH - 70, CENTER, 110, 36, () => {
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(courseUp ? "COURSE-UP" : "NORTH-UP", 0, 4);
+      });
+    }
+
+    function drawBubble(x, y, w, h, drawContent) {
+      ctx.save();
+      ctx.translate(x, y);
+
+      ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 1.5;
+
+      ctx.beginPath();
+      ctx.roundRect(-w / 2, -h / 2, w, h, h / 2);
+      ctx.fill();
+      ctx.stroke();
+
+      drawContent();
+      ctx.restore();
+    }
+
+    function updateLeaderboardTable() {
+      const tbody = document.getElementById('tbl-body');
+      tbody.innerHTML = '';
+      const sorted = [...state.fleet].sort((a, b) => b.corrected_delta_s - a.corrected_delta_s);
+
+      sorted.forEach((b, i) => {
+        const tr = document.createElement('tr');
+        if (b.is_own_ship) tr.className = 'row-own';
+
+        let statusClass = "status-tie";
+        if (b.corrected_delta_s > 15) statusClass = "status-saving";
+        else if (b.corrected_delta_s < -15) statusClass = "status-losing";
+
+        const sign = b.corrected_delta_s > 0 ? "+" : "";
+        const deltaStr = b.is_own_ship ? "OWN SHIP" : `${sign}${Math.round(b.corrected_delta_s)} s`;
+        const leadStr = b.is_own_ship ? "---" : `${b.dist_delta_m > 0 ? '+' : ''}${Math.round(b.dist_delta_m)} m`;
+
+        tr.innerHTML = `
+          <td><strong>${i + 1}</strong></td>
+          <td>${b.sail_no}</td>
+          <td>${b.name}</td>
+          <td>${b.phrf}</td>
+          <td>${b.dtm.toFixed(2)} nm</td>
+          <td>${b.sog.toFixed(1)} / ${b.vmc.toFixed(1)}k</td>
+          <td>${leadStr}</td>
+          <td class="${statusClass}">${deltaStr}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // Polling live API from python race_sim if enabled
+    setInterval(async () => {
+      if (useLiveApi) {
+        try {
+          const res = await fetch('/api/race');
+          if (res.ok) {
+            const data = await res.json();
+            state.twd = data.twd;
+            state.tws = data.tws;
+            state.fleet = data.fleet;
+            if (activeModal === 'modal-leaderboard') updateLeaderboardTable();
+          }
+        } catch (e) {}
+      } else {
+        // Autonomous movement
+        for (const b of state.fleet) {
+          b.lat += (Math.cos((b.cog * Math.PI) / 180) * b.sog * 0.000003);
+          b.lon += (Math.sin((b.cog * Math.PI) / 180) * b.sog * 0.000003);
+        }
+      }
+
+      if (countdownRemaining > 0) countdownRemaining--;
+      const m = Math.floor(countdownRemaining / 60);
+      const s = countdownRemaining % 60;
+      document.getElementById('cnt-timer').innerText = `0${m}:${s < 10 ? '0' : ''}${s}`;
+    }, 1000);
+
+    requestAnimationFrame(draw);
+  </script>
+</body>
+</html>
