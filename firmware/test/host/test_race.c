@@ -103,6 +103,88 @@ int main(void)
     race_sync_countdown(&session, 1, 1000000 + 45 * 1000000LL);
     CHECK(session.countdown_rem_s == 240); // Synced to 4:00
 
+    // 6. Test Start Line Bias, Distance-to-Line, and Time-to-Burn
+    // Line: Pin at (42.5535, -70.7745), RC boat at (42.5535, -70.7685) ~ 490m East-West
+    float line_len_m = 0.0f, bias_deg = 0.0f, bias_m = 0.0f;
+    bool pin_fav = false;
+    // Wind from 010 deg (NNE): Line is East-West, perpendicular points North (000 deg).
+    // Wind at 010 is 10 deg right of perpendicular -> Pin end is favored by 10 deg!
+    race_calc_line_bias(42.5535, -70.7745, 42.5535, -70.7685, 10.0f,
+                        &line_len_m, &bias_deg, &bias_m, &pin_fav);
+    CHECK_NEAR(line_len_m, 492.0f, 10.0f);
+    CHECK_NEAR(bias_deg, 10.0f, 1.0f);
+    CHECK(pin_fav == true);
+    // Advantage: 492m * sin(10 deg) ~ 85.4m
+    CHECK_NEAR(bias_m, 85.0f, 5.0f);
+
+    // Distance to line from pre-start (South of line at 42.5500, -70.7715 ~ 389m South)
+    bool is_ocs = false;
+    float dist_prestart = race_calc_dist_to_line(42.5535, -70.7745, 42.5535, -70.7685,
+                                                42.5500, -70.7715, &is_ocs);
+    CHECK(is_ocs == false);
+    CHECK_NEAR(dist_prestart, 389.0f, 10.0f);
+
+    // Distance to line when OCS (North of line at 42.5550, -70.7715 ~ 166m North)
+    float dist_ocs = race_calc_dist_to_line(42.5535, -70.7745, 42.5535, -70.7685,
+                                           42.5550, -70.7715, &is_ocs);
+    CHECK(is_ocs == true);
+    CHECK_NEAR(dist_ocs, 166.0f, 10.0f);
+
+    // Time to burn at 6.0 kn (3.086 m/s):
+    // 100m to line takes 32.4s. With 60s remaining, burn = 60 - 32.4 = +27.6s (kill time!)
+    float ttb_early = race_calc_time_to_burn(100.0f, 6.0f, 60);
+    CHECK_NEAR(ttb_early, 27.6f, 0.5f);
+
+    // With 20s remaining, burn = 20 - 32.4 = -12.4s (late / accelerate!)
+    float ttb_late = race_calc_time_to_burn(100.0f, 6.0f, 20);
+    CHECK_NEAR(ttb_late, -12.4f, 0.5f);
+
+    // 7. Test 2D Polar Speed Interpolation and Target VMG Angles
+    float spd_upwind = race_calc_target_speed(12.0f, 42.0f);
+    CHECK(spd_upwind > 6.5f && spd_upwind < 7.5f); // ~6.9 kn for 36ft cruiser
+    float spd_beam = race_calc_target_speed(14.0f, 90.0f);
+    CHECK(spd_beam > 8.0f && spd_beam < 9.0f);    // ~8.4 kn on a reach
+    float opt_up = 0.0f, opt_dn = 0.0f, opt_sog = 0.0f;
+    race_calc_target_vmg_angles(14.0f, &opt_up, &opt_dn, &opt_sog);
+    CHECK_NEAR(opt_up, 41.4f, 1.0f);
+    CHECK_NEAR(opt_dn, 152.5f, 2.0f);
+
+    // 8. Test Set & Drift Current Calculation
+    // Boat heading North (000) at 6.0 kn STW, but SOG is 7.0 kn COG 000 -> 1.0 kn current setting North (000)
+    float set = 0.0f, drift = 0.0f;
+    race_calc_current(7.0f, 0.0f, 6.0f, 0.0f, &set, &drift);
+    CHECK_NEAR(drift, 1.0f, 0.05f);
+    CHECK_NEAR(set, 0.0f, 1.0f);
+
+    // 9. Test Laylines Calculation
+    // Mark at (42.56, -70.77), TWD 010 deg, opt TWA 42 deg
+    float port_lay = 0.0f, stbd_lay = 0.0f;
+    race_calc_laylines(42.56, -70.77, 10.0f, 42.0f, &port_lay, &stbd_lay);
+    CHECK_NEAR(port_lay, 148.0f, 0.5f);
+    CHECK_NEAR(stbd_lay, 232.0f, 0.5f);
+
+    // 10. Test AIS CPA & TCPA Collision Detection
+    // Own boat at (42.55, -70.77) heading North (000) at 10 kn
+    // Target boat 1.0 nm North at (42.5667, -70.77) heading South (180) at 10 kn -> Head-on collision!
+    float cpa_dist = 0.0f, tcpa_sec = 0.0f;
+    race_calc_cpa(42.55, -70.77, 10.0f, 0.0f,
+                  42.5667, -70.77, 10.0f, 180.0f,
+                  &cpa_dist, &tcpa_sec);
+    CHECK_NEAR(cpa_dist, 0.0f, 0.05f);     // Collision CPA ~ 0 nm
+    CHECK_NEAR(tcpa_sec, 180.0f, 10.0f);   // 1 nm at 20 kn closing speed = 3 min = 180s
+
+    // 11. Test Line Pinging
+    race_ping_start_pin(&session, 42.5510, -70.7750);
+    race_ping_start_boat(&session, 42.5510, -70.7690);
+    CHECK_NEAR(session.course.start_pin.lat, 42.5510, 0.0001);
+    CHECK_NEAR(session.course.start_boat.lon, -70.7690, 0.0001);
+
+    // 12. Test ORC and IRC Handicap Factors
+    float irc_factor = race_calc_irc_factor(1.025f);
+    CHECK_NEAR(irc_factor, 1.025f, 0.001f);
+    float orc_factor = race_calc_orc_factor(600.0f, 12.0f);
+    CHECK_NEAR(orc_factor, 1.0f, 0.05f);
+
     printf("all race engine tests passed!\n");
     return 0;
 }
