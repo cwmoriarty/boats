@@ -49,16 +49,20 @@
     /* Marine Modals */
     .overlay-modal {
       position: absolute;
-      width: 600px;
-      max-height: 600px;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 580px;
+      max-width: 90%;
+      max-height: 560px;
       background: #141a22;
-      border: 1px solid #232d3b;
+      border: 1px solid #38bdf8;
       border-radius: 8px;
-      box-shadow: 0 20px 40px rgba(0,0,0,0.7);
+      box-shadow: 0 0 50px rgba(0,0,0,0.9);
       padding: 0;
       display: none;
       flex-direction: column;
-      z-index: 50;
+      z-index: 100;
       overflow: hidden;
     }
 
@@ -355,6 +359,7 @@
 
     function toggleSunlightMode() {
       sunlightMode = !sunlightMode;
+      document.body.classList.toggle('sunlight-mode', sunlightMode);
       const btn = document.getElementById('btn-sunlight');
       if (btn) {
         btn.classList.toggle('active', sunlightMode);
@@ -367,6 +372,8 @@
       document.getElementById('btn-fmt-1').classList.toggle('active', fmt === 1);
       document.getElementById('btn-fmt-2').classList.toggle('active', fmt === 2);
       document.getElementById('btn-fmt-3').classList.toggle('active', fmt === 3);
+      const names = { 1: 'Leaderboard: F1 Interval', 2: 'Leaderboard: TV Ticker', 3: 'Leaderboard: Curved Arc' };
+      showToast(names[fmt] || 'Ribbon Format Changed');
     }
 
     function cycleRibbonFormat() {
@@ -396,6 +403,7 @@
     function toggleAutoZoom() {
       autoZoom = !autoZoom;
       updateAutoZoomUI();
+      showToast(autoZoom ? 'Auto-Zoom: ON (Framing Fleet)' : 'Auto-Zoom: OFF (Manual)');
     }
 
     function updateAutoZoomUI() {
@@ -411,6 +419,7 @@
       panOffsetY = 0;
       autoZoom = true;
       updateAutoZoomUI();
+      showToast('View Reset (Centered on Kahala)');
     }
 
     // Local simulation state (in case Python server is not running)
@@ -443,23 +452,45 @@
       }
     };
 
+    
+    function showToast(msg) {
+      let toast = document.getElementById('marine-toast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'marine-toast';
+        toast.style.cssText = 'position:fixed; top:20px; left:50%; transform:translateX(-50%); background:#0284c7; color:#fff; font-size:0.85rem; font-weight:700; padding:8px 16px; border-radius:6px; z-index:999; box-shadow:0 4px 12px rgba(0,0,0,0.5); pointer-events:none; transition:opacity 0.3s;';
+        document.body.appendChild(toast);
+      }
+      toast.innerText = msg;
+      toast.style.opacity = '1';
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2000);
+    }
+
     function toggleOrientation() {
       courseUp = !courseUp;
       document.getElementById('btn-orient').innerText = courseUp ? "Course-Up" : "North-Up";
       document.getElementById('btn-orient').classList.toggle('active', courseUp);
+      showToast(courseUp ? 'Orientation: Course-Up' : 'Orientation: North-Up');
     }
 
     function toggleDataSource() {
       useLiveApi = !useLiveApi;
       document.getElementById('btn-source').innerText = useLiveApi ? "Source: Live API" : "Source: Autonomous";
       document.getElementById('btn-source').classList.toggle('active', useLiveApi);
+      showToast(useLiveApi ? 'Source: Live API (/api/race)' : 'Source: Autonomous Simulator');
     }
 
     function openModal(id) {
       closeModals();
-      document.getElementById(id).style.display = 'flex';
-      activeModal = id;
-      if (id === 'modal-leaderboard') updateLeaderboardTable();
+      const el = document.getElementById(id);
+      if (el) {
+        el.style.display = 'flex';
+        activeModal = id;
+        if (id === 'modal-leaderboard') updateLeaderboardTable();
+        if (id === 'modal-start') updateCountdownDisplay();
+        showToast(id === 'modal-start' ? '🏁 Start Sequence & Bias' : '📊 Fleet Handicap Table');
+      }
     }
 
     function closeModals() {
@@ -467,14 +498,29 @@
       activeModal = null;
     }
 
+    function updateCountdownDisplay() {
+      const m = Math.floor(countdownRemaining / 60);
+      const s = countdownRemaining % 60;
+      const el = document.getElementById('cnt-timer');
+      if (el) el.innerText = `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+
     function syncCountdown() {
       countdownRemaining = Math.round(countdownRemaining / 60) * 60;
       if (countdownRemaining <= 0) countdownRemaining = 60;
+      updateCountdownDisplay();
+      showToast(`⏱️ Start Gun Synced to ${Math.floor(countdownRemaining / 60)}:00`);
     }
 
     function resetCountdown(s) {
       countdownRemaining = s;
+      updateCountdownDisplay();
+      showToast(`⏱️ Start Timer Reset to ${Math.floor(s / 60)}:00`);
     }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeModals();
+    });
 
     // Wheel event to zoom manually
     canvas.addEventListener('wheel', (e) => {

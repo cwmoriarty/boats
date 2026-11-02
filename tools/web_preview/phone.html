@@ -579,16 +579,16 @@
       <span class="boat-sub">Sabre 36-2 • PHRF 108 • Manchester, MA</span>
     </div>
     <div class="header-pills">
-      <button id="btn-sunlight" class="marine-pill" onclick="toggleSunlightMode()" title="Day/Night Mode">☀️ Day</button>
-      <button id="btn-voice-hdr" class="marine-pill" onclick="toggleVoiceCoach()" title="Voice Coach">🗣️</button>
-      <div id="btn-wakelock" class="marine-pill" onclick="toggleWakeLock()" title="Stay-Awake">
+      <button id="btn-sunlight" class="marine-pill" onclick="toggleSunlightMode()" title="Day/Night Mode">☀️ Day Mode</button>
+      <button id="btn-voice-hdr" class="marine-pill" onclick="toggleVoiceCoach()" title="Voice Coach">🗣️ Voice: OFF</button>
+      <button id="btn-wakelock" class="marine-pill active" onclick="toggleWakeLock()" title="Stay-Awake">
         <span id="wakelock-dot" class="status-dot dot-live"></span>
-        <span id="wakelock-label">Awake</span>
-      </div>
-      <div id="btn-status" class="marine-pill" onclick="switchTab('settings')">
+        <span id="wakelock-label">⚡ Awake: ON</span>
+      </button>
+      <button id="btn-status" class="marine-pill" onclick="switchTab('settings')" title="Telemetry Source">
         <span id="status-dot" class="status-dot dot-demo"></span>
-        <span id="status-label">Sim</span>
-      </div>
+        <span id="status-label">Demo Sim</span>
+      </button>
     </div>
   </header>
 
@@ -937,7 +937,10 @@
     <div class="tile">
       <div class="tile-header">
         <span class="tile-lbl">Manage Regatta Fleet</span>
-        <button class="marine-pill" onclick="openAddBoatModal()">+ Add Boat</button>
+        <div style="display:flex; gap:6px;">
+          <button class="marine-pill" onclick="resetFleetDefaults()" title="Reset to Manchester YC defaults">Reset Defaults</button>
+          <button class="marine-pill" onclick="openAddBoatModal()">+ Add Boat</button>
+        </div>
       </div>
       <div id="manage-fleet-list"></div>
     </div>
@@ -980,6 +983,22 @@
   <!-- Real-time Navigation Engine Script -->
   <script>
 
+
+    
+    /* Marine Toast Feedback */
+    function showToast(msg) {
+      let toast = document.getElementById('marine-phone-toast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'marine-phone-toast';
+        toast.style.cssText = 'position:fixed; top:16px; left:50%; transform:translateX(-50%); background:#0284c7; color:#fff; font-size:0.8rem; font-weight:800; padding:8px 16px; border-radius:20px; z-index:9999; box-shadow:0 4px 16px rgba(0,0,0,0.6); pointer-events:none; transition:opacity 0.25s; text-align:center; max-width:90%;';
+        document.body.appendChild(toast);
+      }
+      toast.innerText = msg;
+      toast.style.opacity = '1';
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2200);
+    }
 
     let activeTab = 'rail';
     let sunlightMode = false;
@@ -1045,20 +1064,30 @@
         enablePhoneGPS();
         document.getElementById('status-dot').className = 'status-dot dot-gps';
         document.getElementById('status-label').innerText = 'Phone GPS';
+        showToast('🛰️ Mode: Live Smartphone GPS & Compass');
       } else if (mode === 'http') {
         disablePhoneGPS();
         pollServer();
+        showToast('📡 Mode: ESP32 HTTP Telemetry Feed');
       } else {
         disablePhoneGPS();
         document.getElementById('status-dot').className = 'status-dot dot-demo';
         document.getElementById('status-label').innerText = 'Autonomous';
+        showToast('🎮 Mode: Regatta Autonomous Simulation');
       }
     }
 
     // Phone GPS implementation
     function enablePhoneGPS() {
+      const btn = document.getElementById('btn-toggle-gps');
+      const st = document.getElementById('gps-sensor-status');
+      if (btn) btn.innerText = 'Acquiring GPS...';
+      if (st) st.innerText = 'Acquiring satellite fix...';
+
       if (!navigator.geolocation) {
-        alert("Geolocation not supported by this browser.");
+        showToast("Geolocation not supported on this device/network.");
+        if (btn) btn.innerText = 'Enable GPS';
+        if (st) st.innerText = 'GPS Unavailable';
         setMode('demo');
         return;
       }
@@ -1086,10 +1115,14 @@
         own.vmc = own.sog * Math.cos(diffRad);
 
         document.getElementById('gps-sensor-status').innerText = `Active (±${Math.round(coords.accuracy)}m)`;
-        document.getElementById('btn-toggle-gps').innerText = 'Disable GPS';
+        if (btn) {
+          btn.innerText = 'Disable GPS';
+          btn.classList.add('active');
+        }
         updateHUD();
       }, (err) => {
         document.getElementById('gps-sensor-status').innerText = `GPS Error: ${err.message}`;
+        if (btn) btn.classList.remove('active');
       }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 5000 });
     }
 
@@ -1099,8 +1132,13 @@
         gpsWatchId = null;
       }
       gpsActive = false;
-      document.getElementById('gps-sensor-status').innerText = 'GPS Idle (Off)';
-      document.getElementById('btn-toggle-gps').innerText = 'Enable GPS';
+      const st = document.getElementById('gps-sensor-status');
+      const btn = document.getElementById('btn-toggle-gps');
+      if (st) st.innerText = 'GPS Idle (Off)';
+      if (btn) {
+        btn.innerText = 'Enable GPS';
+        btn.classList.remove('active');
+      }
     }
 
     function toggleGPS() {
@@ -1133,9 +1171,10 @@
     function toggleSound() {
       soundEnabled = !soundEnabled;
       const btn = document.getElementById('btn-sound');
-      btn.innerText = soundEnabled ? "🔊 Sound ON" : "🔇 Sound OFF";
+      btn.innerText = soundEnabled ? "🔊 Sound: ON" : "🔇 Sound: OFF";
       btn.classList.toggle('active', soundEnabled);
       if (soundEnabled) playBeep(660, 0.2);
+      showToast(soundEnabled ? '🔊 Audio Horns & Beeps: ON' : '🔇 Audio Horns & Beeps: OFF');
     }
 
     // Navigation Tabs
@@ -1151,9 +1190,15 @@
       });
 
       if (name === 'rail') updateRailHUD();
+      if (name === 'tactics') resizeChart();
       if (name === 'leaderboard') renderFleetList();
       if (name === 'calc') initCalcTab();
+      if (name === 'start') {
+        updateTimerDisplay();
+        computeLineBias();
+      }
       if (name === 'settings') renderFleetManager();
+      playBeep(520, 0.08);
     }
 
     /* Screen Wake Lock API */
@@ -1163,24 +1208,30 @@
           wakeLock = await navigator.wakeLock.request('screen');
           wakeLockActive = true;
           updateWakeLockUI();
+          showToast("⚡ Screen Stay-Awake: ON");
           wakeLock.addEventListener('release', () => {
             wakeLockActive = false;
             updateWakeLockUI();
           });
+          return;
         } catch (err) {
-          wakeLockActive = false;
-          updateWakeLockUI();
+          // If browser rejects or policy blocks
         }
       }
+      // Fallback for browsers or desktop environments without WakeLock API
+      wakeLockActive = true;
+      updateWakeLockUI();
+      showToast("⚡ Screen Stay-Awake: ON (Simulated)");
     }
 
     async function releaseWakeLock() {
       if (wakeLock !== null) {
-        await wakeLock.release();
+        try { await wakeLock.release(); } catch(e) {}
         wakeLock = null;
-        wakeLockActive = false;
-        updateWakeLockUI();
       }
+      wakeLockActive = false;
+      updateWakeLockUI();
+      showToast("💤 Screen Sleep: Allowed");
     }
 
     function toggleWakeLock() {
@@ -1192,12 +1243,14 @@
     }
 
     function updateWakeLockUI() {
+      const btn = document.getElementById('btn-wakelock');
       const dot = document.getElementById('wakelock-dot');
       const lbl = document.getElementById('wakelock-label');
       if (dot && lbl) {
         dot.className = wakeLockActive ? 'status-dot dot-live' : 'status-dot dot-off';
-        lbl.innerText = wakeLockActive ? '⚡ Awake' : '💤 Sleep';
+        lbl.innerText = wakeLockActive ? '⚡ Awake: ON' : '💤 Sleep: OFF';
       }
+      if (btn) btn.classList.toggle('active', wakeLockActive);
     }
 
     document.addEventListener('visibilitychange', async () => {
@@ -1218,10 +1271,11 @@
       document.body.classList.toggle('sunlight-mode', sunlightMode);
       const btn = document.getElementById('btn-sunlight');
       if (btn) {
-        btn.innerText = sunlightMode ? '🌙' : '☀️';
+        btn.innerText = sunlightMode ? '🌙 Night Mode' : '☀️ Day Mode';
         btn.classList.toggle('active', sunlightMode);
       }
       localStorage.setItem('myc_sunlight_mode', sunlightMode ? '1' : '0');
+      showToast(sunlightMode ? '☀️ High-Vis Day Mode Activated' : '🌙 Dark Cockpit Mode Activated');
     }
 
     /* Hands-Free Tactical Voice Coach (Web Speech API) */
@@ -1249,16 +1303,20 @@
 
     function updateVoiceUI() {
       const btnHdr = document.getElementById('btn-voice-hdr');
-      if (btnHdr) btnHdr.classList.toggle('active', voiceEnabled);
+      if (btnHdr) {
+        btnHdr.classList.toggle('active', voiceEnabled);
+        btnHdr.innerText = voiceEnabled ? '🗣️ Voice: ON' : '🗣️ Voice: OFF';
+      }
 
       const btnRail = document.getElementById('btn-rail-voice');
       const txtRail = document.getElementById('rail-voice-txt');
       const subRail = document.getElementById('rail-voice-sub');
       if (btnRail && txtRail && subRail) {
         btnRail.classList.toggle('active', voiceEnabled);
-        txtRail.innerText = voiceEnabled ? 'VOICE ACTIVE' : 'VOICE COACH';
-        subRail.innerText = voiceEnabled ? 'Hands-free audio on' : 'Tap to Enable';
+        txtRail.innerText = voiceEnabled ? 'VOICE: ACTIVE' : 'VOICE COACH';
+        subRail.innerText = voiceEnabled ? 'Hands-free audio ON' : 'Tap to Enable';
       }
+      showToast(voiceEnabled ? '🗣️ Voice Coach: ENABLED' : '🔇 Voice Coach: DISABLED');
     }
 
     function testVoiceCoach() {
@@ -1270,21 +1328,35 @@
     function toggleOrient() {
       courseUp = !courseUp;
       const btn = document.getElementById('btn-chart-orient');
-      btn.innerText = courseUp ? "Course-Up" : "North-Up";
-      btn.classList.toggle('active', courseUp);
+      if (btn) {
+        btn.innerText = courseUp ? "Course-Up" : "North-Up";
+        btn.classList.toggle('active', courseUp);
+      }
+      playBeep(650, 0.15);
+      showToast(courseUp ? '🗺️ Chart: Course-Up' : '🗺️ Chart: North-Up');
     }
 
     function toggleAutoZoom() {
       autoZoom = !autoZoom;
       const btn = document.getElementById('btn-chart-zoom');
-      btn.innerText = autoZoom ? "Auto-Zoom" : "Manual";
-      btn.classList.toggle('active', autoZoom);
+      if (btn) {
+        btn.innerText = autoZoom ? "Auto-Zoom" : "Manual";
+        btn.classList.toggle('active', autoZoom);
+      }
+      playBeep(650, 0.15);
+      showToast(autoZoom ? '🔍 Chart: Auto-Zoom Active' : '🔍 Chart: Manual Zoom');
     }
 
     function resetChart() {
       autoZoom = true;
       currentRadiusNm = 0.55;
-      toggleAutoZoom();
+      const btn = document.getElementById('btn-chart-zoom');
+      if (btn) {
+        btn.innerText = "Auto-Zoom";
+        btn.classList.add('active');
+      }
+      playBeep(700, 0.2);
+      showToast('🗺️ Tactical Chart Reset & Centered');
     }
 
     // Starting Gun & Timer
@@ -1293,20 +1365,29 @@
       if (countdownSec <= 0) countdownSec = 60;
       updateTimerDisplay();
       playBeep(880, 0.4, "triangle");
+      const m = Math.floor(countdownSec / 60);
+      showToast(`⏱️ START GUN SYNCED TO ${m}:00`);
     }
 
     function resetTimer(s) {
       countdownSec = s;
       updateTimerDisplay();
       playBeep(580, 0.3);
+      showToast(`⏱️ TIMER PRESET: ${Math.floor(s/60)} MIN`);
     }
 
     function updateTimerDisplay() {
       const m = Math.floor(countdownSec / 60);
       const s = countdownSec % 60;
       const txt = `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+      
+      // Update Start Tab big timer
       const el = document.getElementById('phone-timer');
       if (el) el.innerText = txt;
+
+      // Update HUD Tab action button subtitle immediately
+      const railSub = document.getElementById('rail-timer-sub');
+      if (railSub) railSub.innerText = `${txt} to start`;
 
       // Audio beeps at key countdown moments
       if (countdownSec === 300 || countdownSec === 240 || countdownSec === 60) {
@@ -1323,12 +1404,13 @@
       const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
       if (type === 'rc') {
         state.course.rc = [own.lat, own.lon];
-        alert(`📍 RC Boat recorded at ${own.lat.toFixed(5)}, ${own.lon.toFixed(5)}`);
+        showToast(`📍 RC Boat GPS recorded (${own.lat.toFixed(4)}, ${own.lon.toFixed(4)})`);
       } else {
         state.course.pin = [own.lat, own.lon];
-        alert(`📍 Pin End recorded at ${own.lat.toFixed(5)}, ${own.lon.toFixed(5)}`);
+        showToast(`📍 Pin End GPS recorded (${own.lat.toFixed(4)}, ${own.lon.toFixed(4)})`);
       }
       computeLineBias();
+      playBeep(780, 0.25);
     }
 
     function computeLineBias() {
@@ -1383,8 +1465,11 @@
       const h = String(now.getHours()).padStart(2, '0');
       const m = String(now.getMinutes()).padStart(2, '0');
       const s = String(now.getSeconds()).padStart(2, '0');
-      document.getElementById('calc-comp-time').value = `${h}:${m}:${s}`;
+      const timeStr = `${h}:${m}:${s}`;
+      document.getElementById('calc-comp-time').value = timeStr;
       runCalculator();
+      playBeep(650, 0.15);
+      showToast(`⏱️ Competitor time set: ${timeStr}`);
     }
 
     function parseTimeStr(str) {
@@ -1482,6 +1567,14 @@
     // Render Canvas
     const canvas = document.getElementById('chartCanvas');
     const ctx = canvas.getContext('2d');
+
+    function resizeChart() {
+      if (canvas && canvas.clientWidth) {
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = canvas.clientWidth * dpr;
+        canvas.height = 340 * dpr;
+      }
+    }
 
     function drawChart() {
       const w = canvas.width;
@@ -1665,7 +1758,10 @@
         html += `<tr>
           <td><b>${b.name}</b> <span style="font-size:0.7rem; color:#7c8ba1;">(${b.sail_no})</span><br><span style="font-size:0.7rem; color:#7c8ba1;">${b.model}</span></td>
           <td><b>${b.phrf}</b></td>
-          <td style="text-align:right;"><button class="marine-pill" style="padding:3px 8px;" onclick="editBoatPhrf(${idx})">Edit PHRF</button></td>
+          <td style="text-align:right; white-space:nowrap;">
+            <button class="marine-pill" style="padding:3px 8px;" onclick="editBoatPhrf(${idx})">Edit PHRF</button>
+            ${!b.is_own_ship ? `<button class="marine-pill" style="padding:3px 6px; margin-left:4px; color:#f87171; border-color:#ef4444;" onclick="deleteBoat(${idx})" title="Remove boat">✕</button>` : ''}
+          </td>
         </tr>`;
       });
       html += `</tbody></table>`;
@@ -1675,27 +1771,52 @@
     function editBoatPhrf(idx) {
       const b = state.fleet[idx];
       const val = prompt(`Enter new PHRF rating for ${b.name}:`, b.phrf);
-      if (val !== null && !isNaN(val) && val !== "") {
+      if (val !== null && !isNaN(val) && val.trim() !== "") {
         b.phrf = parseInt(val, 10);
         localStorage.setItem('myc_custom_fleet', JSON.stringify(state.fleet));
         renderFleetManager();
         initCalcTab();
+        showToast(`✅ ${b.name} PHRF set to ${b.phrf}`);
+        playBeep(750, 0.2);
       }
+    }
+
+    function deleteBoat(idx) {
+      const b = state.fleet[idx];
+      if (!b || b.is_own_ship) {
+        showToast("⚠️ Cannot remove own ship (Kahala)");
+        return;
+      }
+      state.fleet.splice(idx, 1);
+      localStorage.setItem('myc_custom_fleet', JSON.stringify(state.fleet));
+      renderFleetManager();
+      initCalcTab();
+      showToast(`🗑️ Removed ${b.name} from fleet`);
+      playBeep(550, 0.2);
+    }
+
+    function resetFleetDefaults() {
+      localStorage.removeItem('myc_custom_fleet');
+      state.fleet = JSON.parse(JSON.stringify(DEFAULT_FLEET));
+      renderFleetManager();
+      initCalcTab();
+      showToast('⚓ Fleet Reset to Manchester YC Defaults');
+      playBeep(650, 0.2);
     }
 
     function openAddBoatModal() {
       const name = prompt("Enter Boat Name:");
-      if (!name) return;
-      const sail = prompt("Enter Sail Number (e.g. USA 450):", "USA");
-      const model = prompt("Enter Boat Model (e.g. J/105, C&C 35):", "Custom Sloop");
+      if (!name || !name.trim()) return;
+      const sail = prompt("Enter Sail Number (e.g. USA 450):", "USA") || "USA";
+      const model = prompt("Enter Boat Model (e.g. J/105, C&C 35):", "Custom Sloop") || "Custom Sloop";
       const phrf = parseInt(prompt("Enter PHRF rating:", "100"), 10) || 100;
 
       const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
       const newBoat = {
         mmsi: 368000000 + state.fleet.length + 1,
-        sail_no: sail,
-        name: name,
-        model: model,
+        sail_no: sail.trim(),
+        name: name.trim(),
+        model: model.trim(),
         phrf: phrf,
         lat: own.lat - 0.002,
         lon: own.lon - 0.001,
@@ -1715,6 +1836,8 @@
       localStorage.setItem('myc_custom_fleet', JSON.stringify(state.fleet));
       renderFleetManager();
       initCalcTab();
+      showToast(`⛵ Added ${name} (PHRF ${phrf}) to fleet`);
+      playBeep(750, 0.2);
     }
 
     function updateRailHUD() {
