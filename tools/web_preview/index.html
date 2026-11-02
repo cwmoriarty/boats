@@ -9,47 +9,28 @@
       box-sizing: border-box;
       margin: 0;
       padding: 0;
-      border-radius: 0 !important;
-      -webkit-border-radius: 0 !important;
+      -webkit-tap-highlight-color: transparent;
     }
 
     body {
-      background-color: #c0c0c0;
-      color: #000000;
-      font-family: "Courier New", Courier, monospace, Arial, sans-serif;
+      background-color: #090d12;
+      color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       display: flex;
       flex-direction: column;
       align-items: center;
       min-height: 100vh;
-      padding: 10px;
-    }
-
-    .w1-window-shell {
-      border: 3px outset #ffffff;
-      background: #d4d0c8;
-      padding: 4px;
-      margin-bottom: 10px;
-    }
-
-    .w1-titlebar {
-      background: #000080;
-      color: #ffffff;
-      font-weight: bold;
-      font-size: 13px;
-      padding: 4px 8px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 6px;
-      border: 1px solid #000000;
+      padding: 14px 10px;
     }
 
     .simulator-container {
       position: relative;
-      width: 804px;
-      height: 804px;
-      background: #111827;
-      border: 2px inset #ffffff;
+      width: 816px;
+      height: 816px;
+      background: #0d1218;
+      border: 8px solid #1e2632;
+      border-radius: 50%;
+      box-shadow: 0 15px 35px rgba(0,0,0,0.6);
       overflow: hidden;
       display: flex;
       justify-content: center;
@@ -60,172 +41,201 @@
     canvas#cockpit {
       width: 800px;
       height: 800px;
+      border-radius: 50%;
       display: block;
       cursor: crosshair;
     }
 
-    /* Web 1.0 Dialog Modals */
+    /* Marine Modals */
     .overlay-modal {
       position: absolute;
       width: 600px;
       max-height: 600px;
-      background: #d4d0c8;
-      border: 3px outset #ffffff;
-      box-shadow: none;
+      background: #141a22;
+      border: 1px solid #232d3b;
+      border-radius: 8px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.7);
       padding: 0;
       display: none;
       flex-direction: column;
       z-index: 50;
+      overflow: hidden;
     }
 
     .modal-header {
-      background: #000080;
-      color: #ffffff;
-      padding: 4px 8px;
+      background: #0f151e;
+      border-bottom: 1px solid #1e2632;
+      padding: 10px 14px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      border-bottom: 1px solid #000;
     }
 
     .modal-title {
-      font-size: 12px;
-      font-weight: bold;
-      font-family: "Courier New", monospace;
+      font-size: 0.85rem;
+      font-weight: 800;
+      color: #ffffff;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
     }
 
     .btn-close {
-      background: #d4d0c8;
-      border: 1px outset #ffffff;
-      color: #000000;
-      font-size: 11px;
+      background: #1e2632;
+      border: 1px solid #2a374a;
+      color: #94a3b8;
+      font-size: 0.8rem;
       font-weight: bold;
-      padding: 1px 6px;
+      padding: 3px 8px;
+      border-radius: 4px;
       cursor: pointer;
     }
 
     .modal-body {
-      padding: 12px;
+      padding: 14px;
       overflow-y: auto;
       max-height: 520px;
-      background: #d4d0c8;
     }
 
-    /* Controls Bar */
+    /* Marine Controls Bar */
     .controls-bar {
-      width: 804px;
-      background: #d4d0c8;
-      border: 2px outset #ffffff;
-      padding: 8px;
-      margin-top: 8px;
+      width: 816px;
+      background: #141a22;
+      border: 1px solid #1e2632;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 12px;
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
+      gap: 8px;
       justify-content: center;
       align-items: center;
     }
 
     .btn-ctrl {
-      background: #d4d0c8;
-      border: 2px outset #ffffff;
-      color: #000000;
-      padding: 5px 12px;
-      font-family: "Courier New", Courier, monospace;
-      font-size: 12px;
-      font-weight: bold;
+      background: #1a222c;
+      border: 1px solid #283546;
+      color: #cbd5e1;
+      padding: 7px 14px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      border-radius: 5px;
       cursor: pointer;
       text-decoration: none;
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: 5px;
+      transition: background 0.1s, border-color 0.1s;
     }
 
-    .btn-ctrl:active, .btn-ctrl.active {
-      border: 2px inset #ffffff !important;
-      background: #000080 !important;
+    .btn-ctrl:hover {
+      background: #232d3b;
+      color: #ffffff;
+    }
+
+    .btn-ctrl.active {
+      background: #0284c7 !important;
+      border-color: #38bdf8 !important;
       color: #ffffff !important;
     }
 
-    /* Web 1.0 Tables */
+    /* Marine Tables */
     table.leaderboard-tbl {
       width: 100%;
       border-collapse: collapse;
-      background: #ffffff;
-      border: 2px solid #808080;
-      font-family: "Courier New", monospace;
-      font-size: 12px;
+      font-size: 0.8rem;
     }
 
     table.leaderboard-tbl th {
-      background: #d4d0c8;
-      border: 1px solid #808080;
-      padding: 5px 6px;
+      background: #0f151e;
+      border-bottom: 1px solid #1e2632;
+      color: #7c8ba1;
+      padding: 8px 10px;
       text-align: left;
-      font-weight: bold;
-      font-size: 11px;
+      font-size: 0.7rem;
+      font-weight: 800;
+      text-transform: uppercase;
     }
 
     table.leaderboard-tbl td {
-      border: 1px solid #c0c0c0;
-      padding: 5px 6px;
-    }
-
-    table.leaderboard-tbl tr:nth-child(even) td {
-      background: #f8f8f8;
+      border-bottom: 1px solid #161c24;
+      padding: 9px 10px;
+      color: #e2e8f0;
     }
 
     .countdown-timer {
-      font-size: 3.2rem;
-      font-family: "Courier New", monospace;
-      font-weight: bold;
-      background: #000000;
-      color: #00ff41;
-      border: 2px inset #ffffff;
-      padding: 6px;
+      font-size: 3.6rem;
+      font-family: monospace;
+      font-weight: 800;
+      background: #0c1017;
+      color: #38bdf8;
+      border: 1px solid #1e2632;
+      border-radius: 6px;
+      padding: 10px;
       text-align: center;
+      line-height: 1;
+      margin-bottom: 8px;
     }
 
     .bias-box {
-      border: 2px inset #ffffff;
-      background: #ffffff;
-      padding: 8px;
-      margin-bottom: 6px;
-      font-family: "Courier New", monospace;
+      border: 1px solid #1e2632;
+      background: #0f151e;
+      border-radius: 6px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
     }
 
     .legend {
-      width: 804px;
-      border: 1px inset #ffffff;
-      background: #e0e0e0;
-      padding: 4px 8px;
-      margin-top: 6px;
+      width: 816px;
+      background: #11161d;
+      border: 1px solid #1e2632;
+      border-radius: 6px;
+      padding: 6px 10px;
+      margin-top: 8px;
       display: flex;
       justify-content: space-around;
-      font-size: 11px;
-      font-family: "Courier New", monospace;
-      font-weight: bold;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #94a3b8;
     }
 
     .legend-item { display: flex; align-items: center; gap: 6px; }
-    .dot { width: 10px; height: 10px; border: 1px solid #000; display: inline-block; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
     .dot-blue   { background: #38bdf8; }
-    .dot-green  { background: #22c55e; }
+    .dot-green  { background: #10b981; }
     .dot-red    { background: #ef4444; }
-    .dot-yellow { background: #eab308; }
+    .dot-yellow { background: #f59e0b; }
+
+    /* Day / Sunlight Mode */
+    body.sunlight-mode {
+      background-color: #f4f6f8 !important;
+      color: #0f172a !important;
+    }
+    body.sunlight-mode .simulator-container {
+      background: #ffffff !important;
+      border-color: #cbd5e1 !important;
+    }
+    body.sunlight-mode .controls-bar,
+    body.sunlight-mode .legend,
+    body.sunlight-mode .overlay-modal {
+      background: #ffffff !important;
+      border-color: #cbd5e1 !important;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.08) !important;
+    }
+    body.sunlight-mode .btn-ctrl {
+      background: #f1f5f9 !important;
+      border-color: #cbd5e1 !important;
+      color: #0f172a !important;
+    }
+    body.sunlight-mode .btn-ctrl.active {
+      background: #0284c7 !important;
+      color: #ffffff !important;
+    }
 
   </style>
 </head>
 <body>
 
-  <div class="w1-window-shell">
-    <div class="w1-titlebar">
-      <span>MANCHESTER YACHT CLUB — TACTICAL COCKPIT SIMULATOR v1.0</span>
-      <div>
-        <a href="/phone" target="_blank" style="color:#ffffff; text-decoration:none; font-size:11px; margin-right:8px;">[ 📱 Phone Companion ]</a>
-        <span style="font-size:10px;">[ _ ] [ X ]</span>
-      </div>
-    </div>
-    <div class="simulator-container">
+  <div class="simulator-container">
     <canvas id="cockpit" width="800" height="800"></canvas>
 
     <!-- Leaderboard Modal -->
@@ -280,7 +290,6 @@
     </div>
   </div>
 
-  </div>
   <div class="controls-bar">
     <button id="btn-orient" class="btn-ctrl active" onclick="toggleOrientation()">Course-Up</button>
     <button id="btn-autozoom" class="btn-ctrl active" onclick="toggleAutoZoom()">Auto-Zoom: ON</button>
