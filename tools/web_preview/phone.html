@@ -2,999 +2,702 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Tactical Sailing Companion &amp; Handicap Calculator</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="theme-color" content="#090d12">
+  <title>Tactical Sailing Companion v1.0 [PHRF Engine]</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#c0c0c0">
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-    body {
-      background-color: #090d12;
-      color: #e2e8f0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      padding-top: env(safe-area-inset-top, 0px);
-      padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 68px);
+    /* ==============================================================
+       AUTHENTIC WEB 1.0 / NMEA MARINE STYLING
+       ============================================================== */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      border-radius: 0 !important;
+      -webkit-border-radius: 0 !important;
+      -webkit-tap-highlight-color: transparent;
     }
 
-    /* Top App Bar */
-    header.app-bar {
-      background: rgba(15, 23, 42, 0.96);
-      backdrop-filter: blur(10px);
-      border-bottom: 1px solid #1e293b;
-      padding: 10px 16px;
+    body {
+      background-color: #c0c0c0;
+      color: #000000;
+      font-family: "Courier New", Courier, monospace, Arial, sans-serif;
+      font-size: 13px;
+      line-height: 1.25;
+      padding: 4px;
+      padding-bottom: 74px;
+      min-height: 100vh;
+    }
+
+    /* Window Frames & Titlebars */
+    .w1-window {
+      border: 2px outset #ffffff;
+      background: #d4d0c8;
+      padding: 3px;
+      margin-bottom: 6px;
+    }
+
+    .w1-titlebar {
+      background: #000080;
+      color: #ffffff;
+      font-weight: bold;
+      font-size: 12px;
+      padding: 3px 6px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      position: sticky;
-      top: 0;
-      z-index: 50;
+      letter-spacing: 0.5px;
+      border: 1px solid #000000;
+      margin-bottom: 4px;
     }
-    .app-brand { display: flex; flex-direction: column; }
-    .app-title { font-size: 1rem; font-weight: 700; color: #38bdf8; letter-spacing: 0.3px; }
-    .app-subtitle { font-size: 0.72rem; color: #94a3b8; }
-    .app-status {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 0.72rem;
-      padding: 4px 10px;
-      border-radius: 12px;
-      background: #1e293b;
+
+    .w1-titlebar-btn {
+      background: #d4d0c8;
+      border: 1px outset #ffffff;
+      color: #000000;
+      font-size: 10px;
+      font-weight: bold;
+      padding: 1px 4px;
       cursor: pointer;
     }
-    .status-dot { width: 8px; height: 8px; border-radius: 50%; }
-    .dot-live { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
-    .dot-gps  { background: #38bdf8; box-shadow: 0 0 8px #38bdf8; }
-    .dot-demo { background: #eab308; }
-    .dot-off  { background: #ef4444; }
+
+    /* Status Bar */
+    .w1-statusbar {
+      background: #d4d0c8;
+      border: 2px inset #ffffff;
+      padding: 3px 6px;
+      font-size: 11px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
+    .status-field {
+      border: 1px inset #ffffff;
+      background: #e0e0e0;
+      padding: 2px 6px;
+      font-weight: bold;
+    }
+
+    /* Fieldset and Legend */
+    fieldset {
+      border: 2px groove #ffffff;
+      background: #e4e4e4;
+      padding: 6px 8px;
+      margin-bottom: 6px;
+    }
+
+    legend {
+      font-weight: bold;
+      font-size: 11px;
+      color: #000080;
+      background: #e4e4e4;
+      padding: 0 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    /* Buttons */
+    button, .w1-btn {
+      background: #d4d0c8;
+      color: #000000;
+      border: 2px outset #ffffff;
+      padding: 5px 10px;
+      font-family: "Courier New", Courier, monospace;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+      text-align: center;
+      display: inline-block;
+      user-select: none;
+    }
+
+    button:active, button.active, .w1-btn:active, .w1-btn.active {
+      border: 2px inset #ffffff !important;
+      background: #b4b0a8 !important;
+    }
+
+    /* Form Inputs */
+    input[type="text"], input[type="number"], select {
+      background: #ffffff;
+      color: #000000;
+      border: 2px inset #ffffff;
+      padding: 4px 6px;
+      font-family: "Courier New", Courier, monospace;
+      font-size: 12px;
+      width: 100%;
+    }
+
+    /* Tables */
+    table.w1-table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #ffffff;
+      border: 2px solid #808080;
+      font-family: "Courier New", Courier, monospace;
+      font-size: 12px;
+    }
+
+    table.w1-table th {
+      background: #d4d0c8;
+      border: 1px solid #808080;
+      padding: 4px 6px;
+      text-align: left;
+      font-weight: bold;
+      font-size: 11px;
+    }
+
+    table.w1-table td {
+      border: 1px solid #c0c0c0;
+      padding: 4px 6px;
+    }
+
+    table.w1-table tr:nth-child(even) td {
+      background: #f4f4f4;
+    }
+
+    /* Marine LCD Big Numbers View */
+    .lcd-box {
+      background: #000000;
+      color: #00ff41;
+      border: 2px inset #ffffff;
+      padding: 8px;
+      margin-bottom: 6px;
+      font-family: "Courier New", Courier, monospace;
+    }
+
+    .lcd-hero {
+      font-size: 3.2rem;
+      font-weight: 900;
+      line-height: 1;
+      letter-spacing: -1px;
+    }
+
+    .lcd-delta-saving {
+      color: #00ff41;
+    }
+
+    .lcd-delta-losing {
+      color: #ff3333;
+    }
+
+    .lcd-delta-tie {
+      color: #ffcc00;
+    }
+
+    .lcd-sub {
+      font-size: 12px;
+      color: #ffffff;
+      margin-top: 4px;
+    }
 
     /* Source Selector Bar */
     .source-bar {
-      background: #0f172a;
-      border-bottom: 1px solid #1e293b;
-      padding: 6px 14px;
       display: flex;
-      gap: 6px;
-      overflow-x: auto;
+      gap: 4px;
+      margin-bottom: 6px;
     }
     .source-chip {
-      background: #1e293b;
-      border: 1px solid #334155;
-      color: #94a3b8;
-      font-size: 0.72rem;
-      font-weight: 600;
-      padding: 4px 10px;
-      border-radius: 14px;
-      white-space: nowrap;
-      cursor: pointer;
-    }
-    .source-chip.active { background: #0284c7; border-color: #38bdf8; color: #fff; }
-
-    /* Main Container */
-    main.view-container {
       flex: 1;
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      max-width: 540px;
-      margin: 0 auto;
-      width: 100%;
+      padding: 4px 2px;
+      font-size: 11px;
     }
 
-    /* Cards */
-    .card {
-      background: #111827;
-      border: 1px solid #1f2937;
-      border-radius: 14px;
-      padding: 12px 14px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-    }
-    .card-title {
-      font-size: 0.72rem;
-      font-weight: 700;
-      color: #94a3b8;
-      text-transform: uppercase;
-      letter-spacing: 0.8px;
-      margin-bottom: 8px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    /* Metric Tiles Grid */
-    .metric-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-    }
-    .metric-tile {
-      background: #1e293b;
-      border-radius: 10px;
-      padding: 8px 10px;
-      text-align: center;
-      border: 1px solid rgba(51, 65, 85, 0.4);
-    }
-    .metric-lbl { font-size: 0.65rem; color: #94a3b8; text-transform: uppercase; }
-    .metric-val { font-size: 1.25rem; font-weight: 700; color: #f8fafc; font-family: monospace; margin-top: 2px; }
-    .metric-val.pos { color: #38bdf8; }
-    .metric-val.green { color: #4ade80; }
-    .metric-val.red { color: #f87171; }
-    .metric-sub { font-size: 0.65rem; color: #cbd5e1; margin-top: 1px; }
-
-    /* F1 Interval Pill */
-    .interval-pill {
-      background: #0f172a;
-      border: 1px solid #0284c7;
-      border-radius: 12px;
-      padding: 10px 14px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .interval-box { display: flex; flex-direction: column; }
-    .interval-title { font-size: 0.65rem; color: #94a3b8; text-transform: uppercase; }
-    .interval-val { font-size: 1.05rem; font-weight: 700; font-family: monospace; }
-    .ahead-val { color: #f87171; }
-    .behind-val { color: #4ade80; }
-    .you-val { color: #38bdf8; text-align: center; }
-
-    /* Rectangular Tactical Canvas */
-    .canvas-card {
-      padding: 0;
-      overflow: hidden;
-      position: relative;
-    }
-    canvas#chartCanvas {
-      width: 100%;
-      height: 350px;
-      display: block;
-      background: #0d131d;
-    }
-    .canvas-ctrls {
-      position: absolute;
-      top: 10px;
-      right: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      z-index: 10;
-    }
-    .ctrl-btn {
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid #334155;
-      color: #f1f5f9;
-      font-size: 0.72rem;
-      padding: 5px 8px;
-      border-radius: 8px;
-      cursor: pointer;
-      backdrop-filter: blur(6px);
-    }
-    .ctrl-btn.active { background: #0284c7; border-color: #38bdf8; }
-
-    /* Fleet Table / Cards */
-    .fleet-item {
-      background: #1e293b;
-      border-radius: 10px;
-      padding: 10px 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 8px;
-      border-left: 4px solid #64748b;
-      cursor: pointer;
-      transition: background 0.15s;
-    }
-    .fleet-item:hover { background: #283548; }
-    .fleet-item.own { border-left-color: #38bdf8; background: rgba(56, 189, 248, 0.12); }
-    .fleet-item.saving { border-left-color: #22c55e; }
-    .fleet-item.losing { border-left-color: #ef4444; }
-    .fleet-item.tie    { border-left-color: #eab308; }
-
-    .fleet-info { display: flex; flex-direction: column; }
-    .fleet-name { font-size: 0.9rem; font-weight: 700; color: #f8fafc; }
-    .fleet-sub  { font-size: 0.7rem; color: #94a3b8; margin-top: 1px; }
-    .fleet-metric { text-align: right; }
-    .fleet-delta { font-size: 1.05rem; font-weight: 700; font-family: monospace; }
-    .fleet-delta.saving { color: #4ade80; }
-    .fleet-delta.losing { color: #f87171; }
-    .fleet-delta.tie    { color: #facc15; }
-    .fleet-delta.own    { color: #38bdf8; font-size: 0.8rem; }
-    .fleet-lead  { font-size: 0.7rem; color: #cbd5e1; }
-
-    /* Start Clock */
-    .start-clock {
-      text-align: center;
-      padding: 16px 0;
-      background: #0f172a;
-      border-radius: 12px;
-      border: 1px solid #38bdf8;
-      margin-bottom: 12px;
-    }
-    .clock-digits {
-      font-size: 3.4rem;
-      font-weight: 800;
-      font-family: monospace;
-      color: #38bdf8;
-      letter-spacing: 2px;
-    }
-    .sync-btn {
-      background: #0284c7;
-      color: white;
-      font-weight: 700;
-      font-size: 0.95rem;
-      border: none;
-      padding: 12px 20px;
-      border-radius: 24px;
-      width: 100%;
-      cursor: pointer;
-      box-shadow: 0 4px 14px rgba(2, 132, 199, 0.4);
-    }
-    .sync-btn:active { background: #0369a1; transform: scale(0.98); }
-
-    /* Forms & Inputs */
-    .form-group { margin-bottom: 12px; }
-    .form-label { font-size: 0.72rem; color: #94a3b8; margin-bottom: 5px; display: block; text-transform: uppercase; }
-    .form-input {
-      width: 100%;
-      background: #1e293b;
-      border: 1px solid #334155;
-      padding: 9px 12px;
-      color: #fff;
-      border-radius: 8px;
-      font-size: 0.9rem;
-    }
-    .form-input:focus { outline: none; border-color: #38bdf8; }
-
-    /* Calculator Result Card */
-    .calc-result {
-      background: #0f172a;
-      border: 1px solid #38bdf8;
-      border-radius: 12px;
-      padding: 14px;
-      margin-top: 10px;
-    }
-    .calc-val { font-size: 1.5rem; font-weight: 700; color: #4ade80; font-family: monospace; }
-    .calc-desc { font-size: 0.8rem; color: #cbd5e1; margin-top: 4px; line-height: 1.4; }
-
-    /* Bottom Navigation Bar */
+    /* Fixed Bottom Navigation Bar */
     nav.bottom-nav {
       position: fixed;
       bottom: 0;
       left: 0;
       right: 0;
-      background: rgba(15, 23, 42, 0.96);
-      backdrop-filter: blur(12px);
-      border-top: 1px solid #1e293b;
+      background: #d4d0c8;
+      border-top: 2px outset #ffffff;
       display: flex;
-      justify-content: space-around;
-      padding: 8px 0 calc(env(safe-area-inset-bottom, 0px) + 6px);
-      z-index: 50;
+      padding: 4px 2px;
+      gap: 2px;
+      z-index: 100;
     }
+
     .nav-tab {
-      background: transparent;
-      border: none;
-      color: #94a3b8;
-      font-size: 0.65rem;
-      font-weight: 600;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 3px;
+      flex: 1;
+      padding: 6px 2px;
+      font-size: 11px;
+      font-weight: bold;
+      text-align: center;
+      background: #d4d0c8;
+      border: 2px outset #ffffff;
+      color: #000000;
       cursor: pointer;
-      padding: 4px 10px;
-    }
-    .nav-tab.active { color: #38bdf8; }
-    .nav-icon { font-size: 1.15rem; }
-
-    /* Header Quick Actions */
-    .hdr-actions { display: flex; align-items: center; gap: 6px; }
-    .hdr-btn {
-      background: #1e293b;
-      border: 1px solid #334155;
-      color: #f1f5f9;
-      font-size: 0.85rem;
-      padding: 4px 8px;
-      border-radius: 10px;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-    }
-    .hdr-btn.active { background: #0284c7; border-color: #38bdf8; }
-
-    /* Rail HUD Big Numbers Mode */
-    .rail-card {
-      padding: 14px 16px;
-      border: 1px solid #1e293b;
-      margin-bottom: 2px;
-      background: #111827;
-      border-radius: 14px;
-    }
-    .rail-card.rail-saving { border-color: rgba(34, 197, 94, 0.4); background: linear-gradient(180deg, #111827 0%, rgba(20, 83, 45, 0.25) 100%); }
-    .rail-card.rail-losing { border-color: rgba(239, 68, 68, 0.4); background: linear-gradient(180deg, #111827 0%, rgba(127, 29, 29, 0.25) 100%); }
-    
-    .rail-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 4px;
-    }
-    .rail-label {
-      font-size: 0.72rem;
-      font-weight: 800;
-      color: #94a3b8;
-      letter-spacing: 0.8px;
-    }
-    .rail-pill {
-      font-size: 0.72rem;
-      font-weight: 700;
-      padding: 3px 8px;
-      border-radius: 6px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-    .pill-stbd { background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.4); }
-    .pill-port { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); }
-    .pill-blue { background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4); }
-    .pill-yellow { background: rgba(234, 179, 8, 0.2); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.4); }
-    .pill-gray { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; }
-
-    .rail-metric-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      margin-top: 2px;
-    }
-    .rail-hero {
-      display: flex;
-      align-items: baseline;
-      gap: 6px;
-    }
-    .rail-hero-num {
-      font-size: 3.8rem;
-      font-weight: 900;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", Roboto, monospace;
-      color: #ffffff;
-      line-height: 1;
-      letter-spacing: -1px;
-    }
-    .rail-hero-num.saving { color: #4ade80; text-shadow: 0 0 20px rgba(74, 222, 128, 0.4); }
-    .rail-hero-num.losing { color: #f87171; text-shadow: 0 0 20px rgba(248, 113, 113, 0.4); }
-    .rail-hero-num.green { color: #4ade80; }
-    .rail-hero-sub {
-      font-size: 1.8rem;
-      font-weight: 800;
-      color: #f8fafc;
-      font-family: monospace;
-    }
-    .rail-unit {
-      font-size: 1.15rem;
-      font-weight: 700;
-      color: #94a3b8;
-    }
-    .rail-target-box { text-align: right; }
-    .rail-target-pct {
-      font-size: 2.1rem;
-      font-weight: 900;
-      font-family: monospace;
-      line-height: 1.1;
-    }
-    .rail-target-pct.green { color: #4ade80; }
-    .rail-target-pct.amber { color: #facc15; }
-    .rail-target-pct.red   { color: #f87171; }
-    .rail-target-sub {
-      font-size: 0.75rem;
-      font-weight: 700;
-      color: #94a3b8;
-      letter-spacing: 0.5px;
-      margin-top: 2px;
-    }
-    .rail-status-badge {
-      font-size: 1rem;
-      font-weight: 800;
-      padding: 4px 10px;
-      border-radius: 8px;
-      display: inline-block;
-      letter-spacing: 0.5px;
-    }
-    .rail-status-badge.saving { background: #166534; color: #86efac; border: 1px solid #22c55e; }
-    .rail-status-badge.losing { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; }
-    .rail-status-badge.tie    { background: #713f12; color: #fde047; border: 1px solid #eab308; }
-
-    .rail-narrative {
-      font-size: 0.78rem;
-      color: #cbd5e1;
-      margin-top: 8px;
-      border-top: 1px solid rgba(51, 65, 85, 0.4);
-      padding-top: 6px;
-      line-height: 1.35;
     }
 
-    /* Polar Bar */
-    .rail-bar-wrap {
-      background: #1e293b;
-      height: 8px;
-      border-radius: 4px;
-      overflow: hidden;
-      margin-top: 8px;
-    }
-    .rail-bar-fill {
-      height: 100%;
-      background: #4ade80;
-      border-radius: 4px;
-      transition: width 0.3s ease;
-    }
-
-    /* Shift Tactician */
-    .rail-shift-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin: 4px 0 8px;
-    }
-    .rail-shift-num {
-      font-size: 1.85rem;
-      font-weight: 900;
-      font-family: monospace;
-      letter-spacing: -0.5px;
-    }
-    .rail-shift-num.lift   { color: #4ade80; text-shadow: 0 0 15px rgba(74, 222, 128, 0.35); }
-    .rail-shift-num.header { color: #f87171; text-shadow: 0 0 15px rgba(248, 113, 113, 0.35); }
-    .rail-shift-tip {
-      font-size: 0.75rem;
-      font-weight: 700;
-      color: #f1f5f9;
-      max-width: 55%;
-      text-align: right;
-      line-height: 1.3;
-    }
-    .shift-meter-container { margin-top: 4px; }
-    .shift-meter-track {
-      height: 14px;
-      border-radius: 7px;
-      background: linear-gradient(90deg, #ef4444 0%, #334155 50%, #22c55e 100%);
-      position: relative;
-    }
-    .shift-meter-center {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 50%;
-      width: 2px;
-      background: #ffffff;
-      transform: translateX(-50%);
-    }
-    .shift-meter-needle {
-      position: absolute;
-      top: -3px;
-      width: 10px;
-      height: 20px;
-      background: #ffffff;
-      border-radius: 3px;
-      box-shadow: 0 0 6px rgba(0,0,0,0.8);
-      transform: translateX(-50%);
-      transition: left 0.3s ease;
-    }
-    .shift-meter-labels {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.65rem;
-      font-weight: 700;
-      color: #94a3b8;
-      margin-top: 4px;
-    }
-
-    /* Rail Quick Actions Grid */
-    .rail-actions-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      margin-top: 4px;
-    }
-    .rail-action-btn {
-      padding: 14px 12px;
-      border-radius: 14px;
-      border: 1px solid #334155;
-      background: #1e293b;
-      color: #ffffff;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      text-align: left;
-      transition: transform 0.1s, background 0.15s;
-    }
-    .rail-action-btn:active { transform: scale(0.97); }
-    .rail-action-btn.sync-action {
-      background: #0284c7;
-      border-color: #38bdf8;
-      box-shadow: 0 4px 12px rgba(2, 132, 199, 0.35);
-    }
-    .rail-action-btn.voice-action.active {
-      background: #047857;
-      border-color: #34d399;
-      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.35);
-    }
-
-    /* Sunlight / Direct Glare Mode */
-    body.sunlight-mode {
-      background-color: #ffffff !important;
-      color: #000000 !important;
-    }
-    body.sunlight-mode header.app-bar {
-      background: #ffffff !important;
-      border-bottom: 2px solid #cbd5e1 !important;
-    }
-    body.sunlight-mode .app-title { color: #0369a1 !important; }
-    body.sunlight-mode .app-subtitle { color: #475569 !important; }
-    body.sunlight-mode .source-bar {
-      background: #f1f5f9 !important;
-      border-bottom: 1px solid #cbd5e1 !important;
-    }
-    body.sunlight-mode .source-chip {
-      background: #e2e8f0 !important;
-      border-color: #94a3b8 !important;
-      color: #1e293b !important;
-    }
-    body.sunlight-mode .source-chip.active {
-      background: #0284c7 !important;
-      border-color: #0369a1 !important;
+    .nav-tab.active {
+      border: 2px inset #ffffff !important;
+      background: #000080 !important;
       color: #ffffff !important;
     }
-    body.sunlight-mode .card, body.sunlight-mode .rail-card {
-      background: #f8fafc !important;
-      border: 2px solid #94a3b8 !important;
-      box-shadow: 0 4px 10px rgba(0,0,0,0.1) !important;
-    }
-    body.sunlight-mode .rail-hero-num { color: #000000 !important; }
-    body.sunlight-mode .rail-hero-num.saving { color: #047857 !important; text-shadow: none !important; }
-    body.sunlight-mode .rail-hero-num.losing { color: #b91c1c !important; text-shadow: none !important; }
-    body.sunlight-mode .rail-hero-num.green { color: #047857 !important; }
-    body.sunlight-mode .rail-hero-sub { color: #000000 !important; }
-    body.sunlight-mode .rail-label { color: #334155 !important; }
-    body.sunlight-mode .rail-target-sub { color: #334155 !important; }
-    body.sunlight-mode .rail-narrative {
-      color: #1e293b !important;
-      border-top-color: #cbd5e1 !important;
-    }
-    body.sunlight-mode .rail-shift-tip { color: #0f172a !important; }
-    body.sunlight-mode .rail-shift-num.lift { color: #047857 !important; text-shadow: none !important; }
-    body.sunlight-mode .rail-shift-num.header { color: #b91c1c !important; text-shadow: none !important; }
-    body.sunlight-mode .metric-tile {
-      background: #e2e8f0 !important;
-      border-color: #cbd5e1 !important;
-    }
-    body.sunlight-mode .metric-lbl { color: #334155 !important; }
-    body.sunlight-mode .metric-val { color: #000000 !important; }
-    body.sunlight-mode .fleet-item {
-      background: #e2e8f0 !important;
-      border-color: #cbd5e1 !important;
-    }
-    body.sunlight-mode .fleet-name { color: #000000 !important; }
-    body.sunlight-mode .fleet-sub { color: #334155 !important; }
-    body.sunlight-mode nav.bottom-nav {
-      background: #ffffff !important;
-      border-top: 2px solid #cbd5e1 !important;
-    }
-    body.sunlight-mode .nav-tab { color: #64748b !important; }
-    body.sunlight-mode .nav-tab.active { color: #0284c7 !important; }
-    body.sunlight-mode canvas#chartCanvas { background: #f1f5f9 !important; }
 
+    /* Rectangular Tactical Canvas */
+    canvas#chartCanvas {
+      width: 100%;
+      height: 320px;
+      background: #000000;
+      border: 2px inset #ffffff;
+      display: block;
+    }
+
+    .canvas-ctrls {
+      margin-top: 4px;
+      display: flex;
+      gap: 4px;
+    }
+    .canvas-ctrls button {
+      flex: 1;
+      padding: 4px;
+      font-size: 11px;
+    }
+
+    /* Status dot */
+    .status-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border: 1px solid #000;
+      margin-right: 4px;
+    }
+    .dot-live { background: #00ff00; }
+    .dot-demo { background: #ffff00; }
+    .dot-gps  { background: #00ffff; }
+    .dot-off  { background: #ff0000; }
+
+    /* Theme Overrides: NMEA Phosphor Green CRT */
+    body.theme-green {
+      background-color: #000000 !important;
+      color: #00ff41 !important;
+    }
+    body.theme-green .w1-window,
+    body.theme-green fieldset,
+    body.theme-green .w1-statusbar,
+    body.theme-green nav.bottom-nav,
+    body.theme-green button,
+    body.theme-green .nav-tab {
+      background: #0c180c !important;
+      color: #00ff41 !important;
+      border-color: #00ff41 !important;
+    }
+    body.theme-green legend,
+    body.theme-green .w1-titlebar {
+      background: #003300 !important;
+      color: #00ff41 !important;
+      border-color: #00ff41 !important;
+    }
+    body.theme-green table.w1-table,
+    body.theme-green input,
+    body.theme-green select {
+      background: #050c05 !important;
+      color: #00ff41 !important;
+      border-color: #00ff41 !important;
+    }
+    body.theme-green table.w1-table th {
+      background: #002200 !important;
+      color: #00ff41 !important;
+    }
+    body.theme-green .nav-tab.active {
+      background: #00ff41 !important;
+      color: #000000 !important;
+    }
   </style>
 </head>
 <body>
 
-  <!-- Top Navigation Bar -->
-  <header class="app-bar">
-    <div class="app-brand">
-      <span class="app-title">Tactical Sailing Companion</span>
-      <span class="app-subtitle">Standalone Race &amp; Handicap Engine</span>
+  <!-- Top Window Titlebar -->
+  <div class="w1-titlebar">
+    <span>TACTICAL SAILING COMPANION v1.0</span>
+    <div>
+      <button id="btn-theme-cycle" class="w1-titlebar-btn" onclick="cycleTheme()" title="Switch Colorway">[ LCD ]</button>
+      <button class="w1-titlebar-btn" onclick="switchTab('settings')">[ ? ]</button>
     </div>
-    <div class="hdr-actions">
-      <button id="btn-sunlight" class="hdr-btn" onclick="toggleSunlightMode()" title="Sunlight / Glare Mode">☀️</button>
-      <button id="btn-voice-hdr" class="hdr-btn" onclick="toggleVoiceCoach()" title="Tactical Voice Coach">🗣️</button>
-      <div id="btn-wakelock" class="app-status" onclick="toggleWakeLock()" title="Screen Stay-Awake">
-        <span id="wakelock-dot" class="status-dot dot-live"></span>
-        <span id="wakelock-label">⚡ Awake</span>
-      </div>
-      <div id="btn-status" class="app-status" onclick="switchTab('settings')">
-        <span id="status-dot" class="status-dot dot-demo"></span>
-        <span id="status-label">Autonomous</span>
-      </div>
-    </div>
-  </header>
-
-  <!-- Source Mode Selector -->
-  <div class="source-bar">
-    <button id="chip-gps" class="source-chip" onclick="setMode('gps')">🛰️ Phone GPS</button>
-    <button id="chip-http" class="source-chip" onclick="setMode('http')">📡 ESP32 HTTP</button>
-    <button id="chip-demo" class="source-chip active" onclick="setMode('demo')">🎮 Regatta Demo</button>
   </div>
 
-  <!-- Main View Container -->
-  <main class="view-container">
-
-    <!-- TAB 0: RAIL HUD (BIG NUMBERS VIEW) -->
-    <div id="tab-rail" class="tab-pane">
-      <!-- Speed & Polar Target Card -->
-      <div class="card rail-card">
-        <div class="rail-header">
-          <span class="rail-label">BOAT SPEED &amp; POLAR TARGET</span>
-          <span id="rail-tack-badge" class="rail-pill pill-stbd">STARBOARD</span>
-        </div>
-        <div class="rail-metric-row">
-          <div class="rail-hero">
-            <span id="rail-val-sog" class="rail-hero-num">6.5</span>
-            <span class="rail-unit">KTS</span>
-          </div>
-          <div class="rail-target-box">
-            <div id="rail-polar-pct" class="rail-target-pct green">98%</div>
-            <div id="rail-polar-sub" class="rail-target-sub">TARGET 6.6 KTS</div>
-          </div>
-        </div>
-        <div class="rail-bar-wrap">
-          <div id="rail-polar-bar" class="rail-bar-fill" style="width: 98%;"></div>
-        </div>
-      </div>
-
-      <!-- Handicap Status Card (Saving vs Losing Time) -->
-      <div id="rail-handicap-card" class="card rail-card rail-saving">
-        <div class="rail-header">
-          <span class="rail-label">PHRF HANDICAP STANDING</span>
-          <span id="rail-val-rank" class="rail-pill pill-blue">P2 OF 5</span>
-        </div>
-        <div class="rail-metric-row">
-          <div class="rail-hero">
-            <span id="rail-val-delta" class="rail-hero-num saving">+18s</span>
-          </div>
-          <div class="rail-target-box" style="text-align:right;">
-            <div id="rail-status-tag" class="rail-status-badge saving">SAVING TIME</div>
-            <div id="rail-comp-name" class="rail-target-sub">vs Osprey (C&amp;C 44)</div>
-          </div>
-        </div>
-        <div id="rail-handicap-narrative" class="rail-narrative">
-          Osprey owes Kahala 39 s/nm. Currently 18s ahead of required handicap pace.
-        </div>
-      </div>
-
-      <!-- Live Lift / Header Shift Tactician -->
-      <div class="card rail-card">
-        <div class="rail-header">
-          <span class="rail-label">WIND SHIFT &amp; TACTICIAN</span>
-          <span id="rail-val-hdg" class="rail-pill pill-gray">HDG 332°</span>
-        </div>
-        <div class="rail-shift-row">
-          <div id="rail-shift-val" class="rail-shift-num lift">▲ LIFT +5°</div>
-          <div id="rail-shift-tip" class="rail-shift-tip">RIDE THE LIFT — STARBOARD HIGH</div>
-        </div>
-        <div class="shift-meter-container">
-          <div class="shift-meter-track">
-            <div class="shift-meter-center"></div>
-            <div id="shift-meter-needle" class="shift-meter-needle" style="left: 66.6%;"></div>
-          </div>
-          <div class="shift-meter-labels">
-            <span>-15° HEAD</span>
-            <span>TARGET 327°</span>
-            <span>+15° LIFT</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- VMC & Mark Distance Card -->
-      <div class="card rail-card">
-        <div class="rail-header">
-          <span class="rail-label">VELOCITY MADE GOOD (VMC)</span>
-          <span id="rail-val-mark" class="rail-pill pill-yellow">HOUSE ISLAND</span>
-        </div>
-        <div class="rail-metric-row">
-          <div class="rail-hero">
-            <span id="rail-val-vmc" class="rail-hero-num green">5.9</span>
-            <span class="rail-unit">KTS</span>
-          </div>
-          <div class="rail-target-box" style="text-align:right;">
-            <div id="rail-val-dtm" class="rail-hero-sub">0.69 NM</div>
-            <div id="rail-val-brg" class="rail-target-sub">BRG 358°</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Quick Rail Action Buttons -->
-      <div class="rail-actions-grid">
-        <button class="rail-action-btn sync-action" onclick="syncGun()">
-          <span style="font-size:1.4rem;">⏱️</span>
-          <div>
-            <div style="font-weight:800; font-size:1.05rem;">SYNC GUN</div>
-            <div id="rail-timer-sub" style="font-size:0.75rem; opacity:0.85;">04:32 to start</div>
-          </div>
-        </button>
-        <button id="btn-rail-voice" class="rail-action-btn voice-action" onclick="toggleVoiceCoach()">
-          <span style="font-size:1.4rem;">🗣️</span>
-          <div>
-            <div id="rail-voice-txt" style="font-weight:800; font-size:1.05rem;">VOICE COACH</div>
-            <div id="rail-voice-sub" style="font-size:0.75rem; opacity:0.85;">Tap to Enable</div>
-          </div>
-        </button>
-      </div>
+  <!-- Status Bar -->
+  <div class="w1-statusbar">
+    <div id="btn-status" style="cursor:pointer;" onclick="switchTab('settings')">
+      <span id="status-dot" class="status-dot dot-demo"></span>
+      <span id="status-label">Autonomous</span>
     </div>
+    <div id="btn-wakelock" style="cursor:pointer;" onclick="toggleWakeLock()">
+      <span id="wakelock-dot" class="status-dot dot-live"></span>
+      <span id="wakelock-label">⚡ Awake</span>
+    </div>
+    <div>
+      <button id="btn-voice-hdr" class="w1-btn" style="padding:1px 5px; font-size:10px;" onclick="toggleVoiceCoach()">🗣️ Voice: OFF</button>
+      <button id="btn-sunlight" class="w1-btn" style="padding:1px 5px; font-size:10px;" onclick="toggleSunlightMode()">☀️ Glare</button>
+    </div>
+  </div>
 
-    <!-- TAB 1: TACTICS & RECTANGULAR MAP -->
-    <div id="tab-tactics" class="tab-pane">
-      <!-- Heads Up Grid -->
-      <div class="card">
-        <div class="card-title">
-          <span>Tactical HUD</span>
-          <span id="txt-tack" style="color:#38bdf8;">STARBOARD TACK</span>
-        </div>
-        <div class="metric-grid">
-          <div class="metric-tile">
-            <div class="metric-lbl">Position</div>
-            <div id="val-rank" class="metric-val pos">P1/5</div>
-            <div id="val-lead-short" class="metric-sub">+18s lead</div>
+  <!-- Telemetry Source Bar -->
+  <div class="source-bar">
+    <button id="chip-demo" class="w1-btn source-chip active" onclick="setMode('demo')">🎮 Regatta Demo</button>
+    <button id="chip-gps" class="w1-btn source-chip" onclick="setMode('gps')">🛰️ Phone GPS</button>
+    <button id="chip-http" class="w1-btn source-chip" onclick="setMode('http')">📡 ESP32 HTTP</button>
+  </div>
+
+  <!-- ==============================================================
+       TAB 0: RAIL HUD (BIG NUMBERS VIEW)
+       ============================================================== -->
+  <div id="tab-rail" class="tab-pane">
+
+    <!-- Boat Speed & Polar Target -->
+    <fieldset>
+      <legend><b>=== BOAT SPEED &amp; POLAR TARGET ===</b></legend>
+      <div class="lcd-box">
+        <div style="display:flex; justify-content:space-between; align-items:baseline;">
+          <div>
+            <span class="lcd-hero" id="rail-val-sog">6.5</span>
+            <span style="font-size:1.4rem; font-weight:bold;">KTS</span>
           </div>
-          <div class="metric-tile">
-            <div class="metric-lbl">SOG</div>
-            <div id="val-sog" class="metric-val">6.5</div>
-            <div class="metric-sub">knots</div>
-          </div>
-          <div class="metric-tile">
-            <div class="metric-lbl">VMC</div>
-            <div id="val-vmc" class="metric-val green">5.9</div>
-            <div class="metric-sub">to House Is.</div>
-          </div>
-          <div class="metric-tile">
-            <div class="metric-lbl">Wind</div>
-            <div id="val-wind" class="metric-val">010°</div>
-            <div id="val-tws" class="metric-sub">14 kn NNE</div>
-          </div>
-          <div class="metric-tile">
-            <div class="metric-lbl">DTM</div>
-            <div id="val-dtm" class="metric-val">0.69</div>
-            <div class="metric-sub">nm</div>
-          </div>
-          <div class="metric-tile">
-            <div class="metric-lbl">Course</div>
-            <div id="val-cog" class="metric-val">328°</div>
-            <div id="val-hdg" class="metric-sub">HDG 332°</div>
+          <div style="text-align:right;">
+            <div id="rail-polar-pct" style="font-size:1.8rem; font-weight:bold; color:#00ff41;">98%</div>
+            <div id="rail-polar-sub" style="font-size:10px; color:#ffffff;">TARGET: 6.6 KTS</div>
           </div>
         </div>
+        <div style="margin-top:4px; font-family:monospace; font-size:11px;" id="rail-polar-bar-ascii">
+          [████████████████████░░░░] 98% POLAR
+        </div>
+        <div id="rail-bar-wrap" style="display:none;"><div id="rail-polar-bar"></div></div>
       </div>
+      <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:bold;">
+        <span>TACK: <b id="rail-tack-badge" style="color:#000080;">STARBOARD</b></span>
+        <span>COURSE: <b id="rail-val-hdg">HDG 332°</b></span>
+      </div>
+    </fieldset>
+
+    <!-- PHRF Handicap Standing -->
+    <fieldset id="rail-handicap-card">
+      <legend><b>=== PHRF HANDICAP STANDING ===</b></legend>
+      <div class="lcd-box">
+        <div style="display:flex; justify-content:space-between; align-items:baseline;">
+          <div>
+            <span id="rail-val-delta" class="lcd-hero lcd-delta-saving">+18s</span>
+          </div>
+          <div style="text-align:right;">
+            <div id="rail-status-tag" style="font-size:1.2rem; font-weight:bold; color:#00ff41;">SAVING TIME</div>
+            <div id="rail-val-rank" style="font-size:11px; color:#ffffff;">RANK: 2 OF 5</div>
+          </div>
+        </div>
+        <div id="rail-comp-name" class="lcd-sub">vs Osprey (C&amp;C 44, PHRF 69)</div>
+      </div>
+      <div id="rail-handicap-narrative" style="font-size:11px; padding:2px; line-height:1.3;">
+        Osprey owes Kahala 39 s/nm. Currently 18s ahead of required handicap pace.
+      </div>
+    </fieldset>
+
+    <!-- Wind Shift & Tactician -->
+    <fieldset>
+      <legend><b>=== WIND SHIFT &amp; TACTICIAN ===</b></legend>
+      <div class="lcd-box" style="text-align:center;">
+        <div id="rail-shift-val" style="font-size:1.9rem; font-weight:bold; color:#00ff41;">▲ LIFT +5°</div>
+        <div id="rail-shift-tip" style="font-size:11px; color:#ffffff; margin-top:2px;">RIDE THE LIFT — STARBOARD HIGH</div>
+        <div style="margin-top:6px; font-family:monospace; font-size:11px;" id="shift-meter-ascii">
+          [-15° HEAD] &lt;====|====[▲]====&gt; [+15° LIFT]
+        </div>
+        <div id="shift-meter-container" style="display:none;"><div id="shift-meter-needle"></div></div>
+      </div>
+    </fieldset>
+
+    <!-- VMC to Mark -->
+    <fieldset>
+      <legend><b>=== VELOCITY MADE GOOD (VMC) ===</b></legend>
+      <div class="lcd-box">
+        <div style="display:flex; justify-content:space-between; align-items:baseline;">
+          <div>
+            <span id="rail-val-vmc" class="lcd-hero">5.9</span>
+            <span style="font-size:1.4rem; font-weight:bold;">KTS</span>
+          </div>
+          <div style="text-align:right;">
+            <div id="rail-val-dtm" style="font-size:1.3rem; font-weight:bold;">0.69 NM</div>
+            <div id="rail-val-brg" style="font-size:10px; color:#ffffff;">BRG 358°</div>
+          </div>
+        </div>
+        <div id="rail-val-mark" class="lcd-sub">MARK: HOUSE ISLAND</div>
+      </div>
+    </fieldset>
+
+    <!-- Quick Action Buttons -->
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:4px;">
+      <button class="w1-btn" style="padding:10px 4px;" onclick="syncGun()">
+        ⏱️ SYNC GUN<br>
+        <span id="rail-timer-sub" style="font-size:10px; font-weight:normal;">04:32 to gun</span>
+      </button>
+      <button id="btn-rail-voice" class="w1-btn" style="padding:10px 4px;" onclick="toggleVoiceCoach()">
+        🗣️ <span id="rail-voice-txt">VOICE COACH</span><br>
+        <span id="rail-voice-sub" style="font-size:10px; font-weight:normal;">Tap to Enable</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ==============================================================
+       TAB 1: TACTICS & RECTANGULAR MAP
+       ============================================================== -->
+  <div id="tab-tactics" class="tab-pane" style="display:none;">
+    <fieldset>
+      <legend><b>=== TACTICAL INSTRUMENTS ===</b></legend>
+      <table class="w1-table" style="margin-bottom:6px;">
+        <tr>
+          <th>TACK</th>
+          <td id="txt-tack" style="font-weight:bold; color:#000080;">STARBOARD TACK</td>
+          <th>POSITION</th>
+          <td id="val-rank" style="font-weight:bold;">P1 / 5</td>
+        </tr>
+        <tr>
+          <th>SPEED</th>
+          <td><b id="val-sog">6.5</b> kn</td>
+          <th>VMC</th>
+          <td><b id="val-vmc">5.9</b> kn</td>
+        </tr>
+        <tr>
+          <th>WIND</th>
+          <td><b id="val-wind">010°</b> @ <span id="val-tws">14 kn</span></td>
+          <th>DTM</th>
+          <td><b id="val-dtm">0.69</b> nm</td>
+        </tr>
+        <tr>
+          <th>COURSE</th>
+          <td>COG <b id="val-cog">328°</b></td>
+          <th>HEADING</th>
+          <td id="val-hdg">HDG 332°</td>
+        </tr>
+      </table>
 
       <!-- F1 Interval Banner -->
-      <div class="interval-pill">
-        <div class="interval-box">
-          <span class="interval-title">Ahead</span>
-          <span id="interval-ahead" class="interval-val ahead-val">▲ #1 OSPREY -18s</span>
-        </div>
-        <div class="interval-box" style="text-align:center;">
-          <span class="interval-title">Our Boat</span>
-          <span id="interval-you" class="interval-val you-val">★ KAHALA</span>
-        </div>
-        <div class="interval-box" style="text-align:right;">
-          <span class="interval-title">Behind</span>
-          <span id="interval-behind" class="interval-val behind-val">▼ #3 MISCHIEF +26s</span>
-        </div>
+      <table class="w1-table">
+        <tr style="text-align:center;">
+          <th style="width:33%;">AHEAD</th>
+          <th style="width:34%;">OUR BOAT</th>
+          <th style="width:33%;">BEHIND</th>
+        </tr>
+        <tr style="text-align:center; font-weight:bold;">
+          <td id="interval-ahead" style="color:#cc0000;">▲ #1 OSPREY -18s</td>
+          <td id="interval-you" style="color:#000080;">★ KAHALA</td>
+          <td id="interval-behind" style="color:#008800;">▼ #3 MISCHIEF +26s</td>
+        </tr>
+      </table>
+      <div id="val-lead-short" style="display:none;"></div>
+    </fieldset>
+
+    <!-- Rectangular Tactical Chart -->
+    <fieldset>
+      <legend><b>=== TACTICAL RADAR CHART ===</b></legend>
+      <canvas id="chartCanvas" width="500" height="340"></canvas>
+      <div class="canvas-ctrls">
+        <button id="btn-chart-orient" class="w1-btn active" onclick="toggleOrient()">Course-Up</button>
+        <button id="btn-chart-zoom" class="w1-btn active" onclick="toggleAutoZoom()">Auto-Zoom</button>
+        <button class="w1-btn" onclick="resetChart()">Reset</button>
       </div>
+    </fieldset>
+  </div>
 
-      <!-- Rectangular Tactical Chart -->
-      <div class="card canvas-card" style="margin-top:4px;">
-        <canvas id="chartCanvas" width="500" height="350"></canvas>
-        <div class="canvas-ctrls">
-          <button id="btn-chart-orient" class="ctrl-btn active" onclick="toggleOrient()">Course-Up</button>
-          <button id="btn-chart-zoom" class="ctrl-btn active" onclick="toggleAutoZoom()">Auto-Zoom</button>
-          <button class="ctrl-btn" onclick="resetChart()">Reset</button>
-        </div>
-      </div>
-    </div>
+  <!-- ==============================================================
+       TAB 2: FLEET LEADERBOARD
+       ============================================================== -->
+  <div id="tab-leaderboard" class="tab-pane" style="display:none;">
+    <fieldset>
+      <legend><b>=== MANCHESTER YACHT CLUB FLEET SCRATCH SHEET ===</b></legend>
+      <div style="font-size:11px; margin-bottom:6px; color:#555;">Formula: PHRF-NE Time-on-Distance (ToD)</div>
+      <div id="fleet-list"></div>
+    </fieldset>
+  </div>
 
-    <!-- TAB 2: FULL FLEET LEADERBOARD -->
-    <div id="tab-leaderboard" class="tab-pane" style="display:none;">
-      <div class="card">
-        <div class="card-title">
-          <span>Fleet Handicap Standings</span>
-          <span style="font-size:0.68rem; color:#38bdf8;">PHRF-NE ToD</span>
-        </div>
-        <div id="fleet-list"></div>
-      </div>
-    </div>
-
-    <!-- TAB 3: STANDALONE PHRF CALCULATOR -->
-    <div id="tab-calc" class="tab-pane" style="display:none;">
-      <div class="card">
-        <div class="card-title">
-          <span>PHRF Handicap What-If Calculator</span>
-          <span style="color:#38bdf8;">STANDALONE</span>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label">Competitor Boat</label>
-          <select id="calc-comp-select" class="form-input" onchange="loadSelectedComp()">
-            <!-- Populated dynamically -->
-          </select>
-        </div>
-
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-          <div class="form-group">
-            <label class="form-label">Our PHRF</label>
-            <input id="calc-own-phrf" type="number" class="form-input" value="108" oninput="runCalculator()">
-          </div>
-          <div class="form-group">
-            <label class="form-label">Their PHRF</label>
-            <input id="calc-comp-phrf" type="number" class="form-input" value="69" oninput="runCalculator()">
-          </div>
-        </div>
-
-        <div style="display:grid; grid-template-columns:1.2fr 1fr; gap:8px;">
-          <div class="form-group">
-            <label class="form-label">Course Distance (nm)</label>
-            <input id="calc-dist" type="number" step="0.1" class="form-input" value="4.8" oninput="runCalculator()">
-          </div>
-          <div class="form-group">
-            <label class="form-label">Formula</label>
-            <select id="calc-formula" class="form-input" onchange="runCalculator()">
-              <option value="tod">Time-on-Dist</option>
-              <option value="tot">Time-on-Time</option>
+  <!-- ==============================================================
+       TAB 3: STANDALONE PHRF CALCULATOR
+       ============================================================== -->
+  <div id="tab-calc" class="tab-pane" style="display:none;">
+    <fieldset>
+      <legend><b>=== PHRF HANDICAP WHAT-IF CALCULATOR ===</b></legend>
+      <table class="w1-table" style="margin-bottom:8px;">
+        <tr>
+          <th>Select Competitor:</th>
+          <td>
+            <select id="calc-comp-select" onchange="loadSelectedComp()"></select>
+          </td>
+        </tr>
+        <tr>
+          <th>Our PHRF Rating:</th>
+          <td><input id="calc-own-phrf" type="number" value="108" oninput="runCalculator()"></td>
+        </tr>
+        <tr>
+          <th>Their PHRF Rating:</th>
+          <td><input id="calc-comp-phrf" type="number" value="69" oninput="runCalculator()"></td>
+        </tr>
+        <tr>
+          <th>Course Distance (nm):</th>
+          <td><input id="calc-dist" type="number" step="0.1" value="4.8" oninput="runCalculator()"></td>
+        </tr>
+        <tr>
+          <th>Scoring Formula:</th>
+          <td>
+            <select id="calc-formula" onchange="runCalculator()">
+              <option value="tod">Time-on-Distance (ToD)</option>
+              <option value="tot">Time-on-Time (ToT)</option>
             </select>
-          </div>
-        </div>
+          </td>
+        </tr>
+      </table>
 
-        <!-- Calculated Allowance -->
-        <div class="calc-result">
-          <div style="font-size:0.75rem; color:#94a3b8; text-transform:uppercase;">Time Allowance</div>
-          <div id="calc-allowance-val" class="calc-val">+3m 07s</div>
-          <div id="calc-allowance-desc" class="calc-desc">Osprey owes Kahala 39 s/nm. Over 4.8 nm, they must beat you by at least 3m 07s on water.</div>
-        </div>
+      <!-- Calculated Allowance Box -->
+      <div class="w1-window" style="padding:6px;">
+        <div style="font-size:11px; font-weight:bold; color:#000080;">TIME ALLOWANCE:</div>
+        <div id="calc-allowance-val" style="font-size:1.8rem; font-weight:bold; color:#008800; font-family:monospace;">+3m 07s</div>
+        <div id="calc-allowance-desc" style="font-size:11px; margin-top:2px;">Osprey owes Kahala 39 s/nm. Over 4.8 nm, they must beat you by at least 3m 07s on water.</div>
+      </div>
 
-        <!-- Target Deadline Calculator -->
-        <div style="margin-top:14px; border-top:1px solid #1e293b; padding-top:10px;">
-          <label class="form-label">Their Projected Finish / Elapsed Time</label>
-          <div style="display:flex; gap:8px;">
-            <input id="calc-comp-time" type="text" class="form-input" value="00:52:00" placeholder="HH:MM:SS" oninput="runCalculator()">
-            <button class="ctrl-btn" style="padding:0 12px;" onclick="setCompTimeNow()">Now</button>
-          </div>
-          <div id="calc-deadline-box" class="calc-result" style="border-color:#4ade80; margin-top:8px;">
-            <div style="font-size:0.75rem; color:#94a3b8; text-transform:uppercase;">Your Deadline to Beat Them</div>
-            <div id="calc-deadline-val" class="calc-val" style="color:#38bdf8;">00:55:07</div>
-            <div id="calc-deadline-desc" class="calc-desc">You must finish before 00:55:07 to win on corrected time (Target avg SOG: 5.2 kn).</div>
-          </div>
+      <!-- Target Deadline Solver -->
+      <div style="margin-top:8px;">
+        <table class="w1-table">
+          <tr>
+            <th>Their Finish Time:</th>
+            <td>
+              <div style="display:flex; gap:4px;">
+                <input id="calc-comp-time" type="text" value="00:52:00" placeholder="HH:MM:SS" oninput="runCalculator()">
+                <button class="w1-btn" style="padding:2px 8px;" onclick="setCompTimeNow()">Now</button>
+              </div>
+            </td>
+          </tr>
+        </table>
+        <div id="calc-deadline-box" class="w1-window" style="padding:6px; margin-top:4px;">
+          <div style="font-size:11px; font-weight:bold; color:#000080;">YOUR TARGET DEADLINE:</div>
+          <div id="calc-deadline-val" style="font-size:1.8rem; font-weight:bold; color:#000080; font-family:monospace;">00:55:07</div>
+          <div id="calc-deadline-desc" style="font-size:11px; margin-top:2px;">You must finish before 00:55:07 to win on handicap.</div>
         </div>
       </div>
+    </fieldset>
+  </div>
+
+  <!-- ==============================================================
+       TAB 4: START LINE ASSISTANT
+       ============================================================== -->
+  <div id="tab-start" class="tab-pane" style="display:none;">
+    <fieldset>
+      <legend><b>=== STARTING SEQUENCE &amp; GUN CLOCK ===</b></legend>
+      <div class="lcd-box" style="text-align:center; padding:12px 0;">
+        <div id="phone-timer" style="font-size:3.6rem; font-weight:bold; letter-spacing:2px;">04:32</div>
+        <div style="font-size:11px; color:#ffffff;">COUNTDOWN TO RACE START GUN</div>
+      </div>
+      <button class="w1-btn" style="width:100%; padding:10px; font-size:14px;" onclick="syncGun()">[ ⏱️ SYNC GUN (ROUND MINUTE) ]</button>
+      <div style="display:flex; gap:4px; margin-top:6px;">
+        <button class="w1-btn" style="flex:1;" onclick="resetTimer(300)">5 Min</button>
+        <button class="w1-btn" style="flex:1;" onclick="resetTimer(240)">4 Min</button>
+        <button class="w1-btn" style="flex:1;" onclick="resetTimer(60)">1 Min</button>
+        <button id="btn-sound" class="w1-btn active" onclick="toggleSound()">🔊 Sound ON</button>
+      </div>
+    </fieldset>
+
+    <!-- Start Line Bias Ping Tool -->
+    <fieldset>
+      <legend><b>=== START LINE BIAS (GPS PING TOOL) ===</b></legend>
+      <div style="display:flex; gap:4px; margin-bottom:6px;">
+        <button class="w1-btn" style="flex:1; padding:8px 4px;" onclick="pingMark('rc')">📍 Ping RC Boat</button>
+        <button class="w1-btn" style="flex:1; padding:8px 4px;" onclick="pingMark('pin')">📍 Ping Pin End</button>
+      </div>
+      <table class="w1-table">
+        <tr>
+          <th>FAVORED END:</th>
+          <td id="bias-name" style="font-weight:bold; color:#000080;">PIN +4°</td>
+        </tr>
+        <tr>
+          <th>ADVANTAGE:</th>
+          <td id="bias-adv" style="font-weight:bold; color:#008800;">12m advantage</td>
+        </tr>
+        <tr>
+          <th>LINE DISTANCE:</th>
+          <td id="line-dist" style="font-weight:bold;">145 m</td>
+        </tr>
+        <tr>
+          <th>BURN TIME:</th>
+          <td id="line-burn" style="font-weight:bold; color:#008800;">Burn: +8s</td>
+        </tr>
+      </table>
+      <div id="bias-tactics-text" style="font-size:11px; margin-top:6px; padding:2px; line-height:1.3;">
+        Line is 185m long. Wind 010° favors the Pin end by ~1.2 boat lengths.
+      </div>
+    </fieldset>
+  </div>
+
+  <!-- ==============================================================
+       TAB 5: SETTINGS & SENSORS
+       ============================================================== -->
+  <div id="tab-settings" class="tab-pane" style="display:none;">
+    <fieldset>
+      <legend><b>=== SENSORS &amp; TELEMETRY ===</b></legend>
+      <table class="w1-table" style="margin-bottom:6px;">
+        <tr>
+          <th>Phone GPS Sensor:</th>
+          <td>
+            <span id="gps-sensor-status">GPS Idle (Off)</span>
+            <button id="btn-toggle-gps" class="w1-btn" style="padding:2px 6px; float:right;" onclick="toggleGPS()">Enable</button>
+          </td>
+        </tr>
+        <tr>
+          <th>Screen Stay-Awake:</th>
+          <td>
+            <button class="w1-btn" style="padding:2px 6px;" onclick="toggleWakeLock()">Toggle WakeLock</button>
+          </td>
+        </tr>
+        <tr>
+          <th>Voice Coach Audio:</th>
+          <td>
+            <button class="w1-btn" style="padding:2px 6px;" onclick="testVoiceCoach()">Test Voice Audio</button>
+          </td>
+        </tr>
+        <tr>
+          <th>Colorway Theme:</th>
+          <td>
+            <button class="w1-btn" style="padding:2px 6px;" onclick="cycleTheme()">Cycle (Gray/NMEA Green/White)</button>
+          </td>
+        </tr>
+        <tr>
+          <th>ESP32 URL:</th>
+          <td>
+            <input id="inp-server-url" type="text" placeholder="http://192.168.4.1 or :8088">
+            <button class="w1-btn" style="width:100%; margin-top:4px;" onclick="saveServerUrl()">Connect</button>
+          </td>
+        </tr>
+      </table>
+    </fieldset>
+
+    <!-- Fleet Manager -->
+    <fieldset>
+      <legend><b>=== MANAGE REGATTA FLEET ===</b></legend>
+      <div style="margin-bottom:6px;">
+        <button class="w1-btn" onclick="openAddBoatModal()">+ Add Custom Boat</button>
+      </div>
+      <div id="manage-fleet-list"></div>
+    </fieldset>
+
+    <!-- Cockpit simulator link -->
+    <div style="text-align:center; margin-top:6px;">
+      <a href="/" style="color:#0000ee; font-weight:bold; font-size:12px;">Open 800×800 Cockpit Simulator ↗</a>
     </div>
+  </div>
 
-    <!-- TAB 4: START LINE ASSISTANT -->
-    <div id="tab-start" class="tab-pane" style="display:none;">
-      <div class="card">
-        <div class="card-title">
-          <span>Starting Sequence &amp; Gun</span>
-          <div style="display:flex; gap:6px;">
-            <button class="ctrl-btn" onclick="testVoiceCoach()">🗣️ Test Voice</button>
-            <button id="btn-sound" class="ctrl-btn active" onclick="toggleSound()">🔊 Sound ON</button>
-          </div>
-        </div>
-        <div class="start-clock">
-          <div id="phone-timer" class="clock-digits">04:32</div>
-          <div style="font-size:0.75rem; color:#94a3b8; text-transform:uppercase;">Time to Start Gun</div>
-        </div>
-        <button class="sync-btn" onclick="syncGun()">SYNC GUN (Round Minute)</button>
-        <div style="margin-top:10px; display:flex; gap:8px;">
-          <button class="ctrl-btn" style="flex:1; padding:8px;" onclick="resetTimer(300)">5 Min</button>
-          <button class="ctrl-btn" style="flex:1; padding:8px;" onclick="resetTimer(240)">4 Min</button>
-          <button class="ctrl-btn" style="flex:1; padding:8px;" onclick="resetTimer(60)">1 Min Final</button>
-        </div>
-      </div>
-
-      <!-- Line Bias Ping Tool -->
-      <div class="card" style="margin-top:8px;">
-        <div class="card-title">
-          <span>Start Line Bias (Ping Marks)</span>
-          <span style="color:#38bdf8;">GPS TOOL</span>
-        </div>
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
-          <button class="ctrl-btn" style="padding:10px;" onclick="pingMark('rc')">📍 Ping RC Boat (Here)</button>
-          <button class="ctrl-btn" style="padding:10px;" onclick="pingMark('pin')">📍 Ping Pin End (Here)</button>
-        </div>
-
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-          <div class="metric-tile" style="text-align:left;">
-            <div class="metric-lbl">Favored End</div>
-            <div id="bias-name" style="font-size:1rem; font-weight:700; color:#38bdf8; margin-top:2px;">PIN +4°</div>
-            <div id="bias-adv" class="metric-sub">12m advantage</div>
-          </div>
-          <div class="metric-tile" style="text-align:left;">
-            <div class="metric-lbl">Distance to Line</div>
-            <div id="line-dist" style="font-size:1rem; font-weight:700; color:#f8fafc; margin-top:2px;">145 m</div>
-            <div id="line-burn" class="metric-sub" style="color:#4ade80;">Burn: +8s</div>
-          </div>
-        </div>
-        <div id="bias-tactics-text" style="font-size:0.75rem; color:#94a3b8; margin-top:8px; line-height:1.4;">
-          Line is 185m long. Wind 010° favors the Pin end by ~1.2 boat lengths. Start on Port tack approach near Pin.
-        </div>
-      </div>
-    </div>
-
-    <!-- TAB 5: SETTINGS & STANDALONE FLEET EDITOR -->
-    <div id="tab-settings" class="tab-pane" style="display:none;">
-      <!-- High-Intensity Racing Toolkit Settings -->
-      <div class="card" style="margin-bottom:8px;">
-        <div class="card-title">High-Intensity Racing HUD Controls</div>
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
-          <button class="ctrl-btn" style="padding:10px;" onclick="toggleWakeLock()">⚡ Screen Stay-Awake</button>
-          <button class="ctrl-btn" style="padding:10px;" onclick="toggleSunlightMode()">☀️ Sunlight / Glare Mode</button>
-        </div>
-        <div style="display:grid; grid-template-columns:1.2fr 1fr; gap:8px;">
-          <button class="ctrl-btn" style="padding:10px;" onclick="toggleVoiceCoach()">🗣️ Voice Coach: On/Off</button>
-          <button class="ctrl-btn" style="padding:10px;" onclick="testVoiceCoach()">🔊 Test Audio</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">Telemetry &amp; Sensor Settings</div>
-
-        <div class="form-group">
-          <label class="form-label">Phone GPS Sensor Status</label>
-          <div style="display:flex; justify-content:space-between; align-items:center; background:#1e293b; padding:8px 12px; border-radius:8px;">
-            <span id="gps-sensor-status" style="font-size:0.85rem; color:#94a3b8;">GPS Idle (Off)</span>
-            <button id="btn-toggle-gps" class="ctrl-btn active" onclick="toggleGPS()">Enable GPS</button>
-          </div>
-        </div>
-
-        <div class="form-group" style="margin-top:10px;">
-          <label class="form-label">ESP32 Server URL (Optional)</label>
-          <input id="inp-server-url" type="text" class="form-input" value="" placeholder="http://192.168.4.1 or :8088">
-        </div>
-        <button class="ctrl-btn" style="width:100%; padding:9px;" onclick="saveServerUrl()">Connect to Server</button>
-      </div>
-
-      <!-- Fleet Editor -->
-      <div class="card" style="margin-top:8px;">
-        <div class="card-title">
-          <span>Manage Regatta Fleet</span>
-          <button class="ctrl-btn" onclick="openAddBoatModal()">+ Add Boat</button>
-        </div>
-        <div id="manage-fleet-list"></div>
-      </div>
-
-      <!-- Links -->
-      <div class="card" style="margin-top:8px; text-align:center;">
-        <a href="/" style="color:#38bdf8; font-size:0.85rem; text-decoration:none;">Open 800×800 Round Cockpit HUD ↗</a>
-      </div>
-    </div>
-
-  </main>
-
-  <!-- Bottom Navigation Bar -->
+  <!-- ==============================================================
+       BOTTOM NAVIGATION BAR (WEB 1.0)
+       ============================================================== -->
   <nav class="bottom-nav">
-    <button class="nav-tab active" onclick="switchTab('rail')">
-      <span class="nav-icon">⚡</span>
-      <span>Rail HUD</span>
-    </button>
-    <button class="nav-tab" onclick="switchTab('tactics')">
-      <span class="nav-icon">🗺️</span>
-      <span>Tactics</span>
-    </button>
-    <button class="nav-tab" onclick="switchTab('leaderboard')">
-      <span class="nav-icon">🏆</span>
-      <span>Fleet</span>
-    </button>
-    <button class="nav-tab" onclick="switchTab('calc')">
-      <span class="nav-icon">🧮</span>
-      <span>Calc</span>
-    </button>
-    <button class="nav-tab" onclick="switchTab('start')">
-      <span class="nav-icon">⏱️</span>
-      <span>Start</span>
-    </button>
-    <button class="nav-tab" onclick="switchTab('settings')">
-      <span class="nav-icon">⚙️</span>
-      <span>Settings</span>
-    </button>
+    <button class="nav-tab active" onclick="switchTab('rail')">[ ⚡ RAIL ]</button>
+    <button class="nav-tab" onclick="switchTab('tactics')">[ 🗺️ MAP ]</button>
+    <button class="nav-tab" onclick="switchTab('leaderboard')">[ 🏆 FLEET ]</button>
+    <button class="nav-tab" onclick="switchTab('calc')">[ 🧮 CALC ]</button>
+    <button class="nav-tab" onclick="switchTab('start')">[ ⏱️ START ]</button>
+    <button class="nav-tab" onclick="switchTab('settings')">[ ⚙️ SET ]</button>
   </nav>
 
+  <!-- ==============================================================
+       SCRIPTS (RETAINS 100% OF REAL-TIME ENGINE LOGIC)
+       ============================================================== -->
   <script>
+
     let activeTab = 'rail';
     let sunlightMode = false;
     let wakeLock = null;
@@ -1621,66 +1324,69 @@
     }
 
     // Render Fleet Leaderboard
-    function renderFleetList() {
-      const container = document.getElementById('fleet-list');
+        function renderFleetList() {
+      const container = document.getElementById("fleet-list");
       if (!container) return;
-      container.innerHTML = '';
-
+      
       const sorted = [...state.fleet].sort((a, b) => b.corrected_delta_s - a.corrected_delta_s);
-
+      
+      let html = `<table class="w1-table">
+        <thead>
+          <tr>
+            <th>Pos</th>
+            <th>Boat / Sail #</th>
+            <th>PHRF</th>
+            <th>SOG</th>
+            <th>VMC</th>
+            <th>Handicap Delta</th>
+          </tr>
+        </thead>
+        <tbody>`;
+      
       sorted.forEach((b, idx) => {
-        const item = document.createElement('div');
-        let statusClass = 'tie';
-        if (b.is_own_ship) statusClass = 'own';
-        else if (b.corrected_delta_s > 15) statusClass = 'saving';
-        else if (b.corrected_delta_s < -15) statusClass = 'losing';
-
-        item.className = `fleet-item ${statusClass}`;
-        const sign = b.corrected_delta_s > 0 ? '+' : '';
-        const deltaStr = b.is_own_ship ? 'OWN SHIP' : `${sign}${Math.round(b.corrected_delta_s)}s`;
-        const leadStr = b.is_own_ship ? '---' : `${b.dist_delta_m > 0 ? '+' : ''}${Math.round(b.dist_delta_m)} m`;
-
-        item.innerHTML = `
-          <div class="fleet-info">
-            <div class="fleet-name">${idx + 1}. ${b.is_own_ship ? '★ ' : ''}${b.name} <span style="font-size:0.75rem; color:#94a3b8;">(${b.sail_no})</span></div>
-            <div class="fleet-sub">${b.model} • PHRF ${b.phrf} • ${b.sog.toFixed(1)}k / ${b.vmc.toFixed(1)} vmc</div>
-          </div>
-          <div class="fleet-metric">
-            <div class="fleet-delta ${statusClass}">${deltaStr}</div>
-            <div class="fleet-lead">${leadStr}</div>
-          </div>
-        `;
-        container.appendChild(item);
+        const sign = b.corrected_delta_s > 0 ? "+" : "";
+        const deltaStr = b.is_own_ship ? "OWN SHIP" : `${sign}${Math.round(b.corrected_delta_s)}s`;
+        const color = b.is_own_ship ? "#000080" : (b.corrected_delta_s > 15 ? "#008800" : (b.corrected_delta_s < -15 ? "#cc0000" : "#997700"));
+        const bg = b.is_own_ship ? "style="background:#ffffcc;"" : "";
+        
+        html += `<tr ${bg}>
+          <td><b>${idx + 1}</b></td>
+          <td><b>${b.is_own_ship ? "★ " : ""}${b.name}</b><br><span style="font-size:10px; color:#555;">${b.sail_no} (${b.model})</span></td>
+          <td>${b.phrf}</td>
+          <td>${b.sog.toFixed(1)}k</td>
+          <td>${b.vmc ? b.vmc.toFixed(1) : b.sog.toFixed(1)}k</td>
+          <td style="font-weight:bold; color:${color}; font-size:13px;">${deltaStr}</td>
+        </tr>`;
       });
+      
+      html += `</tbody></table>`;
+      container.innerHTML = html;
     }
 
     // Fleet Manager Editor
-    function renderFleetManager() {
-      const container = document.getElementById('manage-fleet-list');
+        function renderFleetManager() {
+      const container = document.getElementById("manage-fleet-list");
       if (!container) return;
-      container.innerHTML = '';
-
+      
+      let html = `<table class="w1-table">
+        <thead>
+          <tr>
+            <th>Boat / Model</th>
+            <th>PHRF</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>`;
+      
       state.fleet.forEach((b, idx) => {
-        const row = document.createElement('div');
-        row.style.display = 'flex';
-        row.style.justifyContent = 'space-between';
-        row.style.alignItems = 'center';
-        row.style.background = '#1e293b';
-        row.style.padding = '8px 12px';
-        row.style.borderRadius = '8px';
-        row.style.marginBottom = '6px';
-
-        row.innerHTML = `
-          <div>
-            <div style="font-size:0.85rem; font-weight:700;">${b.name} (${b.sail_no})</div>
-            <div style="font-size:0.72rem; color:#94a3b8;">${b.model} • PHRF ${b.phrf}</div>
-          </div>
-          <div style="display:flex; gap:6px;">
-            <button class="ctrl-btn" onclick="editBoatPhrf(${idx})">Edit PHRF</button>
-          </div>
-        `;
-        container.appendChild(row);
+        html += `<tr>
+          <td><b>${b.name}</b> (${b.sail_no})<br><span style="font-size:10px; color:#555;">${b.model}</span></td>
+          <td><b>${b.phrf}</b></td>
+          <td><button class="w1-btn" style="padding:2px 6px; font-size:11px;" onclick="editBoatPhrf(${idx})">Edit PHRF</button></td>
+        </tr>`;
       });
+      html += `</tbody></table>`;
+      container.innerHTML = html;
     }
 
     function editBoatPhrf(idx) {
@@ -1990,6 +1696,43 @@
 
     setInterval(pollServer, 1000);
     requestAnimationFrame(drawChart);
+  
+
+    // Web 1.0 Theme Cycling
+    let themeIndex = 0;
+    const themes = ['', 'theme-green'];
+    function cycleTheme() {
+      themeIndex = (themeIndex + 1) % themes.length;
+      document.body.className = themes[themeIndex];
+      const btn = document.getElementById('btn-theme-cycle');
+      if (btn) btn.innerText = themeIndex === 0 ? '[ LCD ]' : '[ GRAY ]';
+    }
+
+    // Enhance ASCII bars in updateRailHUD
+    const origUpdateRailHUD = updateRailHUD;
+    updateRailHUD = function() {
+      origUpdateRailHUD();
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      const targetSog = 6.6;
+      const pct = Math.min(100, Math.round((own.sog / targetSog) * 100));
+      const filled = Math.round(pct / 5);
+      const empty = Math.max(0, 20 - filled);
+      const asciiBar = '[' + '█'.repeat(filled) + '░'.repeat(empty) + `] ${pct}% POLAR`;
+      const asciiEl = document.getElementById('rail-polar-bar-ascii');
+      if (asciiEl) asciiEl.innerText = asciiBar;
+
+      // Shift meter ASCII
+      const tackTargetHdg = own.starboard_tack ? ((state.twd - 43 + 360) % 360) : ((state.twd + 43) % 360);
+      let headingDiff = (own.heading - tackTargetHdg + 540) % 360 - 180;
+      let isLift = own.starboard_tack ? (headingDiff >= 0) : (headingDiff <= 0);
+      let shiftDeg = Math.round(Math.abs(headingDiff));
+      const shiftNorm = isLift ? shiftDeg : -shiftDeg; // -15 to +15
+      const clamped = Math.max(-15, Math.min(15, shiftNorm));
+      const pos = Math.round(((clamped + 15) / 30) * 16); // 0 to 16 chars
+      let meterStr = '[-15°]' + '='.repeat(pos) + '[▲]' + '='.repeat(Math.max(0, 16 - pos)) + '[+15°]';
+      const meterEl = document.getElementById('shift-meter-ascii');
+      if (meterEl) meterEl.innerText = meterStr;
+    };
   </script>
 </body>
 </html>

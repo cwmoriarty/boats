@@ -5,25 +5,51 @@
   <title>Manchester Yacht Club - Tactical Handicap Race Simulator</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      border-radius: 0 !important;
+      -webkit-border-radius: 0 !important;
+    }
+
     body {
-      background-color: #0b0f14;
-      color: #e1e7ec;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: #c0c0c0;
+      color: #000000;
+      font-family: "Courier New", Courier, monospace, Arial, sans-serif;
       display: flex;
       flex-direction: column;
       align-items: center;
       min-height: 100vh;
-      padding: 16px;
+      padding: 10px;
+    }
+
+    .w1-window-shell {
+      border: 3px outset #ffffff;
+      background: #d4d0c8;
+      padding: 4px;
+      margin-bottom: 10px;
+    }
+
+    .w1-titlebar {
+      background: #000080;
+      color: #ffffff;
+      font-weight: bold;
+      font-size: 13px;
+      padding: 4px 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      border: 1px solid #000000;
     }
 
     .simulator-container {
       position: relative;
-      width: 820px;
-      height: 820px;
-      background: radial-gradient(circle at center, #1b2430 0%, #0d1218 80%);
-      border-radius: 50%;
-      box-shadow: 0 25px 60px rgba(0,0,0,0.8), inset 0 0 0 10px #1e293b, inset 0 0 0 12px #334155;
+      width: 804px;
+      height: 804px;
+      background: #111827;
+      border: 2px inset #ffffff;
       overflow: hidden;
       display: flex;
       justify-content: center;
@@ -34,139 +60,172 @@
     canvas#cockpit {
       width: 800px;
       height: 800px;
-      border-radius: 50%;
+      display: block;
       cursor: crosshair;
     }
 
-    /* Modal overlays */
+    /* Web 1.0 Dialog Modals */
     .overlay-modal {
       position: absolute;
-      width: 580px;
-      max-height: 580px;
-      background: rgba(15, 23, 42, 0.94);
-      border: 1px solid #334155;
-      border-radius: 18px;
-      box-shadow: 0 20px 40px rgba(0,0,0,0.7);
-      backdrop-filter: blur(12px);
-      padding: 24px;
+      width: 600px;
+      max-height: 600px;
+      background: #d4d0c8;
+      border: 3px outset #ffffff;
+      box-shadow: none;
+      padding: 0;
       display: none;
       flex-direction: column;
       z-index: 50;
-      animation: fadeIn 0.15s ease-out;
     }
-    @keyframes fadeIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
 
     .modal-header {
+      background: #000080;
+      color: #ffffff;
+      padding: 4px 8px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      border-bottom: 1px solid #334155;
-      padding-bottom: 12px;
-      margin-bottom: 16px;
+      border-bottom: 1px solid #000;
     }
-    .modal-title { font-size: 1.15rem; font-weight: 600; color: #f8fafc; }
-    .btn-close {
-      background: #1e293b;
-      border: 1px solid #475569;
-      color: #94a3b8;
-      font-size: 1.2rem;
-      width: 32px;
-      height: 32px;
-      border-radius: 50%;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .btn-close:hover { background: #334155; color: #fff; }
 
-    /* Leaderboard table */
+    .modal-title {
+      font-size: 12px;
+      font-weight: bold;
+      font-family: "Courier New", monospace;
+    }
+
+    .btn-close {
+      background: #d4d0c8;
+      border: 1px outset #ffffff;
+      color: #000000;
+      font-size: 11px;
+      font-weight: bold;
+      padding: 1px 6px;
+      cursor: pointer;
+    }
+
+    .modal-body {
+      padding: 12px;
+      overflow-y: auto;
+      max-height: 520px;
+      background: #d4d0c8;
+    }
+
+    /* Controls Bar */
+    .controls-bar {
+      width: 804px;
+      background: #d4d0c8;
+      border: 2px outset #ffffff;
+      padding: 8px;
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .btn-ctrl {
+      background: #d4d0c8;
+      border: 2px outset #ffffff;
+      color: #000000;
+      padding: 5px 12px;
+      font-family: "Courier New", Courier, monospace;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .btn-ctrl:active, .btn-ctrl.active {
+      border: 2px inset #ffffff !important;
+      background: #000080 !important;
+      color: #ffffff !important;
+    }
+
+    /* Web 1.0 Tables */
     table.leaderboard-tbl {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.82rem;
+      background: #ffffff;
+      border: 2px solid #808080;
+      font-family: "Courier New", monospace;
+      font-size: 12px;
     }
-    table.leaderboard-tbl th {
-      text-align: left;
-      padding: 8px 6px;
-      color: #94a3b8;
-      font-weight: 500;
-      border-bottom: 1px solid #334155;
-    }
-    table.leaderboard-tbl td {
-      padding: 10px 6px;
-      border-bottom: 1px solid rgba(51, 65, 85, 0.4);
-    }
-    .status-saving { color: #4ade80; font-weight: 600; }
-    .status-losing { color: #f87171; font-weight: 600; }
-    .status-tie    { color: #facc15; font-weight: 600; }
-    .row-own { background: rgba(56, 189, 248, 0.12); font-weight: 600; }
 
-    /* Pre-Start controls */
-    .start-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
+    table.leaderboard-tbl th {
+      background: #d4d0c8;
+      border: 1px solid #808080;
+      padding: 5px 6px;
+      text-align: left;
+      font-weight: bold;
+      font-size: 11px;
+    }
+
+    table.leaderboard-tbl td {
+      border: 1px solid #c0c0c0;
+      padding: 5px 6px;
+    }
+
+    table.leaderboard-tbl tr:nth-child(even) td {
+      background: #f8f8f8;
+    }
+
+    .countdown-timer {
+      font-size: 3.2rem;
+      font-family: "Courier New", monospace;
+      font-weight: bold;
+      background: #000000;
+      color: #00ff41;
+      border: 2px inset #ffffff;
+      padding: 6px;
       text-align: center;
     }
-    .countdown-display {
-      grid-column: span 2;
-      background: #0f172a;
-      border: 1px solid #38bdf8;
-      border-radius: 12px;
-      padding: 20px;
-    }
-    .countdown-timer { font-size: 3.5rem; font-weight: 700; font-family: monospace; color: #38bdf8; }
-    .bias-box {
-      background: #1e293b;
-      border-radius: 10px;
-      padding: 14px;
-    }
-    .bias-val { font-size: 1.4rem; font-weight: 600; margin-top: 4px; }
-    .bias-pin { color: #38bdf8; }
-    .bias-rc  { color: #f472b6; }
 
-    /* Bottom toolbar */
-    .controls-bar {
-      margin-top: 18px;
-      display: flex;
-      gap: 12px;
-      align-items: center;
-      background: #1e293b;
-      padding: 10px 20px;
-      border-radius: 30px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+    .bias-box {
+      border: 2px inset #ffffff;
+      background: #ffffff;
+      padding: 8px;
+      margin-bottom: 6px;
+      font-family: "Courier New", monospace;
     }
-    .btn-ctrl {
-      background: #334155;
-      color: #f1f5f9;
-      border: none;
-      padding: 8px 16px;
-      border-radius: 20px;
-      font-size: 0.85rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: background 0.15s;
-    }
-    .btn-ctrl:hover { background: #475569; }
-    .btn-ctrl.active { background: #0284c7; color: white; }
+
     .legend {
+      width: 804px;
+      border: 1px inset #ffffff;
+      background: #e0e0e0;
+      padding: 4px 8px;
+      margin-top: 6px;
       display: flex;
-      gap: 16px;
-      font-size: 0.8rem;
-      margin-left: 12px;
+      justify-content: space-around;
+      font-size: 11px;
+      font-family: "Courier New", monospace;
+      font-weight: bold;
     }
+
     .legend-item { display: flex; align-items: center; gap: 6px; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; }
-    .dot-green { background: #22c55e; }
-    .dot-red { background: #ef4444; }
+    .dot { width: 10px; height: 10px; border: 1px solid #000; display: inline-block; }
+    .dot-blue   { background: #38bdf8; }
+    .dot-green  { background: #22c55e; }
+    .dot-red    { background: #ef4444; }
     .dot-yellow { background: #eab308; }
-    .dot-blue { background: #38bdf8; }
+
   </style>
 </head>
 <body>
 
-  <div class="simulator-container">
+  <div class="w1-window-shell">
+    <div class="w1-titlebar">
+      <span>MANCHESTER YACHT CLUB — TACTICAL COCKPIT SIMULATOR v1.0</span>
+      <div>
+        <a href="/phone" target="_blank" style="color:#ffffff; text-decoration:none; font-size:11px; margin-right:8px;">[ 📱 Phone Companion ]</a>
+        <span style="font-size:10px;">[ _ ] [ X ]</span>
+      </div>
+    </div>
+    <div class="simulator-container">
     <canvas id="cockpit" width="800" height="800"></canvas>
 
     <!-- Leaderboard Modal -->
@@ -221,6 +280,7 @@
     </div>
   </div>
 
+  </div>
   <div class="controls-bar">
     <button id="btn-orient" class="btn-ctrl active" onclick="toggleOrientation()">Course-Up</button>
     <button id="btn-autozoom" class="btn-ctrl active" onclick="toggleAutoZoom()">Auto-Zoom: ON</button>
