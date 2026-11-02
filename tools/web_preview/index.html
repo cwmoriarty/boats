@@ -89,9 +89,16 @@
       color: #94a3b8;
       font-size: 0.8rem;
       font-weight: bold;
-      padding: 3px 8px;
+      padding: 4px 6px;
       border-radius: 4px;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-close:hover {
+      color: #f8fafc;
+      background: #334155;
     }
 
     .modal-body {
@@ -246,7 +253,7 @@
     <div id="modal-leaderboard" class="overlay-modal">
       <div class="modal-header">
         <div class="modal-title">Manchester Yacht Club Fleet Handicap (PHRF-NE ToD)</div>
-        <button class="btn-close" onclick="closeModals()">✕</button>
+        <button class="btn-close" onclick="closeModals()" aria-label="Close"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <table class="leaderboard-tbl">
         <thead>
@@ -269,7 +276,7 @@
     <div id="modal-start" class="overlay-modal">
       <div class="modal-header">
         <div class="modal-title">Starting Sequence &amp; Line Bias</div>
-        <button class="btn-close" onclick="closeModals()">✕</button>
+        <button class="btn-close" onclick="closeModals()" aria-label="Close"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="start-grid">
         <div class="countdown-display">
@@ -295,7 +302,7 @@
   </div>
 
   <div class="controls-bar">
-    <button id="btn-venue" class="btn-ctrl" onclick="cycleVenue()">📍 Venue: Manchester, MA</button>
+    <button id="btn-venue" class="btn-ctrl" onclick="cycleVenue()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:4px;"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>Venue: Manchester, MA</button>
     <button id="btn-orient" class="btn-ctrl active" onclick="toggleOrientation()">Course-Up</button>
     <button id="btn-autozoom" class="btn-ctrl active" onclick="toggleAutoZoom()">Auto-Zoom: ON</button>
     <button class="btn-ctrl" onclick="resetView()">Reset View</button>
@@ -309,9 +316,9 @@
       <button id="btn-fmt-3" class="btn-ctrl" style="padding:4px 10px; font-size:0.8rem;" onclick="setRibbonFormat(3)">Curved Arc</button>
     </div>
 
-    <button id="btn-sunlight" class="btn-ctrl" onclick="toggleSunlightMode()">☀️ Sunlight Mode</button>
+    <button id="btn-sunlight" class="btn-ctrl" onclick="toggleSunlightMode()"><svg id="sunlight-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:4px;"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg><span id="sunlight-lbl">Sunlight Mode</span></button>
     <button id="btn-source" class="btn-ctrl" onclick="toggleDataSource()">Source: Simulated</button>
-    <a href="/phone.html" target="_blank" class="btn-ctrl" style="text-decoration:none; display:inline-flex; align-items:center; gap:4px;">📱 Phone View</a>
+    <a href="/phone.html" target="_blank" class="btn-ctrl" style="text-decoration:none; display:inline-flex; align-items:center; gap:5px;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>Phone View</a>
 
     <div class="legend">
       <div class="legend-item"><span class="dot dot-blue"></span> Own Boat</div>
@@ -364,7 +371,7 @@
       const btn = document.getElementById('btn-sunlight');
       if (btn) {
         btn.classList.toggle('active', sunlightMode);
-        btn.innerText = sunlightMode ? "🌙 Dark Cockpit" : "☀️ Sunlight Mode";
+        btn.innerHTML = sunlightMode ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:4px;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Night Cockpit</span>' : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:4px;"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg><span>Sunlight Mode</span>';
       }
     }
 
@@ -687,7 +694,7 @@
       const v = REGATTA_VENUES[currentVenue];
 
       const btn = document.getElementById('btn-venue');
-      if (btn) btn.innerText = `📍 Venue: ${v.shortName}`;
+      if (btn) btn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:4px;"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>Venue: ${v.shortName}`;
 
       state.twd = v.twd;
       state.tws = v.tws;
@@ -702,7 +709,7 @@
       }
 
       if (activeModal === 'modal-leaderboard') updateLeaderboardTable();
-      showToast(`📍 Venue: ${v.name}`);
+      showToast(`[VENUE] ${v.name}`);
     }
 
     function cycleVenue() {
@@ -729,14 +736,14 @@
       courseUp = !courseUp;
       document.getElementById('btn-orient').innerText = courseUp ? "Course-Up" : "North-Up";
       document.getElementById('btn-orient').classList.toggle('active', courseUp);
-      showToast(courseUp ? 'Orientation: Course-Up' : 'Orientation: North-Up');
+      showToast(courseUp ? '[CHART] Course-Up' : '[CHART] North-Up');
     }
 
     function toggleDataSource() {
       useLiveApi = !useLiveApi;
       document.getElementById('btn-source').innerText = useLiveApi ? "Source: Live API" : "Source: Autonomous";
       document.getElementById('btn-source').classList.toggle('active', useLiveApi);
-      showToast(useLiveApi ? 'Source: Live API (/api/race)' : 'Source: Autonomous Simulator');
+      showToast(useLiveApi ? '[FEED] Live API (/api/race)' : '[FEED] Autonomous Simulation');
     }
 
     function openModal(id) {
@@ -747,7 +754,7 @@
         activeModal = id;
         if (id === 'modal-leaderboard') updateLeaderboardTable();
         if (id === 'modal-start') updateCountdownDisplay();
-        showToast(id === 'modal-start' ? '🏁 Start Sequence & Bias' : '📊 Fleet Handicap Table');
+        showToast(id === 'modal-start' ? '[START] Start Sequence & Bias' : '[FLEET] Fleet Handicap Table');
       }
     }
 
@@ -767,13 +774,13 @@
       countdownRemaining = Math.round(countdownRemaining / 60) * 60;
       if (countdownRemaining <= 0) countdownRemaining = 60;
       updateCountdownDisplay();
-      showToast(`⏱️ Start Gun Synced to ${Math.floor(countdownRemaining / 60)}:00`);
+      showToast(`[SYNC] Start Gun Synced to ${Math.floor(countdownRemaining / 60)}:00`);
     }
 
     function resetCountdown(s) {
       countdownRemaining = s;
       updateCountdownDisplay();
-      showToast(`⏱️ Start Timer Reset to ${Math.floor(s / 60)}:00`);
+      showToast(`[TIMER] Start Timer Reset to ${Math.floor(s / 60)}:00`);
     }
 
     window.addEventListener('keydown', (e) => {
@@ -1153,7 +1160,7 @@
         // Labels: Name, SOG, Handicap Delta
         ctx.fillStyle = "#ffffff";
         ctx.font = "bold 11px sans-serif";
-        const tag = b.is_own_ship ? `★ ${b.name.toUpperCase()}` : `${b.name}`;
+        const tag = b.is_own_ship ? `▲ ${b.name.toUpperCase()}` : `${b.name}`;
         ctx.fillText(tag, p.x + 12, p.y - 6);
 
         ctx.font = "10px sans-serif";
@@ -1405,7 +1412,7 @@
           drawCurvedText(segs[1].aStart, segs[1].aEnd, R_MID, () => {
             ctx.fillStyle = "#facc15";
             ctx.font = "bold 11px sans-serif";
-            ctx.fillText("★ LEADER", 0, -4);
+            ctx.fillText("▲ LEADER", 0, -4);
             ctx.fillStyle = "#fef08a";
             ctx.font = "bold 10px monospace";
             ctx.fillText("FLEET 1ST", 0, 9);
@@ -1417,7 +1424,7 @@
         drawCurvedText(segs[2].aStart, segs[2].aEnd, R_MID, () => {
           ctx.fillStyle = "#38bdf8";
           ctx.font = "bold 12px sans-serif";
-          ctx.fillText(`★ ${own.name.toUpperCase()}`, 0, -4);
+          ctx.fillText(`▲ ${own.name.toUpperCase()}`, 0, -4);
           ctx.fillStyle = "#e0f2fe";
           ctx.font = "bold 10px monospace";
           ctx.fillText(`${own.sog.toFixed(1)}k • ${own.vmc ? own.vmc.toFixed(1) : own.sog.toFixed(1)} vmc`, 0, 9);
@@ -1487,7 +1494,7 @@
           drawCurvedText(aStart, aEnd, R_MID, () => {
             ctx.fillStyle = badgeTextCol;
             ctx.font = "bold 11px sans-serif";
-            const nameTag = b.is_own_ship ? `${i + 1}.★${b.name.toUpperCase()}` : `${i + 1}.${b.name}`;
+            const nameTag = b.is_own_ship ? `${i + 1}.▲${b.name.toUpperCase()}` : `${i + 1}.${b.name}`;
             ctx.fillText(nameTag, 0, -4);
 
             ctx.fillStyle = "#cbd5e1";
@@ -1537,7 +1544,7 @@
           drawCurvedText(aStart, aEnd, 343, () => {
             ctx.fillStyle = b.is_own_ship ? "#38bdf8" : "#f8fafc";
             ctx.font = "bold 11px sans-serif";
-            const label = b.is_own_ship ? `★${b.name.toUpperCase()}` : `${i + 1}.${b.name}`;
+            const label = b.is_own_ship ? `▲${b.name.toUpperCase()}` : `${i + 1}.${b.name}`;
             ctx.fillText(label, 0, -2);
             ctx.font = "9px monospace";
             ctx.fillStyle = "#94a3b8";
