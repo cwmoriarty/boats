@@ -158,6 +158,13 @@ float race_calc_phrf_tod_delta(int16_t own_phrf, int16_t comp_phrf, float dist_r
                               float own_sog_kn, float comp_sog_kn, float own_dtm_nm, float comp_dtm_nm);
 float race_calc_phrf_tot_factor(int16_t phrf, float a, float b);
 
+// Start line tactical calculations
+void race_calc_line_bias(double pin_lat, double pin_lon, double boat_lat, double boat_lon, float twd_deg,
+                        float *line_len_m, float *bias_deg, float *bias_m, bool *pin_favored);
+float race_calc_dist_to_line(double pin_lat, double pin_lon, double boat_lat, double boat_lon,
+                            double own_lat, double own_lon, bool *is_ocs);
+float race_calc_time_to_burn(float dist_to_line_m, float sog_kn, int countdown_rem_s);
+
 #ifdef __cplusplus
 }
 #endif

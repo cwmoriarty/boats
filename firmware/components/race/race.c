@@ -250,6 +250,96 @@ float race_calc_phrf_tod_delta(int16_t own_phrf, int16_t comp_phrf, float dist_r
     return water_lead_s - time_allowance_s;
 }
 
+// Start line bias and advantage calculations
+void race_calc_line_bias(double pin_lat, double pin_lon, double boat_lat, double boat_lon, float twd_deg,
+                        float *line_len_m, float *bias_deg, float *bias_m, bool *pin_favored)
+{
+    if (!line_len_m || !bias_deg || !bias_m) return;
+    double len_nm = dist_nm(boat_lat, boat_lon, pin_lat, pin_lon);
+    *line_len_m = (float)(len_nm * METERS_PER_NM);
+
+    if (*line_len_m < 1.0f) {
+        *bias_deg = 0.0f;
+        *bias_m = 0.0f;
+        if (pin_favored) *pin_favored = false;
+        return;
+    }
+
+    // Line bearing: RC boat to Pin
+    double line_brg = brg_deg(boat_lat, boat_lon, pin_lat, pin_lon);
+    // Square angle perpendicular to line pointing upwind (90 deg to right of RC->Pin)
+    double square_angle = fmod(line_brg + 90.0 + 360.0, 360.0);
+
+    // Wind shift relative to perpendicular:
+    double diff = fmod((double)twd_deg - square_angle + 540.0, 360.0) - 180.0;
+    *bias_deg = (float)fabs(diff);
+    *bias_m = *line_len_m * sinf((float)fabs(DEG2RAD(diff)));
+    if (pin_favored) {
+        *pin_favored = (diff > 0.0);
+    }
+}
+
+// Computes perpendicular distance to start line segment in meters and OCS status
+float race_calc_dist_to_line(double pin_lat, double pin_lon, double boat_lat, double boat_lon,
+                            double own_lat, double own_lon, bool *is_ocs)
+{
+    double mid_lat = (boat_lat + pin_lat) / 2.0;
+    double cos_lat = cos(DEG2RAD(mid_lat));
+
+    // Convert to local tangent plane (meters) with RC boat as origin (0,0)
+    // x = East, y = North
+    double lx = (pin_lon - boat_lon) * DEG2RAD(1.0) * EARTH_RADIUS_NM * METERS_PER_NM * cos_lat;
+    double ly = (pin_lat - boat_lat) * DEG2RAD(1.0) * EARTH_RADIUS_NM * METERS_PER_NM;
+    double line_len = sqrt(lx * lx + ly * ly);
+
+    if (line_len < 1.0) {
+        if (is_ocs) *is_ocs = false;
+        return 0.0f;
+    }
+
+    double tx = lx / line_len;
+    double ty = ly / line_len;
+
+    // Normal pointing towards course side (upwind, 90 deg clockwise from RC->Pin)
+    double nx = ty;
+    double ny = -tx;
+
+    // Boat relative to RC
+    double bx = (own_lon - boat_lon) * DEG2RAD(1.0) * EARTH_RADIUS_NM * METERS_PER_NM * cos_lat;
+    double by = (own_lat - boat_lat) * DEG2RAD(1.0) * EARTH_RADIUS_NM * METERS_PER_NM;
+
+    // Position along line tangent (0 = RC, line_len = Pin)
+    double s = bx * tx + by * ty;
+    // Perpendicular distance to line (positive = pre-start, negative = OCS)
+    double d_perp = -(bx * nx + by * ny);
+
+    bool ocs = (d_perp < 0.0);
+    if (is_ocs) *is_ocs = ocs;
+
+    // Distance to line segment
+    if (s >= 0.0 && s <= line_len) {
+        return (float)fabs(d_perp);
+    } else if (s < 0.0) {
+        // Outside RC boat end
+        return (float)sqrt(s * s + d_perp * d_perp);
+    } else {
+        // Outside Pin end
+        double ds = s - line_len;
+        return (float)sqrt(ds * ds + d_perp * d_perp);
+    }
+}
+
+// Computes Time to Burn in seconds (+ early/burn time, - late/accelerate)
+float race_calc_time_to_burn(float dist_to_line_m, float sog_kn, int countdown_rem_s)
+{
+    float sog_ms = sog_kn * 0.514444f;
+    if (sog_ms < 0.2f) {
+        return (float)countdown_rem_s;
+    }
+    float time_to_line_s = dist_to_line_m / sog_ms;
+    return (float)countdown_rem_s - time_to_line_s;
+}
+
 static int compare_rank(const void *a, const void *b)
 {
     const race_boat_t *ba = (const race_boat_t *)a;
@@ -279,21 +369,11 @@ void race_recompute(race_session_t *r, int64_t now_us)
 
     // Start line calculations
     if (fabs(r->course.start_pin.lat) > 0.001 && fabs(r->course.start_boat.lat) > 0.001) {
-        double pin_lat = r->course.start_pin.lat, pin_lon = r->course.start_pin.lon;
-        double boat_lat = r->course.start_boat.lat, boat_lon = r->course.start_boat.lon;
-
-        double line_len_nm = dist_nm(boat_lat, boat_lon, pin_lat, pin_lon);
-        r->start_line_len_m = (float)(line_len_nm * METERS_PER_NM);
-
-        double line_brg = brg_deg(boat_lat, boat_lon, pin_lat, pin_lon); // RC to Pin
-        // Perpendicular pointing upwind from line (90 deg to right of line RC->Pin)
-        double perp_brg = fmod(line_brg + 90.0 + 360.0, 360.0);
-
-        // Wind angle relative to perpendicular:
-        double wind_diff = fmod(r->twd_deg - perp_brg + 540.0, 360.0) - 180.0;
-        r->start_line_bias_deg = (float)wind_diff;
-        // Bias distance: advantage of favored end
-        r->start_line_bias_m = r->start_line_len_m * sinf((float)DEG2RAD(wind_diff));
+        bool pin_fav = false;
+        race_calc_line_bias(r->course.start_pin.lat, r->course.start_pin.lon,
+                           r->course.start_boat.lat, r->course.start_boat.lon,
+                           r->twd_deg,
+                           &r->start_line_len_m, &r->start_line_bias_deg, &r->start_line_bias_m, &pin_fav);
     }
 
     // Target mark
@@ -334,19 +414,14 @@ void race_recompute(race_session_t *r, int64_t now_us)
 
     // Own-ship start line metrics
     if (own && own->has_pos && r->start_line_len_m > 5.0f) {
-        // Distance to start line: distance to line segment between RC and Pin
-        double boat_lat = r->course.start_boat.lat, boat_lon = r->course.start_boat.lon;
-        double pin_lat = r->course.start_pin.lat, pin_lon = r->course.start_pin.lon;
-        double mid_lat = (boat_lat + pin_lat) / 2.0;
-        double mid_lon = (boat_lon + pin_lon) / 2.0;
+        bool is_ocs = false;
+        float d_line = race_calc_dist_to_line(r->course.start_pin.lat, r->course.start_pin.lon,
+                                             r->course.start_boat.lat, r->course.start_boat.lon,
+                                             own->lat, own->lon, &is_ocs);
+        r->own_dist_to_line_m = is_ocs ? -d_line : d_line;
 
-        double d_mid_nm = dist_nm(own->lat, own->lon, mid_lat, mid_lon);
-        r->own_dist_to_line_m = (float)(d_mid_nm * METERS_PER_NM);
-
-        float sog_ms = own->sog_kn * 0.514444f;
-        if (sog_ms > 0.3f && r->state == RACE_STATE_PRESTART) {
-            float time_to_line_s = r->own_dist_to_line_m / sog_ms;
-            r->own_time_to_burn_s = (float)r->countdown_rem_s - time_to_line_s;
+        if (r->state == RACE_STATE_PRESTART) {
+            r->own_time_to_burn_s = race_calc_time_to_burn(d_line, own->sog_kn, r->countdown_rem_s);
         } else {
             r->own_time_to_burn_s = 0.0f;
         }

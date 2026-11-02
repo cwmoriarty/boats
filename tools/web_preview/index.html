@@ -4,6 +4,10 @@
   <meta charset="UTF-8">
   <title>Manchester Yacht Club - Tactical Handicap Race Simulator</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090d12">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon.svg">
   <style>
     * {
       box-sizing: border-box;
@@ -1640,6 +1644,13 @@
       const s = countdownRemaining % 60;
       document.getElementById('cnt-timer').innerText = `0${m}:${s < 10 ? '0' : ''}${s}`;
     }, 1000);
+
+    // Register Service Worker for offline PWA operation
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      });
+    }
 
     requestAnimationFrame(draw);
   </script>

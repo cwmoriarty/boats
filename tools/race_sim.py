@@ -178,10 +178,22 @@ class SimulatedBoat:
         self.corrected_delta_s = 0.0
         self.status = "TIE"
         self.rank = 1
+        self.is_live = False
+        self.last_heard = time.time()
 
     def step(self, dt, target_lat, target_lon, twd, tws):
         self.dtm = geo_distance_nm(self.lat, self.lon, target_lat, target_lon)
         brg_to_mark = geo_bearing_deg(self.lat, self.lon, target_lat, target_lon)
+
+        if getattr(self, "is_live", False):
+            diff_rad = math.radians(self.cog - brg_to_mark)
+            self.vmc = self.sog * math.cos(diff_rad)
+            self.starboard_tack = ((self.cog - twd + 360.0) % 360.0 >= 180.0)
+            # Advance dead reckoning if over 1.0s elapsed since last live packet
+            if time.time() - getattr(self, "last_heard", time.time()) > 1.0 and self.sog > 0.1:
+                dist_step_nm = self.sog * (dt / 3600.0)
+                self.lat, self.lon = geo_project(self.lat, self.lon, self.cog, dist_step_nm)
+            return
 
         # Decide tack or gybe based on distance to target layline
         # Upwind target TWA
@@ -333,6 +345,7 @@ class RaceSim:
             v = VENUES[venue_id]
             self.center_lat = center_lat or v["center_lat"]
             self.center_lon = center_lon or v["center_lon"]
+            self.base_twd = v["twd"]
             self.twd = v["twd"]
             self.tws = v["tws"]
             self.pin_lat, self.pin_lon = v["marks"]["pin"]
@@ -352,10 +365,57 @@ class RaceSim:
                 )
                 self.fleet.append(boat)
 
+    def ingest_live_target(self, mmsi, name=None, lat=None, lon=None, sog=None, cog=None, heading=None):
+        with self.lock:
+            target = None
+            for b in self.fleet:
+                if b.mmsi == mmsi:
+                    target = b
+                    break
+
+            now = time.time()
+            if target:
+                if name:
+                    target.name = name
+                if lat is not None and lon is not None:
+                    target.lat = lat
+                    target.lon = lon
+                if sog is not None:
+                    target.sog = sog
+                if cog is not None:
+                    target.cog = cog
+                if heading is not None:
+                    target.heading = heading
+                target.last_heard = now
+                target.is_live = True
+            else:
+                if lat is not None and lon is not None:
+                    boat_name = name or f"AIS-{mmsi % 10000}"
+                    sail_no = f"MMSI {mmsi}"
+                    new_boat = SimulatedBoat(
+                        mmsi=mmsi,
+                        sail_no=sail_no,
+                        name=boat_name,
+                        model="Live AIS Target",
+                        phrf=100,
+                        upwind_polar=(42, 6.5),
+                        downwind_polar=(145, 7.5),
+                        lat=lat,
+                        lon=lon,
+                        is_own_ship=False
+                    )
+                    new_boat.sog = sog if sog is not None else 0.0
+                    new_boat.cog = cog if cog is not None else 0.0
+                    new_boat.heading = heading if heading is not None else new_boat.cog
+                    new_boat.is_live = True
+                    new_boat.last_heard = now
+                    self.fleet.append(new_boat)
+
     def step(self, dt=1.0):
         # Oscillate wind by +/- 8 degrees over 90s cycles
         self.wind_shift_t += dt
-        self.twd = (0.0 + 8.0 * math.sin(self.wind_shift_t / 15.0) + 360.0) % 360.0
+        base = getattr(self, "base_twd", 0.0)
+        self.twd = (base + 8.0 * math.sin(self.wind_shift_t / 15.0) + 360.0) % 360.0
 
         for b in self.fleet:
             b.step(dt, self.target_lat, self.target_lon, self.twd, self.tws)
@@ -458,6 +518,7 @@ class RaceSim:
                     "cog": round(b.cog, 1),
                     "heading": round(b.heading, 1),
                     "is_own_ship": b.is_own_ship,
+                    "is_live": getattr(b, "is_live", False),
                     "starboard_tack": b.starboard_tack,
                     "dtm": round(b.dtm, 2),
                     "vmc": round(b.vmc, 1),
@@ -472,11 +533,156 @@ class RaceSim:
 
 
 # ---------------------------------------------------------------------------
-# Network Servers (TCP, UDP, Web Visualizer)
+# Network Servers (TCP, UDP, Web Visualizer) & Live AIS Ingestion
 # ---------------------------------------------------------------------------
 
 sim_instance = None
+sim_decoder = None
 CHART_CACHE = {}
+
+
+class AisDecoder:
+    """NMEA-0183 & AIS Stream Decoder (AIVDM, AIVDO, GPRMC)."""
+    def __init__(self, callback):
+        self.callback = callback
+        self.fragments = {}
+        self.names = {}
+
+    def parse_nmea(self, line):
+        line = line.strip()
+        if not line or not (line.startswith("!") or line.startswith("$")):
+            return
+
+        body = line[1:].split("*")[0]
+        fields = body.split(",")
+        cmd = fields[0]
+
+        # 1. Standard GPS RMC: $GPRMC, $GNRMC
+        if cmd in ("GPRMC", "GNRMC") and len(fields) >= 10:
+            if fields[2] == "A":  # Active
+                try:
+                    lat = self._parse_coord(fields[3], fields[4])
+                    lon = self._parse_coord(fields[5], fields[6])
+                    sog = float(fields[7]) if fields[7] else 0.0
+                    cog = float(fields[8]) if fields[8] else 0.0
+                    self.callback(mmsi=368000001, name="Kahala", lat=lat, lon=lon, sog=sog, cog=cog, heading=cog)
+                except Exception:
+                    pass
+            return
+
+        # 2. AIS Sentences: !AIVDM, !AIVDO, !BSVDM
+        if cmd in ("AIVDM", "AIVDO", "BSVDM") and len(fields) >= 7:
+            try:
+                total_parts = int(fields[1])
+                part_num = int(fields[2])
+                seq_id = fields[3]
+                payload = fields[5]
+
+                if total_parts == 1:
+                    self._decode_payload(payload)
+                else:
+                    key = (seq_id, total_parts)
+                    if key not in self.fragments:
+                        self.fragments[key] = {}
+                    self.fragments[key][part_num] = payload
+                    if len(self.fragments[key]) == total_parts:
+                        full_payload = "".join(self.fragments[key][i] for i in range(1, total_parts + 1))
+                        del self.fragments[key]
+                        self._decode_payload(full_payload)
+            except Exception:
+                pass
+
+    def _parse_coord(self, raw, hemi):
+        if "." not in raw:
+            return 0.0
+        val = float(raw)
+        deg = int(val / 100)
+        minutes = val - (deg * 100)
+        dec = deg + (minutes / 60.0)
+        return -dec if hemi in ("S", "W") else dec
+
+    def _unarmour(self, armoured):
+        bits = []
+        for ch in armoured:
+            v = ord(ch) - 48
+            if v > 40:
+                v -= 8
+            for i in range(5, -1, -1):
+                bits.append((v >> i) & 1)
+        return bits
+
+    def _get_u(self, bits, start, length):
+        if start + length > len(bits):
+            return 0
+        val = 0
+        for b in bits[start:start + length]:
+            val = (val << 1) | b
+        return val
+
+    def _get_s(self, bits, start, length):
+        val = self._get_u(bits, start, length)
+        if val & (1 << (length - 1)):
+            val -= (1 << length)
+        return val
+
+    def _get_ascii(self, bits, start, chars):
+        out = []
+        for i in range(chars):
+            c = self._get_u(bits, start + i * 6, 6)
+            if c == 0:
+                break
+            out.append(chr(c + 64 if c < 32 else c))
+        return "".join(out).strip("@").strip()
+
+    def _decode_payload(self, payload):
+        bits = self._unarmour(payload)
+        if len(bits) < 38:
+            return
+
+        msg_type = self._get_u(bits, 0, 6)
+        mmsi = self._get_u(bits, 8, 30)
+
+        # Type 1, 2, 3: Class A Position Report
+        if msg_type in (1, 2, 3) and len(bits) >= 137:
+            sog = self._get_u(bits, 50, 10) / 10.0
+            lon = self._get_s(bits, 61, 28) / 600000.0
+            lat = self._get_s(bits, 89, 27) / 600000.0
+            cog = self._get_u(bits, 116, 12) / 10.0
+            hdg = self._get_u(bits, 128, 9)
+            if hdg == 511:
+                hdg = cog
+            name = self.names.get(mmsi, None)
+            if -90 <= lat <= 90 and -180 <= lon <= 180:
+                self.callback(mmsi=mmsi, name=name, lat=lat, lon=lon, sog=sog, cog=cog, heading=hdg)
+
+        # Type 18: Class B Position Report
+        elif msg_type == 18 and len(bits) >= 133:
+            sog = self._get_u(bits, 46, 10) / 10.0
+            lon = self._get_s(bits, 57, 28) / 600000.0
+            lat = self._get_s(bits, 85, 27) / 600000.0
+            cog = self._get_u(bits, 112, 12) / 10.0
+            hdg = self._get_u(bits, 124, 9)
+            if hdg == 511:
+                hdg = cog
+            name = self.names.get(mmsi, None)
+            if -90 <= lat <= 90 and -180 <= lon <= 180:
+                self.callback(mmsi=mmsi, name=name, lat=lat, lon=lon, sog=sog, cog=cog, heading=hdg)
+
+        # Type 5: Class A Static Data (Vessel Name)
+        elif msg_type == 5 and len(bits) >= 232:
+            vessel_name = self._get_ascii(bits, 112, 20)
+            if vessel_name:
+                self.names[mmsi] = vessel_name
+                self.callback(mmsi=mmsi, name=vessel_name, lat=None, lon=None, sog=None, cog=None, heading=None)
+
+        # Type 24A: Class B Static Name
+        elif msg_type == 24 and len(bits) >= 160:
+            part = self._get_u(bits, 38, 2)
+            if part == 0:
+                vessel_name = self._get_ascii(bits, 40, 20)
+                if vessel_name:
+                    self.names[mmsi] = vessel_name
+                    self.callback(mmsi=mmsi, name=vessel_name, lat=None, lon=None, sog=None, cog=None, heading=None)
 
 
 class WebHandler(http.server.BaseHTTPRequestHandler):
@@ -553,6 +759,45 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 return
 
+        # Serve PWA Offline Assets
+        if clean_path in ("/sw.js", "/service-worker.js"):
+            sw_file = os.path.join(os.path.dirname(__file__), "web_preview", "sw.js")
+            if os.path.exists(sw_file):
+                with open(sw_file, "rb") as f:
+                    content = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/javascript")
+                self.send_header("Service-Worker-Allowed", "/")
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(content)
+                return
+
+        if clean_path == "/manifest.json":
+            mf_file = os.path.join(os.path.dirname(__file__), "web_preview", "manifest.json")
+            if os.path.exists(mf_file):
+                with open(mf_file, "rb") as f:
+                    content = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/manifest+json")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(content)
+                return
+
+        if clean_path in ("/icon.svg", "/favicon.ico"):
+            icon_file = os.path.join(os.path.dirname(__file__), "web_preview", "icon.svg")
+            if os.path.exists(icon_file):
+                with open(icon_file, "rb") as f:
+                    content = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/svg+xml")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(content)
+                return
+
         # Serve mobile / phone companion
         if clean_path in ("/phone", "/phone.html", "/mobile"):
             phone_file = os.path.join(os.path.dirname(__file__), "web_preview", "phone.html")
@@ -579,8 +824,70 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
 
+    def do_HEAD(self):
+        try:
+            self.do_GET()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        clean_path = parsed.path
+
+        if clean_path == "/api/ingest_nmea":
+            length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(length).decode("utf-8", errors="replace")
+            count = 0
+            if sim_decoder:
+                for line in body.splitlines():
+                    line = line.strip()
+                    if line:
+                        sim_decoder.parse_nmea(line)
+                        count += 1
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": "ok", "ingested": count}).encode("utf-8"))
+            return
+
+        self.send_response(404)
+        self.end_headers()
+
     def log_message(self, format, *args):
         pass  # Suppress HTTP log spam
+
+
+def run_udp_listener(decoder, port):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.bind(("", port))
+        print(f" [AIS Live Ingestion] Listening on UDP port {port}")
+    except Exception as e:
+        print(f"UDP listener bind on port {port} failed: {e}")
+        return
+
+    while True:
+        try:
+            data, _ = sock.recvfrom(4096)
+            for line in data.decode("ascii", errors="ignore").splitlines():
+                decoder.parse_nmea(line)
+        except Exception:
+            break
+
+
+def run_tcp_client(decoder, host, port):
+    print(f" [AIS Live Ingestion] Connecting to TCP NMEA feed {host}:{port}...")
+    while True:
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.connect((host, port))
+            print(f" [AIS Live Ingestion] Connected to {host}:{port}")
+            f = s.makefile("r", encoding="ascii", errors="ignore")
+            for line in f:
+                decoder.parse_nmea(line)
+        except Exception:
+            time.sleep(3.0)
 
 
 def run_tcp_server(sim, port):
@@ -603,7 +910,7 @@ def run_tcp_server(sim, port):
 
 
 def main():
-    global sim_instance
+    global sim_instance, sim_decoder
     parser = argparse.ArgumentParser(description="Sailing Race & Handicap Simulator")
     parser.add_argument("--venue", default="manchester", choices=["manchester", "newport"], help="Venue / regatta mode")
     parser.add_argument("--lat", type=float, default=None, help="Centre latitude")
@@ -611,9 +918,25 @@ def main():
     parser.add_argument("--port", type=int, default=10110, help="TCP NMEA port (default 10110)")
     parser.add_argument("--udp", type=int, default=10110, help="UDP broadcast port (default 10110)")
     parser.add_argument("--web", type=int, default=8088, help="Web dashboard port (default 8088)")
+    parser.add_argument("--ais-in-tcp", type=str, default=None, help="Connect to external AIS NMEA TCP feed (HOST:PORT)")
+    parser.add_argument("--ais-in-udp", type=int, default=None, help="Listen for incoming AIS NMEA UDP datagrams on PORT")
     args = parser.parse_args()
 
     sim_instance = RaceSim(venue=args.venue, center_lat=args.lat, center_lon=args.lon)
+    sim_decoder = AisDecoder(lambda **kw: sim_instance.ingest_live_target(**kw))
+
+    # Optional Live AIS Ingestion threads
+    if args.ais_in_udp:
+        t_udp_in = threading.Thread(target=run_udp_listener, args=(sim_decoder, args.ais_in_udp), daemon=True)
+        t_udp_in.start()
+
+    if args.ais_in_tcp:
+        try:
+            h, p = args.ais_in_tcp.split(":")
+            t_tcp_in = threading.Thread(target=run_tcp_client, args=(sim_decoder, h, int(p)), daemon=True)
+            t_tcp_in.start()
+        except Exception as e:
+            print(f"Invalid --ais-in-tcp format (expected HOST:PORT): {e}")
 
     # Start TCP server
     t_tcp = threading.Thread(target=run_tcp_server, args=(sim_instance, args.port), daemon=True)

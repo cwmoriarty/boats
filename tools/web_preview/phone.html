@@ -7,6 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#0b0f14">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon.svg">
   <style>
     /* ==============================================================
        TIMELESS MARINE INSTRUMENT STYLING (B&G / RAYMARINE / SAILMON)
@@ -1145,8 +1148,17 @@
   <!-- Real-time Navigation Engine Script -->
   <script>
 
+    /* Register PWA Offline Service Worker */
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').then((reg) => {
+          console.log('[PWA] Service Worker registered:', reg.scope);
+        }).catch((err) => {
+          console.warn('[PWA] Service Worker registration failed:', err);
+        });
+      });
+    }
 
-    
     /* Marine Toast Feedback */
     function showToast(msg) {
       let toast = document.getElementById('marine-phone-toast');
