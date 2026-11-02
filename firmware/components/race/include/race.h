@@ -19,6 +19,8 @@ extern "C" {
 typedef enum {
     RACE_SCORING_PHRF_TOD = 0, // PHRF Time-on-Distance (ratings in sec/nm)
     RACE_SCORING_PHRF_TOT,     // PHRF Time-on-Time (TCF = A / (B + PHRF))
+    RACE_SCORING_ORC_TRIPLE,   // ORC Triple Number (Low/Med/High wind)
+    RACE_SCORING_IRC,          // IRC Time Correction Factor (TCF)
     RACE_SCORING_PORTSMOUTH,   // Portsmouth Yardstick
 } race_scoring_t;
 
@@ -87,6 +89,11 @@ typedef struct {
     float corrected_delta_s;   // Projected corrected margin (+ own ship saving time, - competitor winning)
     race_match_status_t match_status;
     int rank;                  // Projected fleet rank on corrected time (1 = 1st)
+
+    // AIS Safety & Collision Avoidance
+    float cpa_dist_nm;         // Closest Point of Approach distance (nm)
+    float tcpa_s;              // Time to Closest Point of Approach (seconds)
+    bool is_collision_hazard;  // true if CPA < 0.2 nm and TCPA within 15 min
 } race_boat_t;
 
 typedef struct {
@@ -101,9 +108,21 @@ typedef struct {
     int64_t countdown_start_us;
     int64_t race_start_us;
 
-    // Wind conditions
+    // Wind conditions & trends
     float twd_deg;             // True Wind Direction (degrees true)
     float tws_kn;              // True Wind Speed (knots)
+    float twd_median_deg;      // Running median TWD for shift calculation
+    float twd_shift_deg;       // Current shift relative to median (+ lift, - header)
+
+    // Current & Tidal Stream (Set & Drift)
+    float set_deg;             // Direction tidal current is setting towards (0-360 deg true)
+    float drift_kn;            // Speed of current stream in knots
+
+    // Target Polars & Performance
+    float target_sog_kn;       // Optimum polar boat speed for current TWS/TWA
+    float opt_upwind_twa;      // Optimal upwind target angle
+    float opt_downwind_twa;    // Optimal downwind target angle
+    float polar_perf_pct;      // Current SOG / target polar speed percentage
 
     // Start line tactical parameters
     float start_line_len_m;    // Length of start line in meters
@@ -164,6 +183,27 @@ void race_calc_line_bias(double pin_lat, double pin_lon, double boat_lat, double
 float race_calc_dist_to_line(double pin_lat, double pin_lon, double boat_lat, double boat_lon,
                             double own_lat, double own_lon, bool *is_ocs);
 float race_calc_time_to_burn(float dist_to_line_m, float sog_kn, int countdown_rem_s);
+void race_ping_start_pin(race_session_t *r, double lat, double lon);
+void race_ping_start_boat(race_session_t *r, double lat, double lon);
+
+// 2D Polar Performance & Laylines
+float race_calc_target_speed(float tws_kn, float twa_deg);
+void race_calc_target_vmg_angles(float tws_kn, float *opt_upwind_twa, float *opt_downwind_twa, float *target_sog);
+void race_calc_laylines(double mark_lat, double mark_lon, float twd_deg, float opt_twa_deg,
+                        float *port_layline_brg, float *stbd_layline_brg);
+
+// Current & Tidal Stream (Set & Drift)
+void race_calc_current(float sog_kn, float cog_deg, float stw_kn, float hdg_deg,
+                       float *set_deg, float *drift_kn);
+
+// Safety & Collision Avoidance (CPA / TCPA)
+void race_calc_cpa(double own_lat, double own_lon, float own_sog_kn, float own_cog_deg,
+                   double tgt_lat, double tgt_lon, float tgt_sog_kn, float tgt_cog_deg,
+                   float *cpa_nm, float *tcpa_s);
+
+// ORC & IRC Handicap Calculators
+float race_calc_irc_factor(float irc_rating);
+float race_calc_orc_factor(float gph_rating, float tws_kn);
 
 #ifdef __cplusplus
 }

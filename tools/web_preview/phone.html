@@ -642,6 +642,79 @@
     body.sunlight-mode canvas#chartCanvas {
       background: #f8fafc !important;
     }
+
+    /* Monochrome Red NVIS Night Vision Mode (Preserves Dark Adaptation) */
+    body.nvis-mode {
+      background-color: #0b0101 !important;
+      color: #ff2828 !important;
+    }
+    body.nvis-mode header.marine-header {
+      background: #0b0101 !important;
+      border-bottom-color: #3b0505 !important;
+    }
+    body.nvis-mode .boat-name {
+      color: #ff3333 !important;
+    }
+    body.nvis-mode .boat-sub {
+      color: #b32020 !important;
+    }
+    body.nvis-mode .tile,
+    body.nvis-mode .source-strip,
+    body.nvis-mode .grid-cell,
+    body.nvis-mode .interval-bar,
+    body.nvis-mode .start-clock {
+      background: #150202 !important;
+      border-color: #380808 !important;
+      box-shadow: none !important;
+    }
+    body.nvis-mode .hero-num,
+    body.nvis-mode .hero-num.saving,
+    body.nvis-mode .hero-num.losing {
+      color: #ff2828 !important;
+    }
+    body.nvis-mode .tile-lbl,
+    body.nvis-mode .grid-lbl,
+    body.nvis-mode .form-lbl,
+    body.nvis-mode table.marine-table th {
+      color: #b32020 !important;
+    }
+    body.nvis-mode .tile-narrative {
+      color: #b32020 !important;
+      border-top-color: #2b0606 !important;
+    }
+    body.nvis-mode table.marine-table td {
+      color: #ff3333 !important;
+      border-bottom-color: #2b0606 !important;
+    }
+    body.nvis-mode nav.bottom-nav {
+      background: #0b0101 !important;
+      border-top-color: #3b0505 !important;
+    }
+    body.nvis-mode .nav-tab {
+      color: #881515 !important;
+    }
+    body.nvis-mode .nav-tab.active {
+      color: #ff2828 !important;
+    }
+    body.nvis-mode .marine-btn {
+      background: #180303 !important;
+      border-color: #4a0a0a !important;
+      color: #ff3333 !important;
+    }
+    body.nvis-mode .marine-btn.primary {
+      background: #5c0707 !important;
+      border-color: #851010 !important;
+      color: #ffe5e5 !important;
+    }
+    body.nvis-mode .form-input {
+      background: #150202 !important;
+      border-color: #380808 !important;
+      color: #ff3333 !important;
+    }
+    body.nvis-mode canvas#chartCanvas {
+      background: #0a0101 !important;
+      filter: contrast(1.1) brightness(0.85);
+    }
   </style>
 </head>
 <body>
@@ -1332,6 +1405,22 @@
           own.heading = coords.heading;
         }
 
+        // Transmit live GPS coordinates to race simulator backend
+        fetch('/api/gps', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            lat: coords.latitude,
+            lon: coords.longitude,
+            sog: own.sog,
+            cog: own.cog,
+            heading: own.heading
+          })
+        }).catch(() => {});
+
+        // Fetch nautical chart tile centered on user's GPS position
+        loadWmsTile(coords.latitude, coords.longitude, currentRadiusNm);
+
         // Compute DTM & VMC live to windward mark
         own.dtm = geoDistNm(own.lat, own.lon, state.course.windward[0], state.course.windward[1]);
         const brgToMark = (Math.atan2(
@@ -1492,17 +1581,42 @@
       }
     }, { once: true });
 
-    /* Sunlight / Direct Glare Mode */
+    /* Marine Lighting 3-Mode Cycle: Dark -> Sunlight -> Red NVIS -> Dark */
+    let nvisMode = false;
     function toggleSunlightMode() {
-      sunlightMode = !sunlightMode;
-      document.body.classList.toggle('sunlight-mode', sunlightMode);
       const btn = document.getElementById('btn-sunlight');
-      if (btn) {
-        btn.innerHTML = sunlightMode ? '<svg class="icon-svg" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Night Mode</span>' : '<svg class="icon-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg><span>Day Mode</span>';
-        btn.classList.toggle('active', sunlightMode);
+      if (document.body.classList.contains('sunlight-mode')) {
+        // Switch to Red NVIS
+        document.body.classList.remove('sunlight-mode');
+        document.body.classList.add('nvis-mode');
+        sunlightMode = false;
+        nvisMode = true;
+        if (btn) {
+          btn.innerHTML = '<svg class="icon-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 0 20z"/></svg><span>NVIS Red</span>';
+          btn.classList.add('active');
+        }
+        showToast('[NVIS] Red Cockpit Night Vision Active');
+      } else if (document.body.classList.contains('nvis-mode')) {
+        // Switch to Dark Cockpit
+        document.body.classList.remove('nvis-mode');
+        sunlightMode = false;
+        nvisMode = false;
+        if (btn) {
+          btn.innerHTML = '<svg class="icon-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg><span>Day Mode</span>';
+          btn.classList.remove('active');
+        }
+        showToast('[NIGHT] Dark Cockpit Mode');
+      } else {
+        // Switch to Sunlight Day Mode
+        document.body.classList.add('sunlight-mode');
+        sunlightMode = true;
+        nvisMode = false;
+        if (btn) {
+          btn.innerHTML = '<svg class="icon-svg" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Night Mode</span>';
+          btn.classList.add('active');
+        }
+        showToast('[DAY] High-Vis Sunlight Mode');
       }
-      localStorage.setItem('myc_sunlight_mode', sunlightMode ? '1' : '0');
-      showToast(sunlightMode ? '[DAY] High-Vis Sunlight Mode' : '[NIGHT] Dark Cockpit Mode');
     }
 
     /* Hands-Free Tactical Voice Coach (Web Speech API) */
@@ -1635,6 +1749,14 @@
       } else {
         state.course.pin = [own.lat, own.lon];
         showToast(`[MARK] Pin End GPS Recorded (${own.lat.toFixed(4)}, ${own.lon.toFixed(4)})`);
+      }
+      fetch('/api/ping_line', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ end: type, lat: own.lat, lon: own.lon })
+      }).catch(() => {});
+      if (voiceEnabled) {
+        speakTactical(`${type === 'pin' ? 'Pin' : 'Race Committee'} end recorded`);
       }
       computeLineBias();
       playBeep(780, 0.25);
@@ -1941,7 +2063,7 @@
     let lastWmsKey = "";
 
     function loadWmsTile(lat, lon, radiusNm) {
-      const spanM = Math.round(radiusNm * 1852 * 1.35);
+      const spanM = Math.round(radiusNm * 1852 * 1.5);
       const mercX = 6378137.0 * (lon * Math.PI / 180.0);
       const mercY = 6378137.0 * Math.log(Math.tan(Math.PI / 4.0 + (lat * Math.PI / 360.0)));
       const bbox = `${(mercX - spanM).toFixed(0)},${(mercY - spanM).toFixed(0)},${(mercX + spanM).toFixed(0)},${(mercY + spanM).toFixed(0)}`;
@@ -1956,14 +2078,17 @@
     }
 
     function project(lat, lon, ownLat, ownLon, headingDeg, w, h) {
-      const mPerLat = 1852.0 * 60.0;
-      const mPerLon = 1852.0 * 60.0 * Math.cos((ownLat * Math.PI) / 180.0);
-      const dy = (lat - ownLat) * mPerLat;
-      const dx = (lon - ownLon) * mPerLon;
+      const D = Math.ceil(Math.hypot(w, h));
+      const spanM = currentRadiusNm * 1852.0 * 1.5;
+      const S = (D / 2.0) / spanM;
 
-      const scale = (Math.min(w, h) * 0.42) / (currentRadiusNm * 1852.0);
-      let px = dx * scale;
-      let py = -dy * scale;
+      const ptX = 6378137.0 * (lon * Math.PI / 180.0);
+      const ptY = 6378137.0 * Math.log(Math.tan(Math.PI / 4.0 + (lat * Math.PI / 360.0)));
+      const ownX = 6378137.0 * (ownLon * Math.PI / 180.0);
+      const ownY = 6378137.0 * Math.log(Math.tan(Math.PI / 4.0 + (ownLat * Math.PI / 360.0)));
+
+      let px = (ptX - ownX) * S;
+      let py = -(ptY - ownY) * S;
 
       if (courseUp) {
         const rad = -(headingDeg * Math.PI) / 180.0;
@@ -1989,17 +2114,23 @@
 
     function drawNavalChart(ctx, w, h, own, rotAngle) {
       const isSun = document.body.classList.contains('sunlight-mode');
+      const isNvis = document.body.classList.contains('nvis-mode');
       const chart = VENUE_CHARTS[currentVenue] || VENUE_CHARTS.manchester;
+      const D = Math.ceil(Math.hypot(w, h));
 
       // 1. Base Nautical Water
-      ctx.fillStyle = isSun ? "#d8ebf5" : "#060a12";
+      ctx.fillStyle = isSun ? "#d8ebf5" : (isNvis ? "#080000" : "#060a12");
       ctx.fillRect(0, 0, w, h);
 
-      // 2. NOAA WMS Chart Layer (if loaded)
+      // 2. NOAA WMS Chart Layer (1:1 Georeferenced & Rotated)
       if (wmsImage && wmsImage.complete && wmsImage.naturalWidth > 0) {
         ctx.save();
-        ctx.globalAlpha = isSun ? 0.85 : 0.42;
-        ctx.drawImage(wmsImage, 0, 0, w, h);
+        ctx.translate(w / 2, h / 2);
+        if (courseUp) {
+          ctx.rotate(-(rotAngle * Math.PI) / 180.0);
+        }
+        ctx.globalAlpha = isSun ? 0.85 : (isNvis ? 0.6 : 0.45);
+        ctx.drawImage(wmsImage, -D / 2, -D / 2, D, D);
         ctx.restore();
       }
 
@@ -2162,23 +2293,74 @@
       const markName = currentVenue === 'newport' ? "ROSE IS." : "HOUSE IS.";
       ctx.fillText(markName, ww.x - 24, ww.y - 12);
 
-      // Laylines
+      // Laylines & Tacking Cones
       const twdRel = courseUp ? state.twd - rotAngle : state.twd;
-      const portLay = ((twdRel + 180 + 43) * Math.PI) / 180;
-      const stbdLay = ((twdRel + 180 - 43) * Math.PI) / 180;
-      ctx.strokeStyle = document.body.classList.contains('sunlight-mode') ? "rgba(100, 116, 139, 0.4)" : "rgba(148, 163, 184, 0.35)";
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash([4, 4]);
+      const optTwa = (state.polars && state.polars.opt_upwind_twa) ? state.polars.opt_upwind_twa : 42;
+      const portLay = ((twdRel + 180 + optTwa) * Math.PI) / 180;
+      const stbdLay = ((twdRel + 180 - optTwa) * Math.PI) / 180;
+
+      // Translucent tack cone
+      ctx.save();
+      ctx.fillStyle = document.body.classList.contains('sunlight-mode') ? "rgba(16, 185, 129, 0.08)" : "rgba(16, 185, 129, 0.12)";
       ctx.beginPath();
-      ctx.moveTo(ww.x, ww.y); ctx.lineTo(ww.x + Math.sin(portLay) * 400, ww.y - Math.cos(portLay) * 400);
-      ctx.moveTo(ww.x, ww.y); ctx.lineTo(ww.x + Math.sin(stbdLay) * 400, ww.y - Math.cos(stbdLay) * 400);
+      ctx.moveTo(ww.x, ww.y);
+      ctx.lineTo(ww.x + Math.sin(portLay) * 450, ww.y - Math.cos(portLay) * 450);
+      ctx.lineTo(ww.x + Math.sin(stbdLay) * 450, ww.y - Math.cos(stbdLay) * 450);
+      ctx.closePath();
+      ctx.fill();
+
+      // Port layline ray (reddish)
+      ctx.strokeStyle = document.body.classList.contains('sunlight-mode') ? "rgba(239, 68, 68, 0.65)" : "rgba(248, 113, 113, 0.6)";
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(ww.x, ww.y);
+      ctx.lineTo(ww.x + Math.sin(portLay) * 450, ww.y - Math.cos(portLay) * 450);
+      ctx.stroke();
+
+      // Starboard layline ray (greenish)
+      ctx.strokeStyle = document.body.classList.contains('sunlight-mode') ? "rgba(16, 185, 129, 0.65)" : "rgba(52, 211, 153, 0.6)";
+      ctx.beginPath();
+      ctx.moveTo(ww.x, ww.y);
+      ctx.lineTo(ww.x + Math.sin(stbdLay) * 450, ww.y - Math.cos(stbdLay) * 450);
       ctx.stroke();
       ctx.setLineDash([]);
+      ctx.restore();
+
+      // Tidal current vector indicator
+      if (state.current && state.current.drift > 0.05) {
+        ctx.save();
+        const curAngle = courseUp ? (state.current.set - rotAngle) : state.current.set;
+        const curRad = (curAngle * Math.PI) / 180.0;
+        ctx.fillStyle = "#38bdf8";
+        ctx.strokeStyle = "#38bdf8";
+        ctx.font = "bold 9.5px monospace";
+        ctx.fillText(`TIDE ${Math.round(state.current.set)}° @ ${state.current.drift.toFixed(1)}k`, 14, cssH - 14);
+        const ax = 125, ay = cssH - 18;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(ax + Math.sin(curRad) * 16, ay - Math.cos(curRad) * 16);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // 3. Fleet Boats
       for (const b of state.fleet) {
         const p = project(b.lat, b.lon, own.lat, own.lon, rotAngle, cssW, cssH);
         if (p.x < -30 || p.x > cssW + 30 || p.y < -30 || p.y > cssH + 30) continue;
+
+        // Collision Hazard Warning Ring
+        if (b.is_collision_hazard) {
+          ctx.save();
+          ctx.strokeStyle = "#ef4444";
+          ctx.lineWidth = 2.0;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 15, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
 
         let col = "#38bdf8";
         if (!b.is_own_ship) {
@@ -2256,10 +2438,18 @@
         const deltaStr = b.is_own_ship ? "OWN SHIP" : `${sign}${Math.round(b.corrected_delta_s)}s`;
         const color = b.is_own_ship ? "#38bdf8" : (b.corrected_delta_s > 15 ? "#10b981" : (b.corrected_delta_s < -15 ? "#f87171" : "#f59e0b"));
         const rowClass = b.is_own_ship ? 'class="own-ship"' : "";
+
+        let badgeHtml = '';
+        if (b.is_collision_hazard) {
+          badgeHtml += ` <span style="background:#450a0a; border:1px solid #ef4444; color:#ef4444; border-radius:3px; padding:1px 4px; font-size:0.65rem; font-weight:700;">CPA ${b.cpa_nm}nm</span>`;
+        }
+        if (b.is_live) {
+          badgeHtml += ` <span style="background:#064e3b; border:1px solid #10b981; color:#10b981; border-radius:3px; padding:1px 4px; font-size:0.65rem; font-weight:700;">LIVE</span>`;
+        }
         
         html += `<tr ${rowClass}>
           <td><b>${idx + 1}</b></td>
-          <td><b>${b.is_own_ship ? '<span class="own-ship-badge">OWN</span> ' : ''}${b.name}</b> <span style="font-size:0.7rem; color:#7c8ba1;">(${b.sail_no})</span><br><span style="font-size:0.7rem; color:#7c8ba1;">${b.model}</span></td>
+          <td><b>${b.is_own_ship ? '<span class="own-ship-badge">OWN</span> ' : ''}${b.name}</b>${badgeHtml} <span style="font-size:0.7rem; color:#7c8ba1;">(${b.sail_no})</span><br><span style="font-size:0.7rem; color:#7c8ba1;">${b.model}</span></td>
           <td><b>${b.phrf}</b></td>
           <td>${b.sog.toFixed(1)}k</td>
           <td>${b.vmc ? b.vmc.toFixed(1) : b.sog.toFixed(1)}k</td>
@@ -2614,6 +2804,11 @@
             }
             state.twd = data.twd;
             state.tws = data.tws;
+            if (data.twd_shift !== undefined) state.twd_shift = data.twd_shift;
+            if (data.current) state.current = data.current;
+            if (data.polars) state.polars = data.polars;
+            if (data.laylines) state.laylines = data.laylines;
+            if (data.wind_history) state.wind_history = data.wind_history;
             if (data.course) state.course = data.course;
             if (data.fleet) state.fleet = data.fleet;
 

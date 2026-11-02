@@ -897,8 +897,13 @@
       // 2. NOAA WMS Layer (if loaded)
       if (wmsImage && wmsImage.complete && wmsImage.naturalWidth > 0) {
         ctx.save();
+        ctx.translate(CENTER + panOffsetX, CENTER + panOffsetY);
+        if (courseUp) {
+          ctx.rotate(-(rotAngle * Math.PI) / 180.0);
+        }
         ctx.globalAlpha = isSun ? 0.85 : 0.42;
-        ctx.drawImage(wmsImage, 0, 0, w, h);
+        const D = Math.ceil(Math.hypot(w, h));
+        ctx.drawImage(wmsImage, -D / 2, -D / 2, D, D);
         ctx.restore();
       }
 
@@ -1091,27 +1096,54 @@
       const wwMarkName = currentVenue === 'newport' ? "ROSE ISLAND" : "HOUSE ISLAND";
       ctx.fillText(wwMarkName, ww.x - 38, ww.y - 14);
 
-      // Laylines from Windward mark (42 degrees off wind)
+      // Laylines & Tack Cone
       const twdRel = courseUp ? state.twd - rotAngle : state.twd;
-      const portLay = ((twdRel + 180 + 42) * Math.PI) / 180;
-      const stbdLay = ((twdRel + 180 - 42) * Math.PI) / 180;
+      const optTwa = (state.polars && state.polars.opt_upwind_twa) ? state.polars.opt_upwind_twa : 42;
+      const portLay = ((twdRel + 180 + optTwa) * Math.PI) / 180;
+      const stbdLay = ((twdRel + 180 - optTwa) * Math.PI) / 180;
 
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+      ctx.save();
+      ctx.fillStyle = isSun ? "rgba(16, 185, 129, 0.08)" : "rgba(16, 185, 129, 0.12)";
+      ctx.beginPath();
+      ctx.moveTo(ww.x, ww.y);
+      ctx.lineTo(ww.x + Math.sin(portLay) * 600, ww.y - Math.cos(portLay) * 600);
+      ctx.lineTo(ww.x + Math.sin(stbdLay) * 600, ww.y - Math.cos(stbdLay) * 600);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(239, 68, 68, 0.55)";
       ctx.lineWidth = 1.5;
       ctx.setLineDash([6, 6]);
       ctx.beginPath();
       ctx.moveTo(ww.x, ww.y);
-      ctx.lineTo(ww.x + Math.sin(portLay) * 500, ww.y - Math.cos(portLay) * 500);
+      ctx.lineTo(ww.x + Math.sin(portLay) * 600, ww.y - Math.cos(portLay) * 600);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(16, 185, 129, 0.55)";
+      ctx.beginPath();
       ctx.moveTo(ww.x, ww.y);
-      ctx.lineTo(ww.x + Math.sin(stbdLay) * 500, ww.y - Math.cos(stbdLay) * 500);
+      ctx.lineTo(ww.x + Math.sin(stbdLay) * 600, ww.y - Math.cos(stbdLay) * 600);
       ctx.stroke();
       ctx.setLineDash([]);
+      ctx.restore();
     }
 
     function drawFleet(own, rotAngle) {
       for (const b of state.fleet) {
         const p = project(b.lat, b.lon, own.lat, own.lon, rotAngle);
         if (p.x < -40 || p.x > WIDTH + 40 || p.y < -40 || p.y > HEIGHT + 40) continue;
+
+        // Collision Hazard Warning Ring
+        if (b.is_collision_hazard) {
+          ctx.save();
+          ctx.strokeStyle = "#ef4444";
+          ctx.lineWidth = 2.0;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 18, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
 
         // Determine color based on handicap standing
         let hullColor = "#38bdf8"; // Own boat default blue
@@ -1628,6 +1660,9 @@
             state.twd = data.twd;
             state.tws = data.tws;
             state.fleet = data.fleet;
+            if (data.polars) state.polars = data.polars;
+            if (data.current) state.current = data.current;
+            if (data.laylines) state.laylines = data.laylines;
             if (activeModal === 'modal-leaderboard') updateLeaderboardTable();
           }
         } catch (e) {}

@@ -23,11 +23,13 @@ import math
 import os
 import random
 import socket
+import struct
 import sys
 import threading
 import time
 import urllib.parse
 import urllib.request
+import zlib
 
 # ---------------------------------------------------------------------------
 # AIS Bitwise Encoding Helpers
@@ -147,6 +149,102 @@ def geo_project(lat, lon, brg_deg, dist_nm):
     l2 = l1 + math.atan2(math.sin(brg) * math.sin(d) * math.cos(p1),
                          math.cos(d) - math.sin(p1) * math.sin(p2))
     return math.degrees(p2), math.degrees(l2)
+
+
+# ---------------------------------------------------------------------------
+# Polar Performance, Laylines, Current, & CPA Collision Engines
+# ---------------------------------------------------------------------------
+
+POLAR_TWS_GRID = [6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0]
+POLAR_TWA_GRID = [35.0, 40.0, 45.0, 52.0, 60.0, 75.0, 90.0, 110.0, 120.0, 135.0, 150.0, 165.0]
+POLAR_SPEED_GRID = [
+    [4.1, 4.8, 5.2, 5.5, 5.8, 6.0, 6.0, 5.9, 5.6, 5.0, 4.3, 3.6],  # 6 kn
+    [5.1, 5.8, 6.2, 6.5, 6.8, 7.0, 7.0, 6.9, 6.6, 6.1, 5.4, 4.6],  # 8 kn
+    [5.7, 6.4, 6.8, 7.1, 7.4, 7.6, 7.7, 7.6, 7.4, 6.9, 6.3, 5.5],  # 10 kn
+    [6.0, 6.7, 7.1, 7.4, 7.7, 7.9, 8.1, 8.1, 8.0, 7.6, 7.0, 6.3],  # 12 kn
+    [6.2, 6.9, 7.3, 7.6, 7.9, 8.2, 8.4, 8.5, 8.4, 8.1, 7.6, 6.9],  # 14 kn
+    [6.3, 7.0, 7.4, 7.7, 8.0, 8.4, 8.7, 8.9, 8.8, 8.5, 8.1, 7.5],  # 16 kn
+    [6.4, 7.1, 7.5, 7.8, 8.2, 8.6, 9.1, 9.4, 9.5, 9.3, 8.9, 8.3],  # 20 kn
+]
+
+
+def calc_target_speed(tws_kn, twa_deg):
+    tws = max(6.0, min(20.0, float(tws_kn)))
+    twa = max(35.0, min(165.0, abs(float(twa_deg))))
+    si = 0
+    while si < len(POLAR_TWS_GRID) - 2 and POLAR_TWS_GRID[si + 1] <= tws:
+        si += 1
+    ai = 0
+    while ai < len(POLAR_TWA_GRID) - 2 and POLAR_TWA_GRID[ai + 1] <= twa:
+        ai += 1
+
+    u = (tws - POLAR_TWS_GRID[si]) / (POLAR_TWS_GRID[si + 1] - POLAR_TWS_GRID[si])
+    v = (twa - POLAR_TWA_GRID[ai]) / (POLAR_TWA_GRID[ai + 1] - POLAR_TWA_GRID[ai])
+    p00 = POLAR_SPEED_GRID[si][ai]
+    p01 = POLAR_SPEED_GRID[si][ai + 1]
+    p10 = POLAR_SPEED_GRID[si + 1][ai]
+    p11 = POLAR_SPEED_GRID[si + 1][ai + 1]
+    return (1.0 - u) * ((1.0 - v) * p00 + v * p01) + u * ((1.0 - v) * p10 + v * p11)
+
+
+def calc_laylines(mark_lat, mark_lon, twd_deg, opt_twa_deg=42.0):
+    port_brg = (twd_deg + 180.0 - opt_twa_deg + 720.0) % 360.0
+    stbd_brg = (twd_deg + 180.0 + opt_twa_deg + 720.0) % 360.0
+    return port_brg, stbd_brg
+
+
+def calc_current(sog_kn, cog_deg, stw_kn, hdg_deg):
+    cog_rad = math.radians(cog_deg)
+    hdg_rad = math.radians(hdg_deg)
+    gx = sog_kn * math.sin(cog_rad)
+    gy = sog_kn * math.cos(cog_rad)
+    wx = stw_kn * math.sin(hdg_rad)
+    wy = stw_kn * math.cos(hdg_rad)
+    cx = gx - wx
+    cy = gy - wy
+    drift = math.sqrt(cx * cx + cy * cy)
+    set_deg = (math.degrees(math.atan2(cx, cy)) + 360.0) % 360.0
+    return set_deg, drift
+
+
+def calc_cpa(own_lat, own_lon, own_sog, own_cog, tgt_lat, tgt_lon, tgt_sog, tgt_cog):
+    mid_lat = (own_lat + tgt_lat) * 0.5
+    cos_lat = math.cos(math.radians(mid_lat))
+    dx = (tgt_lon - own_lon) * 60.0 * cos_lat
+    dy = (tgt_lat - own_lat) * 60.0
+    dist = math.sqrt(dx * dx + dy * dy)
+
+    vx_own = own_sog * math.sin(math.radians(own_cog))
+    vy_own = own_sog * math.cos(math.radians(own_cog))
+    vx_tgt = tgt_sog * math.sin(math.radians(tgt_cog))
+    vy_tgt = tgt_sog * math.cos(math.radians(tgt_cog))
+
+    vx_rel = vx_tgt - vx_own
+    vy_rel = vy_tgt - vy_own
+    v_rel_sq = vx_rel * vx_rel + vy_rel * vy_rel
+
+    if v_rel_sq < 0.0001:
+        return dist, 0.0
+
+    t_hours = -(dx * vx_rel + dy * vy_rel) / v_rel_sq
+    if t_hours < 0.0:
+        return dist, 0.0
+    cpa_x = dx + vx_rel * t_hours
+    cpa_y = dy + vy_rel * t_hours
+    return math.sqrt(cpa_x * cpa_x + cpa_y * cpa_y), t_hours * 3600.0
+
+
+def make_solid_png(w=512, h=512, r=216, g=235, b=245):
+    raw = bytearray()
+    for y in range(h):
+        raw.append(0)
+        for x in range(w):
+            raw.extend((r, g, b))
+    compressed = zlib.compress(bytes(raw))
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", compressed) + chunk(b"IEND", b"")
 
 
 # ---------------------------------------------------------------------------
@@ -335,6 +433,19 @@ class RaceSim:
         self.clients = []
         self.lock = threading.Lock()
         self.wind_shift_t = 0.0
+        self.wind_history = []
+        self.twd_median = 0.0
+        self.twd_shift = 0.0
+        self.last_wind_history_t = 0.0
+        self.current_leg = "windward"
+        self.target_sog = 7.0
+        self.opt_upwind_twa = 42.0
+        self.opt_downwind_twa = 145.0
+        self.polar_perf_pct = 100.0
+        self.set_deg = 0.0
+        self.drift_kn = 0.0
+        self.port_layline_brg = 0.0
+        self.stbd_layline_brg = 0.0
         self.set_venue(venue, center_lat, center_lon)
 
     def set_venue(self, venue_id, center_lat=None, center_lon=None):
@@ -347,7 +458,10 @@ class RaceSim:
             self.center_lon = center_lon or v["center_lon"]
             self.base_twd = v["twd"]
             self.twd = v["twd"]
+            self.twd_median = v["twd"]
+            self.twd_shift = 0.0
             self.tws = v["tws"]
+            self.current_leg = "windward"
             self.pin_lat, self.pin_lon = v["marks"]["pin"]
             self.rc_lat, self.rc_lon = v["marks"]["rc"]
             self.windward_lat, self.windward_lon = v["marks"]["windward"]
@@ -364,6 +478,48 @@ class RaceSim:
                     b["polar_up"], b["polar_dn"], b_lat, b_lon, is_own_ship=b["own"]
                 )
                 self.fleet.append(boat)
+
+    def set_user_gps(self, lat, lon, sog=None, cog=None, heading=None):
+        with self.lock:
+            own = self.fleet[0]
+            dist_to_center = geo_distance_nm(lat, lon, self.center_lat, self.center_lon)
+            if dist_to_center > 10.0:
+                # Recenter course at user location
+                self.center_lat = lat
+                self.center_lon = lon
+                self.pin_lat, self.pin_lon = geo_project(lat, lon, 270.0, 0.12)
+                self.rc_lat, self.rc_lon = geo_project(lat, lon, 90.0, 0.12)
+                self.windward_lat, self.windward_lon = geo_project(lat, lon, self.twd, 1.2)
+                self.leeward_lat, self.leeward_lon = geo_project(lat, lon, (self.twd + 180.0) % 360.0, 0.8)
+                self.target_lat = self.windward_lat
+                self.target_lon = self.windward_lon
+
+            own.lat = lat
+            own.lon = lon
+            if sog is not None:
+                own.sog = max(0.0, sog)
+            if cog is not None:
+                own.cog = cog % 360.0
+            if heading is not None:
+                own.heading = heading % 360.0
+            own.is_live = True
+            own.last_heard = time.time()
+
+    def ping_line(self, end, lat=None, lon=None):
+        with self.lock:
+            own = self.fleet[0]
+            p_lat = lat if lat is not None else own.lat
+            p_lon = lon if lon is not None else own.lon
+            if end == "pin":
+                self.pin_lat = p_lat
+                self.pin_lon = p_lon
+            else:
+                self.rc_lat = p_lat
+                self.rc_lon = p_lon
+            return {
+                "pin": [self.pin_lat, self.pin_lon],
+                "rc": [self.rc_lat, self.rc_lon]
+            }
 
     def ingest_live_target(self, mmsi, name=None, lat=None, lon=None, sog=None, cog=None, heading=None):
         with self.lock:
@@ -417,23 +573,64 @@ class RaceSim:
         base = getattr(self, "base_twd", 0.0)
         self.twd = (base + 8.0 * math.sin(self.wind_shift_t / 15.0) + 360.0) % 360.0
 
+        # Wind shift relative to running median
+        if self.twd_median == 0.0:
+            self.twd_median = self.twd
+        else:
+            diff = (self.twd - self.twd_median + 540.0) % 360.0 - 180.0
+            self.twd_median = (self.twd_median + diff * 0.02 + 360.0) % 360.0
+        self.twd_shift = (self.twd - self.twd_median + 540.0) % 360.0 - 180.0
+
+        now = time.time()
+        if now - self.last_wind_history_t >= 5.0:
+            self.last_wind_history_t = now
+            self.wind_history.append({"t": int(now), "shift": round(self.twd_shift, 1)})
+            if len(self.wind_history) > 180:
+                self.wind_history.pop(0)
+
         for b in self.fleet:
             b.step(dt, self.target_lat, self.target_lon, self.twd, self.tws)
 
-        # Calculate handicap standings relative to own boat
+        # Automatic mark rounding check for own ship
         own = self.fleet[0]
+        d_mark = geo_distance_nm(own.lat, own.lon, self.target_lat, self.target_lon)
+        if d_mark < 0.025:  # within ~46m of current mark
+            if self.current_leg == "windward":
+                self.current_leg = "leeward"
+                self.target_lat = self.leeward_lat
+                self.target_lon = self.leeward_lon
+            else:
+                self.current_leg = "windward"
+                self.target_lat = self.windward_lat
+                self.target_lon = self.windward_lon
+
+        # Polars, Laylines, Current, & CPA
+        twa = abs((own.cog - self.twd + 540.0) % 360.0 - 180.0)
+        self.target_sog = calc_target_speed(self.tws, twa)
+        self.opt_upwind_twa = max(38.0, 44.5 - (self.tws * 0.22))
+        self.opt_downwind_twa = min(165.0, 142.0 + (self.tws * 0.75))
+        self.polar_perf_pct = (own.sog / max(self.target_sog, 0.5)) * 100.0
+
+        self.set_deg, self.drift_kn = calc_current(own.sog, own.cog, own.sog * 0.98, own.heading)
+        port_lay, stbd_lay = calc_laylines(self.target_lat, self.target_lon, self.twd, self.opt_upwind_twa)
+        self.port_layline_brg = port_lay
+        self.stbd_layline_brg = stbd_lay
+
+        # Calculate handicap standings & CPA relative to own boat
         for b in self.fleet:
             if b == own:
                 b.dist_delta_m = 0.0
                 b.corrected_delta_s = 0.0
                 b.status = "TIE"
+                b.cpa_nm = 0.0
+                b.tcpa_s = 0.0
+                b.is_collision_hazard = False
                 continue
 
             # Distance ahead (+) or behind (-) along course axis
             b.dist_delta_m = (b.dtm - own.dtm) * METERS_PER_NM
 
             # PHRF Time-on-Distance delta:
-            # Own owes competitor: (comp_phrf - own_phrf) * dtm
             dist_rem_nm = (own.dtm + b.dtm) / 2.0
             time_allowance_s = (b.phrf - own.phrf) * dist_rem_nm
 
@@ -449,6 +646,12 @@ class RaceSim:
                 b.status = "LOSING TIME"
             else:
                 b.status = "TIE"
+
+            # CPA & TCPA collision detection
+            cpa_dist, tcpa_sec = calc_cpa(own.lat, own.lon, own.sog, own.cog, b.lat, b.lon, b.sog, b.cog)
+            b.cpa_nm = round(cpa_dist, 2)
+            b.tcpa_s = round(tcpa_sec, 0)
+            b.is_collision_hazard = bool(cpa_dist < 0.25 and 0 < tcpa_sec < 900)
 
         # Fleet ranking
         ranked = sorted(self.fleet, key=lambda x: x.corrected_delta_s, reverse=True)
@@ -497,13 +700,32 @@ class RaceSim:
             "venue_name": v["name"],
             "venue_subtitle": v["subtitle"],
             "center": [self.center_lat, self.center_lon],
-            "twd": self.twd,
-            "tws": self.tws,
+            "twd": round(self.twd, 1),
+            "tws": round(self.tws, 1),
+            "twd_median": round(self.twd_median, 1),
+            "twd_shift": round(self.twd_shift, 1),
+            "wind_history": self.wind_history,
+            "current": {
+                "set": round(self.set_deg, 1),
+                "drift": round(self.drift_kn, 1),
+            },
+            "polars": {
+                "target_sog": round(self.target_sog, 1),
+                "opt_upwind_twa": round(self.opt_upwind_twa, 1),
+                "opt_downwind_twa": round(self.opt_downwind_twa, 1),
+                "polar_perf_pct": round(self.polar_perf_pct, 0),
+            },
+            "laylines": {
+                "port": round(self.port_layline_brg, 1),
+                "starboard": round(self.stbd_layline_brg, 1),
+            },
             "course": {
                 "pin": [self.pin_lat, self.pin_lon],
                 "rc": [self.rc_lat, self.rc_lon],
                 "windward": [self.windward_lat, self.windward_lon],
                 "leeward": [self.leeward_lat, self.leeward_lon],
+                "active_target": [self.target_lat, self.target_lon],
+                "leg": self.current_leg,
             },
             "fleet": [
                 {
@@ -526,6 +748,9 @@ class RaceSim:
                     "corrected_delta_s": round(b.corrected_delta_s, 0),
                     "status": b.status,
                     "rank": b.rank,
+                    "cpa_nm": getattr(b, "cpa_nm", 0.0),
+                    "tcpa_s": getattr(b, "tcpa_s", 0.0),
+                    "is_collision_hazard": getattr(b, "is_collision_hazard", False),
                 }
                 for b in self.fleet
             ]
@@ -539,6 +764,66 @@ class RaceSim:
 sim_instance = None
 sim_decoder = None
 CHART_CACHE = {}
+
+
+def fetch_nautical_chart(bbox, width=512, height=512):
+    cache_key = f"{bbox}_{width}_{height}"
+    png_data = CHART_CACHE.get(cache_key)
+    if png_data:
+        return png_data
+
+    # Tier 1: NOAA MaritimeChartService ENC WMS (US waters)
+    try:
+        params = {
+            "SERVICE": "WMS",
+            "VERSION": "1.3.0",
+            "REQUEST": "GetMap",
+            "LAYERS": "1,2,3,4,5,6,7",
+            "CRS": "EPSG:3857",
+            "BBOX": bbox,
+            "WIDTH": str(width),
+            "HEIGHT": str(height),
+            "FORMAT": "image/png",
+            "TRANSPARENT": "FALSE"
+        }
+        wms_url = "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/WMSServer?" + urllib.parse.urlencode(params)
+        req = urllib.request.Request(wms_url, headers={"User-Agent": "Mozilla/5.0 MarineTactics/2.0"})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            res = resp.read()
+            if res.startswith(b"\x89PNG") and len(res) > 2048:
+                CHART_CACHE[cache_key] = res
+                return res
+    except Exception:
+        pass
+
+    # Tier 2: NOAA ENC ArcGIS MapServer Export
+    try:
+        url2 = f"https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/export?bbox={bbox}&bboxSR=3857&imageSR=3857&size={width},{height}&format=png&f=image"
+        req = urllib.request.Request(url2, headers={"User-Agent": "Mozilla/5.0 MarineTactics/2.0"})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            res = resp.read()
+            if res.startswith(b"\x89PNG") and len(res) > 2048:
+                CHART_CACHE[cache_key] = res
+                return res
+    except Exception:
+        pass
+
+    # Tier 3: Esri World Ocean Basemap (Global oceans, depth soundings, bathymetry worldwide)
+    try:
+        url3 = f"https://services.arcgisonline.com/arcgis/rest/services/Ocean/World_Ocean_Base/MapServer/export?bbox={bbox}&bboxSR=3857&imageSR=3857&size={width},{height}&format=png&f=image"
+        req = urllib.request.Request(url3, headers={"User-Agent": "Mozilla/5.0 MarineTactics/2.0"})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            res = resp.read()
+            if res.startswith(b"\x89PNG") and len(res) > 1024:
+                CHART_CACHE[cache_key] = res
+                return res
+    except Exception:
+        pass
+
+    # Tier 4: Procedural Marine PNG Chart (Offline fallback guarantee)
+    res = make_solid_png(int(width), int(height), 216, 235, 245)
+    CHART_CACHE[cache_key] = res
+    return res
 
 
 class AisDecoder:
@@ -716,48 +1001,45 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
 
         if clean_path == "/api/chart_wms":
             bbox = qs.get("bbox", ["-7880136,5242310,-7876247,5246199"])[0]
-            width = qs.get("width", ["512"])[0]
-            height = qs.get("height", ["512"])[0]
-            cache_key = f"{bbox}_{width}_{height}"
+            width = int(qs.get("width", ["512"])[0])
+            height = int(qs.get("height", ["512"])[0])
+            png_data = fetch_nautical_chart(bbox, width, height)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(png_data)
+            return
 
-            png_data = CHART_CACHE.get(cache_key)
-            if not png_data:
-                try:
-                    params = {
-                        "SERVICE": "WMS",
-                        "VERSION": "1.3.0",
-                        "REQUEST": "GetMap",
-                        "LAYERS": "1,2,3,4,5,6,7",
-                        "CRS": "EPSG:3857",
-                        "BBOX": bbox,
-                        "WIDTH": width,
-                        "HEIGHT": height,
-                        "FORMAT": "image/png",
-                        "TRANSPARENT": "FALSE"
-                    }
-                    wms_url = "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/WMSServer?" + urllib.parse.urlencode(params)
-                    req = urllib.request.Request(wms_url, headers={"User-Agent": "ais-display/2.0"})
-                    with urllib.request.urlopen(req, timeout=6) as resp:
-                        res = resp.read()
-                        if res.startswith(b"\x89PNG"):
-                            png_data = res
-                            CHART_CACHE[cache_key] = png_data
-                except Exception:
-                    pass
+        if clean_path == "/api/gps":
+            lat = float(qs.get("lat", [0.0])[0])
+            lon = float(qs.get("lon", [0.0])[0])
+            sog = float(qs.get("sog", [0.0])[0]) if "sog" in qs else None
+            cog = float(qs.get("cog", [0.0])[0]) if "cog" in qs else None
+            hdg = float(qs.get("heading", [0.0])[0]) if "heading" in qs else None
+            if sim_instance and lat != 0.0:
+                sim_instance.set_user_gps(lat, lon, sog, cog, hdg)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": "ok", "lat": lat, "lon": lon}).encode("utf-8"))
+            return
 
-            if png_data:
-                self.send_response(200)
-                self.send_header("Content-Type", "image/png")
-                self.send_header("Cache-Control", "public, max-age=86400")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(png_data)
-                return
-            else:
-                self.send_response(504)
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                return
+        if clean_path == "/api/ping_line":
+            end = qs.get("end", ["pin"])[0]
+            lat = float(qs.get("lat")[0]) if "lat" in qs else None
+            lon = float(qs.get("lon")[0]) if "lon" in qs else None
+            res = {}
+            if sim_instance:
+                res = sim_instance.ping_line(end, lat, lon)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": "ok", "end": end, "course": res}).encode("utf-8"))
+            return
 
         # Serve PWA Offline Assets
         if clean_path in ("/sw.js", "/service-worker.js"):
@@ -851,6 +1133,57 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"status": "ok", "ingested": count}).encode("utf-8"))
             return
 
+        if clean_path == "/api/gps":
+            length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(length).decode("utf-8", errors="replace")
+            try:
+                data = json.loads(body)
+                lat = float(data["lat"])
+                lon = float(data["lon"])
+                sog = float(data.get("sog", 0.0))
+                cog = float(data.get("cog", 0.0))
+                hdg = float(data.get("heading", cog))
+                if sim_instance:
+                    sim_instance.set_user_gps(lat, lon, sog, cog, hdg)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "ok", "lat": lat, "lon": lon}).encode("utf-8"))
+                return
+            except Exception as e:
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8"))
+                return
+
+        if clean_path == "/api/ping_line":
+            length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(length).decode("utf-8", errors="replace")
+            try:
+                data = json.loads(body) if body else {}
+                end = data.get("end", "pin")
+                lat = float(data["lat"]) if "lat" in data else None
+                lon = float(data["lon"]) if "lon" in data else None
+                res = {}
+                if sim_instance:
+                    res = sim_instance.ping_line(end, lat, lon)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "ok", "end": end, "course": res}).encode("utf-8"))
+                return
+            except Exception as e:
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8"))
+                return
+
         self.send_response(404)
         self.end_headers()
 
@@ -923,6 +1256,8 @@ def main():
     args = parser.parse_args()
 
     sim_instance = RaceSim(venue=args.venue, center_lat=args.lat, center_lon=args.lon)
+    if args.lat is not None and args.lon is not None:
+        sim_instance.set_user_gps(args.lat, args.lon)
     sim_decoder = AisDecoder(lambda **kw: sim_instance.ingest_live_target(**kw))
 
     # Optional Live AIS Ingestion threads
