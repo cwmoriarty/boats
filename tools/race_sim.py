@@ -26,6 +26,8 @@ import socket
 import sys
 import threading
 import time
+import urllib.parse
+import urllib.request
 
 # ---------------------------------------------------------------------------
 # AIS Bitwise Encoding Helpers
@@ -263,58 +265,92 @@ class SimulatedBoat:
 
 
 # ---------------------------------------------------------------------------
-# Regatta Simulation Engine
+# Regatta Simulation Engine & Venues
 # ---------------------------------------------------------------------------
+
+VENUES = {
+    "manchester": {
+        "id": "manchester",
+        "name": "Manchester YC Patton Bowl",
+        "subtitle": "Sabre 36-2 • PHRF 108 • Manchester, MA",
+        "region": "Massachusetts Bay",
+        "center_lat": 42.5535,
+        "center_lon": -70.7710,
+        "twd": 10.0,
+        "tws": 14.0,
+        "marks": {
+            "pin": [42.5535, -70.7745],
+            "rc": [42.5535, -70.7685],
+            "windward": [42.5695, -70.7720],
+            "leeward": [42.5450, -70.7720],
+        },
+        "boats": [
+            {"mmsi": 368000001, "sail_no": "USA 228",   "name": "Kahala",    "model": "Sabre 36-2",  "phrf": 108, "polar_up": (43, 6.5), "polar_dn": (142, 7.5), "offset": (180.0, 0.05), "own": True},
+            {"mmsi": 368000002, "sail_no": "USA 32767", "name": "Osprey",    "model": "C&C 44",      "phrf": 69,  "polar_up": (41, 7.2), "polar_dn": (138, 8.4), "offset": (270.0, 0.04), "own": False},
+            {"mmsi": 368000003, "sail_no": "USA 73335", "name": "Mischief",  "model": "Frers 38",    "phrf": 81,  "polar_up": (42, 6.9), "polar_dn": (140, 8.1), "offset": (310.0, 0.06), "own": False},
+            {"mmsi": 368000004, "sail_no": "USA 30493", "name": "Incentive", "model": "Peterson 34", "phrf": 120, "polar_up": (43, 6.2), "polar_dn": (144, 7.2), "offset": (90.0, 0.05),  "own": False},
+            {"mmsi": 368000005, "sail_no": "USA 227",   "name": "Puffin",    "model": "Pearson 10M", "phrf": 150, "polar_up": (45, 5.5), "polar_dn": (148, 6.6), "offset": (120.0, 0.07), "own": False},
+        ]
+    },
+    "newport": {
+        "id": "newport",
+        "name": "Newport Grand Prix",
+        "subtitle": "Botin 44 • PHRF -18 • Newport, RI",
+        "region": "Narragansett Bay (75 mi from Boston)",
+        "center_lat": 41.4720,
+        "center_lon": -71.3550,
+        "twd": 200.0,
+        "tws": 16.0,
+        "marks": {
+            "pin": [41.4680, -71.3650],
+            "rc": [41.4680, -71.3580],
+            "windward": [41.4920, -71.3520],
+            "leeward": [41.4580, -71.3550],
+        },
+        "boats": [
+            {"mmsi": 368154000, "sail_no": "USA 4401",  "name": "Interlodge IV", "model": "Botin 44 IRC", "phrf": -18, "polar_up": (41, 7.8), "polar_dn": (140, 9.6),  "offset": (180.0, 0.05), "own": True},
+            {"mmsi": 368214000, "sail_no": "USA 52001", "name": "Vesper",        "model": "TP52",         "phrf": -66, "polar_up": (39, 8.4), "polar_dn": (138, 11.2), "offset": (270.0, 0.05), "own": False},
+            {"mmsi": 367741230, "sail_no": "USA 4210",  "name": "Spackler",      "model": "Swan 42 Club", "phrf": 30,  "polar_up": (42, 7.4), "polar_dn": (142, 8.8),  "offset": (310.0, 0.06), "own": False},
+            {"mmsi": 367469000, "sail_no": "USA 7201",  "name": "Bella Mente",   "model": "Maxi 72",      "phrf": -90, "polar_up": (38, 9.2), "polar_dn": (136, 13.5), "offset": (90.0, 0.07),  "own": False},
+            {"mmsi": 368001200, "sail_no": "US 26",      "name": "Courageous",    "model": "12-Metre",     "phrf": 12,  "polar_up": (41, 7.6), "polar_dn": (144, 8.5),  "offset": (120.0, 0.08), "own": False},
+        ]
+    }
+}
 
 
 class RaceSim:
-    def __init__(self, center_lat=42.5535, center_lon=-70.7710):
-        # Default center: Gales Ledge off Manchester-by-the-Sea, MA (Manchester Yacht Club Patton Bowl)
-        self.center_lat = center_lat
-        self.center_lon = center_lon
-        self.twd = 10.0         # True Wind Direction (NNE 010°)
-        self.tws = 14.0         # 14 knots breeze
-        self.wind_shift_t = 0.0
-
-        # Course marks for Manchester Bay (Gales Ledge to House Island / Misery Island)
-        # Start line: Pin and RC Boat
-        self.pin_lat, self.pin_lon = geo_project(center_lat, center_lon, 270.0, 0.15)
-        self.rc_lat, self.rc_lon = geo_project(center_lat, center_lon, 90.0, 0.15)
-
-        # Windward Mark (House Island): 1.2 nm North
-        self.windward_lat, self.windward_lon = geo_project(center_lat, center_lon, 0.0, 1.2)
-        # Leeward Mark: 0.1 nm South of start line
-        self.leeward_lat, self.leeward_lon = geo_project(center_lat, center_lon, 180.0, 0.1)
-
-        self.target_lat = self.windward_lat
-        self.target_lon = self.windward_lon
-
-        # Real fleet from Manchester Yacht Club (Manchester-by-the-Sea, MA) Patton Bowl Regatta:
-        # - Kahala: Sabre 36-2 (PHRF 108, Mike Opal - MYC, 70th Patton Bowl Overall Winner)
-        # - Osprey: C&C 44 (PHRF 69, David Martz - MYC, Class B Winner)
-        # - Mischief: Frers 38 (PHRF 81, Wilfred Shrigley - Sandy Bay / MYC, Class B 2nd)
-        # - Incentive: Peterson 34 (PHRF 120, Carl Doane - MYC, Class C Winner)
-        # - Puffin: Pearson 10M (PHRF 150, Guy Johnson - Jubilee / MYC, Class C 2nd)
-        p0_lat, p0_lon = geo_project(center_lat, center_lon, 180.0, 0.05)
-        self.fleet = [
-            SimulatedBoat(368000001, "USA 228",   "Kahala",    "Sabre 36-2",  108,
-                          (43, 6.5), (142, 7.5), p0_lat, p0_lon, is_own_ship=True),
-            SimulatedBoat(368000002, "USA 32767", "Osprey",    "C&C 44",      69,
-                          (41, 7.2), (138, 8.4),
-                          *geo_project(p0_lat, p0_lon, 270.0, 0.04)),
-            SimulatedBoat(368000003, "USA 73335", "Mischief",  "Frers 38",    81,
-                          (42, 6.9), (140, 8.1),
-                          *geo_project(p0_lat, p0_lon, 310.0, 0.06)),
-            SimulatedBoat(368000004, "USA 30493", "Incentive", "Peterson 34", 120,
-                          (43, 6.2), (144, 7.2),
-                          *geo_project(p0_lat, p0_lon, 90.0, 0.05)),
-            SimulatedBoat(368000005, "USA 227",   "Puffin",    "Pearson 10M", 150,
-                          (45, 5.5), (148, 6.6),
-                          *geo_project(p0_lat, p0_lon, 120.0, 0.07)),
-        ]
-
+    def __init__(self, venue="manchester", center_lat=None, center_lon=None):
         self.clients = []
         self.lock = threading.Lock()
+        self.wind_shift_t = 0.0
+        self.set_venue(venue, center_lat, center_lon)
+
+    def set_venue(self, venue_id, center_lat=None, center_lon=None):
+        with self.lock:
+            if venue_id not in VENUES:
+                venue_id = "manchester"
+            self.venue_id = venue_id
+            v = VENUES[venue_id]
+            self.center_lat = center_lat or v["center_lat"]
+            self.center_lon = center_lon or v["center_lon"]
+            self.twd = v["twd"]
+            self.tws = v["tws"]
+            self.pin_lat, self.pin_lon = v["marks"]["pin"]
+            self.rc_lat, self.rc_lon = v["marks"]["rc"]
+            self.windward_lat, self.windward_lon = v["marks"]["windward"]
+            self.leeward_lat, self.leeward_lon = v["marks"]["leeward"]
+            self.target_lat = self.windward_lat
+            self.target_lon = self.windward_lon
+
+            p0_lat, p0_lon = geo_project(self.center_lat, self.center_lon, 180.0, 0.05)
+            self.fleet = []
+            for b in v["boats"]:
+                b_lat, b_lon = geo_project(p0_lat, p0_lon, b["offset"][0], b["offset"][1])
+                boat = SimulatedBoat(
+                    b["mmsi"], b["sail_no"], b["name"], b["model"], b["phrf"],
+                    b["polar_up"], b["polar_dn"], b_lat, b_lon, is_own_ship=b["own"]
+                )
+                self.fleet.append(boat)
 
     def step(self, dt=1.0):
         # Oscillate wind by +/- 8 degrees over 90s cycles
@@ -395,7 +431,12 @@ class RaceSim:
         print(" Press Ctrl+C to stop.")
 
     def get_state_json(self):
+        v = VENUES.get(self.venue_id, VENUES["manchester"])
         return {
+            "venue": self.venue_id,
+            "venue_name": v["name"],
+            "venue_subtitle": v["subtitle"],
+            "center": [self.center_lat, self.center_lon],
             "twd": self.twd,
             "tws": self.tws,
             "course": {
@@ -435,11 +476,18 @@ class RaceSim:
 # ---------------------------------------------------------------------------
 
 sim_instance = None
+CHART_CACHE = {}
 
 
 class WebHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == "/api/race":
+        parsed = urllib.parse.urlparse(self.path)
+        clean_path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
+
+        if clean_path == "/api/race":
+            if "venue" in qs:
+                sim_instance.set_venue(qs["venue"][0])
             data = json.dumps(sim_instance.get_state_json()).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -448,8 +496,64 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
 
+        if clean_path == "/api/venue":
+            if "set" in qs:
+                sim_instance.set_venue(qs["set"][0])
+            venues_list = [{"id": k, "name": v["name"], "subtitle": v["subtitle"]} for k, v in VENUES.items()]
+            data = json.dumps({"current": sim_instance.venue_id, "venues": venues_list}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
+        if clean_path == "/api/chart_wms":
+            bbox = qs.get("bbox", ["-7880136,5242310,-7876247,5246199"])[0]
+            width = qs.get("width", ["512"])[0]
+            height = qs.get("height", ["512"])[0]
+            cache_key = f"{bbox}_{width}_{height}"
+
+            png_data = CHART_CACHE.get(cache_key)
+            if not png_data:
+                try:
+                    params = {
+                        "SERVICE": "WMS",
+                        "VERSION": "1.3.0",
+                        "REQUEST": "GetMap",
+                        "LAYERS": "1,2,3,4,5,6,7",
+                        "CRS": "EPSG:3857",
+                        "BBOX": bbox,
+                        "WIDTH": width,
+                        "HEIGHT": height,
+                        "FORMAT": "image/png",
+                        "TRANSPARENT": "FALSE"
+                    }
+                    wms_url = "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/WMSServer?" + urllib.parse.urlencode(params)
+                    req = urllib.request.Request(wms_url, headers={"User-Agent": "ais-display/2.0"})
+                    with urllib.request.urlopen(req, timeout=6) as resp:
+                        res = resp.read()
+                        if res.startswith(b"\x89PNG"):
+                            png_data = res
+                            CHART_CACHE[cache_key] = png_data
+                except Exception:
+                    pass
+
+            if png_data:
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(png_data)
+                return
+            else:
+                self.send_response(504)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                return
+
         # Serve mobile / phone companion
-        clean_path = self.path.split("?")[0]
         if clean_path in ("/phone", "/phone.html", "/mobile"):
             phone_file = os.path.join(os.path.dirname(__file__), "web_preview", "phone.html")
             if os.path.exists(phone_file):
@@ -501,14 +605,15 @@ def run_tcp_server(sim, port):
 def main():
     global sim_instance
     parser = argparse.ArgumentParser(description="Sailing Race & Handicap Simulator")
-    parser.add_argument("--lat", type=float, default=42.5535, help="Centre latitude (default Manchester-by-the-Sea, MA 42.5535)")
-    parser.add_argument("--lon", type=float, default=-70.7710, help="Centre longitude (default Manchester-by-the-Sea, MA -70.7710)")
+    parser.add_argument("--venue", default="manchester", choices=["manchester", "newport"], help="Venue / regatta mode")
+    parser.add_argument("--lat", type=float, default=None, help="Centre latitude")
+    parser.add_argument("--lon", type=float, default=None, help="Centre longitude")
     parser.add_argument("--port", type=int, default=10110, help="TCP NMEA port (default 10110)")
     parser.add_argument("--udp", type=int, default=10110, help="UDP broadcast port (default 10110)")
     parser.add_argument("--web", type=int, default=8088, help="Web dashboard port (default 8088)")
     args = parser.parse_args()
 
-    sim_instance = RaceSim(args.lat, args.lon)
+    sim_instance = RaceSim(venue=args.venue, center_lat=args.lat, center_lon=args.lon)
 
     # Start TCP server
     t_tcp = threading.Thread(target=run_tcp_server, args=(sim_instance, args.port), daemon=True)

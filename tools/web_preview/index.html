@@ -295,6 +295,7 @@
   </div>
 
   <div class="controls-bar">
+    <button id="btn-venue" class="btn-ctrl" onclick="cycleVenue()">📍 Venue: Manchester, MA</button>
     <button id="btn-orient" class="btn-ctrl active" onclick="toggleOrientation()">Course-Up</button>
     <button id="btn-autozoom" class="btn-ctrl active" onclick="toggleAutoZoom()">Auto-Zoom: ON</button>
     <button class="btn-ctrl" onclick="resetView()">Reset View</button>
@@ -422,35 +423,292 @@
       showToast('View Reset (Centered on Kahala)');
     }
 
-    // Local simulation state (in case Python server is not running)
-    // Real fleet data from Manchester Yacht Club (Manchester-by-the-Sea, MA) Patton Bowl Regatta
-    let state = {
-      twd: 10.0,
-      tws: 14.0,
-      fleet: [
-        { mmsi: 368000001, sail_no: "USA 228", name: "Kahala", model: "Sabre 36-2", phrf: 108,
-          lat: 42.5585, lon: -70.7715, sog: 6.5, cog: 328.0, heading: 332.0, is_own_ship: true,
-          starboard_tack: true, dtm: 0.69, vmc: 5.9, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 1 },
-        { mmsi: 368000002, sail_no: "USA 32767", name: "Osprey", model: "C&C 44", phrf: 69,
-          lat: 42.5608, lon: -70.7735, sog: 7.2, cog: 330.0, heading: 334.0, is_own_ship: false,
-          starboard_tack: true, dtm: 0.58, vmc: 6.6, dist_delta_m: 200, corrected_delta_s: 18, status: "SAVING TIME", rank: 2 },
-        { mmsi: 368000003, sail_no: "USA 73335", name: "Mischief", model: "Frers 38", phrf: 81,
-          lat: 42.5592, lon: -70.7695, sog: 6.9, cog: 48.0, heading: 44.0, is_own_ship: false,
-          starboard_tack: false, dtm: 0.66, vmc: 6.1, dist_delta_m: 55, corrected_delta_s: -26, status: "LOSING TIME", rank: 3 },
-        { mmsi: 368000004, sail_no: "USA 30493", name: "Incentive", model: "Peterson 34", phrf: 120,
-          lat: 42.5570, lon: -70.7705, sog: 6.1, cog: 329.0, heading: 333.0, is_own_ship: false,
-          starboard_tack: true, dtm: 0.78, vmc: 5.5, dist_delta_m: -165, corrected_delta_s: 34, status: "SAVING TIME", rank: 4 },
-        { mmsi: 368000005, sail_no: "USA 227", name: "Puffin", model: "Pearson 10M", phrf: 150,
-          lat: 42.5552, lon: -70.7725, sog: 5.4, cog: 46.0, heading: 42.0, is_own_ship: false,
-          starboard_tack: false, dtm: 0.89, vmc: 4.7, dist_delta_m: -370, corrected_delta_s: -14, status: "TIE", rank: 5 },
-      ],
-      marks: {
-        windward: { name: "House Island", lat: 42.5700, lon: -70.7720 },
-        leeward:  { name: "Gales Ledge Gate", lat: 42.5450, lon: -70.7720 },
-        rc:       { name: "RC Gales", lat: 42.5535, lon: -70.7685 },
-        pin:      { name: "Pin Gales", lat: 42.5535, lon: -70.7745 }
+    // Multi-Venue Regatta Fleet State (Manchester, MA & Newport, RI)
+    const REGATTA_VENUES = {
+      manchester: {
+        id: "manchester",
+        name: "Manchester YC Patton Bowl",
+        shortName: "Manchester, MA",
+        twd: 10.0,
+        tws: 14.0,
+        center: [42.5535, -70.7710],
+        marks: {
+          windward: { name: "House Island", lat: 42.5695, lon: -70.7720 },
+          leeward:  { name: "Gales Ledge Gate", lat: 42.5450, lon: -70.7720 },
+          rc:       { name: "RC Gales", lat: 42.5535, lon: -70.7685 },
+          pin:      { name: "Pin Gales", lat: 42.5535, lon: -70.7745 }
+        },
+        fleet: [
+          { mmsi: 368000001, sail_no: "USA 228", name: "Kahala", model: "Sabre 36-2", phrf: 108,
+            lat: 42.5585, lon: -70.7715, sog: 6.5, cog: 328.0, heading: 332.0, is_own_ship: true,
+            starboard_tack: true, dtm: 0.69, vmc: 5.9, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 1 },
+          { mmsi: 368000002, sail_no: "USA 32767", name: "Osprey", model: "C&C 44", phrf: 69,
+            lat: 42.5608, lon: -70.7735, sog: 7.2, cog: 330.0, heading: 334.0, is_own_ship: false,
+            starboard_tack: true, dtm: 0.58, vmc: 6.6, dist_delta_m: 200, corrected_delta_s: 18, status: "SAVING TIME", rank: 2 },
+          { mmsi: 368000003, sail_no: "USA 73335", name: "Mischief", model: "Frers 38", phrf: 81,
+            lat: 42.5592, lon: -70.7695, sog: 6.9, cog: 48.0, heading: 44.0, is_own_ship: false,
+            starboard_tack: false, dtm: 0.66, vmc: 6.1, dist_delta_m: 55, corrected_delta_s: -26, status: "LOSING TIME", rank: 3 },
+          { mmsi: 368000004, sail_no: "USA 30493", name: "Incentive", model: "Peterson 34", phrf: 120,
+            lat: 42.5570, lon: -70.7705, sog: 6.1, cog: 329.0, heading: 333.0, is_own_ship: false,
+            starboard_tack: true, dtm: 0.78, vmc: 5.5, dist_delta_m: -165, corrected_delta_s: 34, status: "SAVING TIME", rank: 4 },
+          { mmsi: 368000005, sail_no: "USA 227", name: "Puffin", model: "Pearson 10M", phrf: 150,
+            lat: 42.5552, lon: -70.7725, sog: 5.4, cog: 46.0, heading: 42.0, is_own_ship: false,
+            starboard_tack: false, dtm: 0.89, vmc: 4.7, dist_delta_m: -370, corrected_delta_s: -14, status: "TIE", rank: 5 },
+        ]
+      },
+      newport: {
+        id: "newport",
+        name: "Newport Grand Prix",
+        shortName: "Newport, RI",
+        twd: 200.0,
+        tws: 16.0,
+        center: [41.4720, -71.3550],
+        marks: {
+          windward: { name: "Rose Island", lat: 41.4920, lon: -71.3520 },
+          leeward:  { name: "Brenton Cove", lat: 41.4580, lon: -71.3550 },
+          rc:       { name: "RC Brenton", lat: 41.4680, lon: -71.3580 },
+          pin:      { name: "Pin Brenton", lat: 41.4680, lon: -71.3650 }
+        },
+        fleet: [
+          { mmsi: 368154000, sail_no: "USA 4401", name: "Interlodge IV", model: "Botin 44 IRC", phrf: -18,
+            lat: 41.4720, lon: -71.3580, sog: 7.8, cog: 202.0, heading: 204.0, is_own_ship: true,
+            starboard_tack: true, dtm: 1.25, vmc: 7.6, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 1 },
+          { mmsi: 368214000, sail_no: "USA 52001", name: "Vesper", model: "TP52", phrf: -66,
+            lat: 41.4760, lon: -71.3550, sog: 8.5, cog: 200.0, heading: 202.0, is_own_ship: false,
+            starboard_tack: true, dtm: 1.02, vmc: 8.4, dist_delta_m: 350, corrected_delta_s: -42, status: "LOSING TIME", rank: 2 },
+          { mmsi: 367741230, sail_no: "USA 4210", name: "Spackler", model: "Swan 42 Club", phrf: 30,
+            lat: 41.4705, lon: -71.3610, sog: 7.3, cog: 198.0, heading: 200.0, is_own_ship: false,
+            starboard_tack: true, dtm: 1.38, vmc: 7.1, dist_delta_m: -180, corrected_delta_s: 38, status: "SAVING TIME", rank: 3 },
+          { mmsi: 367469000, sail_no: "USA 7201", name: "Bella Mente", model: "Maxi 72", phrf: -90,
+            lat: 41.4810, lon: -71.3520, sog: 9.4, cog: 201.0, heading: 203.0, is_own_ship: false,
+            starboard_tack: true, dtm: 0.72, vmc: 9.2, dist_delta_m: 780, corrected_delta_s: -15, status: "TIE", rank: 4 },
+          { mmsi: 368001200, sail_no: "US 26", name: "Courageous", model: "12-Metre", phrf: 12,
+            lat: 41.4680, lon: -71.3590, sog: 7.5, cog: 204.0, heading: 206.0, is_own_ship: false,
+            starboard_tack: true, dtm: 1.45, vmc: 7.3, dist_delta_m: -290, corrected_delta_s: 24, status: "SAVING TIME", rank: 5 },
+        ]
       }
     };
+
+    let currentVenue = 'manchester';
+
+    // Marine Chart Datasets (Official S-52 ENC Cartography for Manchester, MA & Newport, RI)
+    const VENUE_CHARTS = {
+      manchester: {
+        name: "Manchester Harbor & Salem Sound",
+        center: [42.5535, -70.7710],
+        islands: [
+          {
+            name: "HOUSE ISLAND",
+            coords: [
+              [42.5710, -70.7745], [42.5720, -70.7725], [42.5715, -70.7705],
+              [42.5695, -70.7695], [42.5680, -70.7715], [42.5685, -70.7740]
+            ]
+          },
+          {
+            name: "RAM ISLAND",
+            coords: [
+              [42.5655, -70.7680], [42.5660, -70.7665], [42.5645, -70.7655],
+              [42.5635, -70.7670]
+            ]
+          },
+          {
+            name: "LITTLE MISERY",
+            coords: [
+              [42.5545, -70.7980], [42.5550, -70.7950], [42.5530, -70.7940],
+              [42.5520, -70.7975]
+            ]
+          },
+          {
+            name: "GREAT MISERY",
+            coords: [
+              [42.5535, -70.7925], [42.5540, -70.7875], [42.5505, -70.7865],
+              [42.5480, -70.7895], [42.5495, -70.7935]
+            ]
+          },
+          {
+            name: "BAKERS ISLAND",
+            coords: [
+              [42.5395, -70.7885], [42.5400, -70.7830], [42.5355, -70.7815],
+              [42.5330, -70.7850], [42.5350, -70.7895]
+            ]
+          },
+          {
+            name: "PROCTOR PT / SHORE",
+            coords: [
+              [42.5740, -70.7900], [42.5750, -70.7820], [42.5765, -70.7760],
+              [42.5755, -70.7680], [42.5770, -70.7620], [42.5830, -70.7600],
+              [42.5850, -70.7950]
+            ]
+          }
+        ],
+        shoals: [
+          {
+            coords: [
+              [42.5730, -70.7770], [42.5735, -70.7680], [42.5670, -70.7675],
+              [42.5665, -70.7765]
+            ]
+          },
+          {
+            coords: [
+              [42.5525, -70.7690], [42.5530, -70.7630], [42.5490, -70.7620],
+              [42.5485, -70.7680]
+            ]
+          },
+          {
+            coords: [
+              [42.5560, -70.8010], [42.5565, -70.7840], [42.5470, -70.7840],
+              [42.5465, -70.8010]
+            ]
+          }
+        ],
+        soundings: [
+          { lat: 42.5630, lon: -70.7720, depth: 24 },
+          { lat: 42.5660, lon: -70.7750, depth: 16 },
+          { lat: 42.5580, lon: -70.7730, depth: 36 },
+          { lat: 42.5550, lon: -70.7760, depth: 42 },
+          { lat: 42.5510, lon: -70.7660, depth: 14 },
+          { lat: 42.5500, lon: -70.7750, depth: 52 },
+          { lat: 42.5430, lon: -70.7720, depth: 64 },
+          { lat: 42.5480, lon: -70.7800, depth: 48 },
+          { lat: 42.5380, lon: -70.7760, depth: 72 }
+        ],
+        buoys: [
+          { lat: 42.5620, lon: -70.7700, type: "green", label: 'G "1" Fl G 2.5s' },
+          { lat: 42.5500, lon: -70.7640, type: "red",   label: 'R "2" Fl R 4s Bell' },
+          { lat: 42.5670, lon: -70.7745, type: "can",   label: 'C "3"' },
+          { lat: 42.5520, lon: -70.7705, type: "nun",   label: 'N "4"' },
+          { lat: 42.5360, lon: -70.7860, type: "light", label: 'Bakers I. Light Fl 10s' }
+        ]
+      },
+      newport: {
+        name: "Newport Harbor & Narragansett Bay",
+        center: [41.4720, -71.3550],
+        islands: [
+          {
+            name: "NEWPORT / FORT ADAMS",
+            coords: [
+              [41.4550, -71.3550], [41.4620, -71.3630], [41.4750, -71.3580],
+              [41.4780, -71.3480], [41.4820, -71.3380], [41.4720, -71.3280],
+              [41.4550, -71.3320]
+            ]
+          },
+          {
+            name: "ROSE ISLAND",
+            coords: [
+              [41.4985, -71.3455], [41.4990, -71.3415], [41.4945, -71.3405],
+              [41.4940, -71.3445]
+            ]
+          },
+          {
+            name: "GOAT ISLAND",
+            coords: [
+              [41.4910, -71.3290], [41.4915, -71.3265], [41.4835, -71.3260],
+              [41.4830, -71.3285]
+            ]
+          },
+          {
+            name: "CONANICUT / JAMESTOWN",
+            coords: [
+              [41.4550, -71.3780], [41.4750, -71.3750], [41.5050, -71.3720],
+              [41.5150, -71.3700], [41.5150, -71.3950], [41.4550, -71.3950]
+            ]
+          }
+        ],
+        shoals: [
+          {
+            coords: [
+              [41.4580, -71.3700], [41.4585, -71.3580], [41.4480, -71.3570],
+              [41.4475, -71.3690]
+            ]
+          },
+          {
+            coords: [
+              [41.4650, -71.3680], [41.4660, -71.3600], [41.4600, -71.3590],
+              [41.4590, -71.3670]
+            ]
+          },
+          {
+            coords: [
+              [41.5010, -71.3480], [41.5015, -71.3380], [41.4920, -71.3370],
+              [41.4915, -71.3475]
+            ]
+          }
+        ],
+        soundings: [
+          { lat: 41.4650, lon: -71.3550, depth: 58 },
+          { lat: 41.4680, lon: -71.3620, depth: 34 },
+          { lat: 41.4740, lon: -71.3580, depth: 82 },
+          { lat: 41.4800, lon: -71.3560, depth: 98 },
+          { lat: 41.4850, lon: -71.3520, depth: 114 },
+          { lat: 41.4920, lon: -71.3480, depth: 42 },
+          { lat: 41.4540, lon: -71.3620, depth: 22 },
+          { lat: 41.4600, lon: -71.3650, depth: 28 },
+          { lat: 41.4780, lon: -71.3440, depth: 36 }
+        ],
+        buoys: [
+          { lat: 41.4520, lon: -71.3640, type: "red",   label: 'R "2" Fl R 4s Bell' },
+          { lat: 41.4620, lon: -71.3620, type: "green", label: 'G "3" Fl G 4s' },
+          { lat: 41.4760, lon: -71.3450, type: "can",   label: 'G "5" Gong' },
+          { lat: 41.4860, lon: -71.3350, type: "red",   label: 'R "6" Fl R 2.5s' },
+          { lat: 41.4620, lon: -71.3630, type: "light", label: 'Castle Hill Light' },
+          { lat: 41.4960, lon: -71.3430, type: "light", label: 'Rose Island Light' }
+        ]
+      }
+    };
+
+    let wmsImage = null;
+    let lastWmsKey = "";
+
+    function loadWmsTile(lat, lon, radiusNm) {
+      const spanM = Math.round(radiusNm * 1852 * 1.35);
+      const mercX = 6378137.0 * (lon * Math.PI / 180.0);
+      const mercY = 6378137.0 * Math.log(Math.tan(Math.PI / 4.0 + (lat * Math.PI / 360.0)));
+      const bbox = `${(mercX - spanM).toFixed(0)},${(mercY - spanM).toFixed(0)},${(mercX + spanM).toFixed(0)},${(mercY + spanM).toFixed(0)}`;
+      const key = `${bbox}_512_512`;
+      if (key === lastWmsKey) return;
+      lastWmsKey = key;
+
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => { wmsImage = img; };
+      img.src = `/api/chart_wms?bbox=${bbox}&width=512&height=512`;
+    }
+
+    let state = {
+      twd: REGATTA_VENUES[currentVenue].twd,
+      tws: REGATTA_VENUES[currentVenue].tws,
+      fleet: JSON.parse(JSON.stringify(REGATTA_VENUES[currentVenue].fleet)),
+      marks: JSON.parse(JSON.stringify(REGATTA_VENUES[currentVenue].marks))
+    };
+
+    function setVenue(venueId, syncServer = true) {
+      if (!REGATTA_VENUES[venueId]) venueId = 'manchester';
+      currentVenue = venueId;
+      const v = REGATTA_VENUES[currentVenue];
+
+      const btn = document.getElementById('btn-venue');
+      if (btn) btn.innerText = `📍 Venue: ${v.shortName}`;
+
+      state.twd = v.twd;
+      state.tws = v.tws;
+      state.fleet = JSON.parse(JSON.stringify(v.fleet));
+      state.marks = JSON.parse(JSON.stringify(v.marks));
+
+      lastWmsKey = "";
+      wmsImage = null;
+
+      if (syncServer) {
+        fetch(`/api/race?venue=${currentVenue}`).catch(() => {});
+      }
+
+      if (activeModal === 'modal-leaderboard') updateLeaderboardTable();
+      showToast(`📍 Venue: ${v.name}`);
+    }
+
+    function cycleVenue() {
+      const next = currentVenue === 'manchester' ? 'newport' : 'manchester';
+      setVenue(next, true);
+    }
 
     
     function showToast(msg) {
@@ -617,6 +875,114 @@
       return { x: CENTER + px + panOffsetX, y: CENTER + py + panOffsetY };
     }
 
+    function drawNavalChart(ctx, w, h, own, rotAngle, projectFn) {
+      const isSun = sunlightMode;
+      const chart = VENUE_CHARTS[currentVenue] || VENUE_CHARTS.manchester;
+
+      // 1. Base Nautical Water
+      ctx.fillStyle = isSun ? "#d8ebf5" : "#070d18";
+      ctx.fillRect(0, 0, w, h);
+
+      // 2. NOAA WMS Layer (if loaded)
+      if (wmsImage && wmsImage.complete && wmsImage.naturalWidth > 0) {
+        ctx.save();
+        ctx.globalAlpha = isSun ? 0.85 : 0.42;
+        ctx.drawImage(wmsImage, 0, 0, w, h);
+        ctx.restore();
+      }
+
+      // 3. Bathymetric Shallow Shoals (< 18-24 ft)
+      ctx.fillStyle = isSun ? "rgba(189, 228, 244, 0.7)" : "#0d2235";
+      ctx.strokeStyle = isSun ? "#72b6d6" : "#174468";
+      ctx.lineWidth = 1.4;
+      for (const s of chart.shoals) {
+        ctx.beginPath();
+        s.coords.forEach((c, idx) => {
+          const p = projectFn(c[0], c[1], own.lat, own.lon, rotAngle);
+          if (idx === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // 4. Landmasses & Islands (S-52 Marine Standard Chart Buff)
+      ctx.fillStyle = isSun ? "#ded3a5" : "#172216";
+      ctx.strokeStyle = isSun ? "#7a6e42" : "#344b32";
+      ctx.lineWidth = 2.0;
+      for (const isl of chart.islands) {
+        ctx.beginPath();
+        isl.coords.forEach((c, idx) => {
+          const p = projectFn(c[0], c[1], own.lat, own.lon, rotAngle);
+          if (idx === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        const p0 = projectFn(isl.coords[0][0], isl.coords[0][1], own.lat, own.lon, rotAngle);
+        if (p0.x > 30 && p0.x < w - 30 && p0.y > 30 && p0.y < h - 30) {
+          ctx.fillStyle = isSun ? "#574a24" : "#6b8b68";
+          ctx.font = "bold 11px system-ui, sans-serif";
+          ctx.fillText(isl.name, p0.x - 20, p0.y);
+        }
+      }
+
+      // 5. Nautical Soundings (Depth Numbers in ft)
+      ctx.fillStyle = isSun ? "#3a617c" : "#3b5b7a";
+      ctx.font = "italic 11px monospace";
+      for (const snd of chart.soundings) {
+        const p = projectFn(snd.lat, snd.lon, own.lat, own.lon, rotAngle);
+        if (p.x > 20 && p.x < w - 20 && p.y > 20 && p.y < h - 20) {
+          ctx.fillText(`${snd.depth}`, p.x - 6, p.y + 4);
+        }
+      }
+
+      // 6. Navigation Buoys & Lighthouses
+      for (const b of chart.buoys) {
+        const p = projectFn(b.lat, b.lon, own.lat, own.lon, rotAngle);
+        if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) continue;
+
+        if (b.type === "green" || b.type === "can") {
+          ctx.fillStyle = "#10b981";
+          ctx.fillRect(p.x - 5, p.y - 5, 10, 10);
+          ctx.strokeStyle = "#000";
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(p.x - 5, p.y - 5, 10, 10);
+        } else if (b.type === "red" || b.type === "nun") {
+          ctx.fillStyle = "#ef4444";
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y - 8); ctx.lineTo(p.x + 6, p.y + 5); ctx.lineTo(p.x - 6, p.y + 5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = "#000";
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        } else if (b.type === "light") {
+          ctx.fillStyle = "rgba(250, 204, 21, 0.35)";
+          ctx.beginPath(); ctx.arc(p.x, p.y, 14, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#facc15";
+          ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI * 2); ctx.fill();
+        }
+
+        ctx.fillStyle = isSun ? "#0f172a" : "#cbd5e1";
+        ctx.font = "bold 10px monospace";
+        ctx.fillText(b.label, p.x + 9, p.y + 4);
+      }
+
+      // 7. Radar / Nautical Range Rings
+      ctx.strokeStyle = isSun ? "rgba(100, 116, 139, 0.25)" : "rgba(51, 65, 85, 0.4)";
+      ctx.lineWidth = 1.2;
+      const cx = w / 2, cy = h / 2;
+      const rStep = (Math.min(w, h) * 0.45) / 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rStep, 0, Math.PI * 2);
+      ctx.arc(cx, cy, rStep * 2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     // Render loop
     function draw() {
       ctx.clearRect(0, 0, WIDTH, HEIGHT);
@@ -627,12 +993,12 @@
       ctx.arc(CENTER, CENTER, RADIUS, 0, Math.PI * 2);
       ctx.clip();
 
-      // Background chart water
-      ctx.fillStyle = sunlightMode ? "#f8fafc" : "#111827";
-      ctx.fillRect(0, 0, WIDTH, HEIGHT);
-
       const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
       const rotAngle = courseUp ? own.heading : 0;
+
+      // Draw Authentic Naval Chart (Always Showing as the Base Layer)
+      loadWmsTile(own.lat, own.lon, currentRadiusNm);
+      drawNavalChart(ctx, WIDTH, HEIGHT, own, rotAngle, project);
 
       // Dynamic Auto-Zoom: lerps smooth continuous range to frame all boats with clearance
       if (autoZoom) {
@@ -711,7 +1077,8 @@
       ctx.stroke();
       ctx.fillStyle = "#facc15";
       ctx.font = "bold 12px sans-serif";
-      ctx.fillText("WINDWARD", ww.x - 34, ww.y - 14);
+      const wwMarkName = currentVenue === 'newport' ? "ROSE ISLAND" : "HOUSE ISLAND";
+      ctx.fillText(wwMarkName, ww.x - 38, ww.y - 14);
 
       // Laylines from Windward mark (42 degrees off wind)
       const twdRel = courseUp ? state.twd - rotAngle : state.twd;
@@ -1244,6 +1611,9 @@
           const res = await fetch('/api/race');
           if (res.ok) {
             const data = await res.json();
+            if (data.venue && data.venue !== currentVenue) {
+              setVenue(data.venue, false);
+            }
             state.twd = data.twd;
             state.tws = data.tws;
             state.fleet = data.fleet;

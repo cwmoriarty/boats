@@ -369,11 +369,12 @@
     /* Tactical Canvas */
     canvas#chartCanvas {
       width: 100%;
-      height: 330px;
-      background: #0d131a;
+      height: 340px;
+      background: #060a12;
       border-radius: 6px;
       border: 1px solid #1e2632;
       display: block;
+      touch-action: none;
     }
 
     .canvas-ctrls {
@@ -572,13 +573,14 @@
   <!-- Top Marine Instrument Bar -->
   <header class="marine-header">
     <div class="boat-id">
-      <div class="boat-name">
+      <div id="hdr-boat-name" class="boat-name">
         <span>★ KAHALA</span>
         <span style="font-size:0.75rem; color:#38bdf8;">USA 228</span>
       </div>
-      <span class="boat-sub">Sabre 36-2 • PHRF 108 • Manchester, MA</span>
+      <span id="hdr-boat-sub" class="boat-sub">Sabre 36-2 • PHRF 108 • Manchester, MA</span>
     </div>
     <div class="header-pills">
+      <button id="btn-venue-hdr" class="marine-pill" onclick="cycleVenue()" title="Switch Regatta Venue">📍 Manchester YC</button>
       <button id="btn-sunlight" class="marine-pill" onclick="toggleSunlightMode()" title="Day/Night Mode">☀️ Day Mode</button>
       <button id="btn-voice-hdr" class="marine-pill" onclick="toggleVoiceCoach()" title="Voice Coach">🗣️ Voice: OFF</button>
       <button id="btn-wakelock" class="marine-pill active" onclick="toggleWakeLock()" title="Stay-Awake">
@@ -764,7 +766,7 @@
 
     <!-- Rectangular Tactical Chart -->
     <div class="tile" style="padding:8px;">
-      <canvas id="chartCanvas" width="500" height="340"></canvas>
+      <canvas id="chartCanvas" style="width:100%; height:340px;"></canvas>
       <div class="canvas-ctrls">
         <button id="btn-chart-orient" class="ctrl-btn active" onclick="toggleOrient()">Course-Up</button>
         <button id="btn-chart-zoom" class="ctrl-btn active" onclick="toggleAutoZoom()">Auto-Zoom</button>
@@ -933,6 +935,24 @@
       </div>
     </div>
 
+    <!-- Regatta Venue / Mode Selector -->
+    <div class="tile">
+      <div class="tile-header">
+        <span class="tile-lbl">Regatta Venue &amp; Live AIS Mode</span>
+        <span id="venue-badge" class="marine-pill active" style="font-size:0.65rem;">Manchester YC</span>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+        <button id="btn-venue-manchester" class="marine-btn primary" onclick="setVenue('manchester')">
+          <div style="font-weight:800; font-size:0.82rem;">⛵ Manchester YC (MA)</div>
+          <div style="font-size:0.68rem; color:#94a3b8; margin-top:2px;">Patton Bowl • PHRF Fleet</div>
+        </button>
+        <button id="btn-venue-newport" class="marine-btn" onclick="setVenue('newport')">
+          <div style="font-weight:800; font-size:0.82rem;">🏆 Newport Grand Prix (RI)</div>
+          <div style="font-size:0.68rem; color:#94a3b8; margin-top:2px;">TP52 / Botin 44 / Maxi 72</div>
+        </button>
+      </div>
+    </div>
+
     <!-- Fleet Manager -->
     <div class="tile">
       <div class="tile-header">
@@ -1022,35 +1042,88 @@
     let gpsWatchId = null;
     let gpsActive = false;
 
-    // Manchester Yacht Club Fleet State
-    const DEFAULT_FLEET = [
-      { mmsi: 368000001, sail_no: "USA 228", name: "Kahala", model: "Sabre 36-2", phrf: 108,
-        lat: 42.5585, lon: -70.7715, sog: 6.5, cog: 328.0, heading: 332.0, is_own_ship: true,
-        starboard_tack: true, dtm: 0.69, vmc: 5.9, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 1 },
-      { mmsi: 368000002, sail_no: "USA 32767", name: "Osprey", model: "C&C 44", phrf: 69,
-        lat: 42.5608, lon: -70.7735, sog: 7.2, cog: 330.0, heading: 334.0, is_own_ship: false,
-        starboard_tack: true, dtm: 0.58, vmc: 6.6, dist_delta_m: 200, corrected_delta_s: 18, status: "SAVING TIME", rank: 2 },
-      { mmsi: 368000003, sail_no: "USA 73335", name: "Mischief", model: "Frers 38", phrf: 81,
-        lat: 42.5592, lon: -70.7695, sog: 6.9, cog: 48.0, heading: 44.0, is_own_ship: false,
-        starboard_tack: false, dtm: 0.66, vmc: 6.1, dist_delta_m: 55, corrected_delta_s: -26, status: "LOSING TIME", rank: 3 },
-      { mmsi: 368000004, sail_no: "USA 30493", name: "Incentive", model: "Peterson 34", phrf: 120,
-        lat: 42.5570, lon: -70.7705, sog: 6.1, cog: 329.0, heading: 333.0, is_own_ship: false,
-        starboard_tack: true, dtm: 0.78, vmc: 5.5, dist_delta_m: -165, corrected_delta_s: 34, status: "SAVING TIME", rank: 4 },
-      { mmsi: 368000005, sail_no: "USA 227", name: "Puffin", model: "Pearson 10M", phrf: 150,
-        lat: 42.5552, lon: -70.7725, sog: 5.4, cog: 46.0, heading: 42.0, is_own_ship: false,
-        starboard_tack: false, dtm: 0.89, vmc: 4.7, dist_delta_m: -370, corrected_delta_s: -14, status: "TIE", rank: 5 },
-    ];
+    // Multi-Venue Regatta Fleet State (Manchester, MA & Newport, RI)
+    const REGATTA_VENUES = {
+      manchester: {
+        id: "manchester",
+        name: "Manchester YC Patton Bowl",
+        shortName: "📍 Manchester YC",
+        boatName: "★ KAHALA",
+        sailNo: "USA 228",
+        subtitle: "Sabre 36-2 • PHRF 108 • Manchester, MA",
+        twd: 10.0,
+        tws: 14.0,
+        center: [42.5535, -70.7710],
+        course: {
+          pin: [42.5535, -70.7745],
+          rc: [42.5535, -70.7685],
+          windward: [42.5695, -70.7720],
+          leeward: [42.5450, -70.7720]
+        },
+        fleet: [
+          { mmsi: 368000001, sail_no: "USA 228", name: "Kahala", model: "Sabre 36-2", phrf: 108,
+            lat: 42.5585, lon: -70.7715, sog: 6.5, cog: 328.0, heading: 332.0, is_own_ship: true,
+            starboard_tack: true, dtm: 0.69, vmc: 5.9, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 1 },
+          { mmsi: 368000002, sail_no: "USA 32767", name: "Osprey", model: "C&C 44", phrf: 69,
+            lat: 42.5608, lon: -70.7735, sog: 7.2, cog: 330.0, heading: 334.0, is_own_ship: false,
+            starboard_tack: true, dtm: 0.58, vmc: 6.6, dist_delta_m: 200, corrected_delta_s: 18, status: "SAVING TIME", rank: 2 },
+          { mmsi: 368000003, sail_no: "USA 73335", name: "Mischief", model: "Frers 38", phrf: 81,
+            lat: 42.5592, lon: -70.7695, sog: 6.9, cog: 48.0, heading: 44.0, is_own_ship: false,
+            starboard_tack: false, dtm: 0.66, vmc: 6.1, dist_delta_m: 55, corrected_delta_s: -26, status: "LOSING TIME", rank: 3 },
+          { mmsi: 368000004, sail_no: "USA 30493", name: "Incentive", model: "Peterson 34", phrf: 120,
+            lat: 42.5570, lon: -70.7705, sog: 6.1, cog: 329.0, heading: 333.0, is_own_ship: false,
+            starboard_tack: true, dtm: 0.78, vmc: 5.5, dist_delta_m: -165, corrected_delta_s: 34, status: "SAVING TIME", rank: 4 },
+          { mmsi: 368000005, sail_no: "USA 227", name: "Puffin", model: "Pearson 10M", phrf: 150,
+            lat: 42.5552, lon: -70.7725, sog: 5.4, cog: 46.0, heading: 42.0, is_own_ship: false,
+            starboard_tack: false, dtm: 0.89, vmc: 4.7, dist_delta_m: -370, corrected_delta_s: -14, status: "TIE", rank: 5 },
+        ]
+      },
+      newport: {
+        id: "newport",
+        name: "Newport Grand Prix",
+        shortName: "🏆 Newport GP",
+        boatName: "★ INTERLODGE IV",
+        sailNo: "USA 4401",
+        subtitle: "Botin 44 IRC • PHRF -18 • Newport, RI",
+        twd: 200.0,
+        tws: 16.0,
+        center: [41.4720, -71.3550],
+        course: {
+          pin: [41.4680, -71.3650],
+          rc: [41.4680, -71.3580],
+          windward: [41.4920, -71.3520],
+          leeward: [41.4580, -71.3550]
+        },
+        fleet: [
+          { mmsi: 368154000, sail_no: "USA 4401", name: "Interlodge IV", model: "Botin 44 IRC", phrf: -18,
+            lat: 41.4720, lon: -71.3580, sog: 7.8, cog: 202.0, heading: 204.0, is_own_ship: true,
+            starboard_tack: true, dtm: 1.25, vmc: 7.6, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 1 },
+          { mmsi: 368214000, sail_no: "USA 52001", name: "Vesper", model: "TP52", phrf: -66,
+            lat: 41.4760, lon: -71.3550, sog: 8.5, cog: 200.0, heading: 202.0, is_own_ship: false,
+            starboard_tack: true, dtm: 1.02, vmc: 8.4, dist_delta_m: 350, corrected_delta_s: -42, status: "LOSING TIME", rank: 2 },
+          { mmsi: 367741230, sail_no: "USA 4210", name: "Spackler", model: "Swan 42 Club", phrf: 30,
+            lat: 41.4705, lon: -71.3610, sog: 7.3, cog: 198.0, heading: 200.0, is_own_ship: false,
+            starboard_tack: true, dtm: 1.38, vmc: 7.1, dist_delta_m: -180, corrected_delta_s: 38, status: "SAVING TIME", rank: 3 },
+          { mmsi: 367469000, sail_no: "USA 7201", name: "Bella Mente", model: "Maxi 72", phrf: -90,
+            lat: 41.4810, lon: -71.3520, sog: 9.4, cog: 201.0, heading: 203.0, is_own_ship: false,
+            starboard_tack: true, dtm: 0.72, vmc: 9.2, dist_delta_m: 780, corrected_delta_s: -15, status: "TIE", rank: 4 },
+          { mmsi: 368001200, sail_no: "US 26", name: "Courageous", model: "12-Metre", phrf: 12,
+            lat: 41.4680, lon: -71.3590, sog: 7.5, cog: 204.0, heading: 206.0, is_own_ship: false,
+            starboard_tack: true, dtm: 1.45, vmc: 7.3, dist_delta_m: -290, corrected_delta_s: 24, status: "SAVING TIME", rank: 5 },
+        ]
+      }
+    };
+
+    let currentVenue = localStorage.getItem('myc_venue') || 'manchester';
+    if (!REGATTA_VENUES[currentVenue]) currentVenue = 'manchester';
+
+    const DEFAULT_FLEET = REGATTA_VENUES[currentVenue].fleet;
 
     let state = {
-      twd: 10.0,
-      tws: 14.0,
-      course: {
-        pin: [42.5535, -70.7745],
-        rc: [42.5535, -70.7685],
-        windward: [42.5700, -70.7720],
-        leeward: [42.5450, -70.7720]
-      },
-      fleet: JSON.parse(localStorage.getItem('myc_custom_fleet')) || DEFAULT_FLEET
+      twd: REGATTA_VENUES[currentVenue].twd,
+      tws: REGATTA_VENUES[currentVenue].tws,
+      course: JSON.parse(JSON.stringify(REGATTA_VENUES[currentVenue].course)),
+      fleet: JSON.parse(localStorage.getItem(`myc_fleet_${currentVenue}`)) || JSON.parse(JSON.stringify(DEFAULT_FLEET))
     };
 
     // Mode Switching
@@ -1545,6 +1618,189 @@
       return Math.max(0.35, maxDist * 1.35);
     }
 
+    // Marine Chart Datasets (Official S-52 ENC Cartography for Manchester, MA & Newport, RI)
+    const VENUE_CHARTS = {
+      manchester: {
+        name: "Manchester Harbor & Salem Sound",
+        center: [42.5535, -70.7710],
+        islands: [
+          {
+            name: "HOUSE ISLAND",
+            coords: [
+              [42.5710, -70.7745], [42.5720, -70.7725], [42.5715, -70.7705],
+              [42.5695, -70.7695], [42.5680, -70.7715], [42.5685, -70.7740]
+            ]
+          },
+          {
+            name: "RAM ISLAND",
+            coords: [
+              [42.5655, -70.7680], [42.5660, -70.7665], [42.5645, -70.7655],
+              [42.5635, -70.7670]
+            ]
+          },
+          {
+            name: "LITTLE MISERY",
+            coords: [
+              [42.5545, -70.7980], [42.5550, -70.7950], [42.5530, -70.7940],
+              [42.5520, -70.7975]
+            ]
+          },
+          {
+            name: "GREAT MISERY",
+            coords: [
+              [42.5535, -70.7925], [42.5540, -70.7875], [42.5505, -70.7865],
+              [42.5480, -70.7895], [42.5495, -70.7935]
+            ]
+          },
+          {
+            name: "BAKERS ISLAND",
+            coords: [
+              [42.5395, -70.7885], [42.5400, -70.7830], [42.5355, -70.7815],
+              [42.5330, -70.7850], [42.5350, -70.7895]
+            ]
+          },
+          {
+            name: "PROCTOR PT / SHORE",
+            coords: [
+              [42.5740, -70.7900], [42.5750, -70.7820], [42.5765, -70.7760],
+              [42.5755, -70.7680], [42.5770, -70.7620], [42.5830, -70.7600],
+              [42.5850, -70.7950]
+            ]
+          }
+        ],
+        shoals: [
+          {
+            coords: [
+              [42.5730, -70.7770], [42.5735, -70.7680], [42.5670, -70.7675],
+              [42.5665, -70.7765]
+            ]
+          },
+          {
+            coords: [
+              [42.5525, -70.7690], [42.5530, -70.7630], [42.5490, -70.7620],
+              [42.5485, -70.7680]
+            ]
+          },
+          {
+            coords: [
+              [42.5560, -70.8010], [42.5565, -70.7840], [42.5470, -70.7840],
+              [42.5465, -70.8010]
+            ]
+          }
+        ],
+        soundings: [
+          { lat: 42.5630, lon: -70.7720, depth: 24 },
+          { lat: 42.5660, lon: -70.7750, depth: 16 },
+          { lat: 42.5580, lon: -70.7730, depth: 36 },
+          { lat: 42.5550, lon: -70.7760, depth: 42 },
+          { lat: 42.5510, lon: -70.7660, depth: 14 },
+          { lat: 42.5500, lon: -70.7750, depth: 52 },
+          { lat: 42.5430, lon: -70.7720, depth: 64 },
+          { lat: 42.5480, lon: -70.7800, depth: 48 },
+          { lat: 42.5380, lon: -70.7760, depth: 72 }
+        ],
+        buoys: [
+          { lat: 42.5620, lon: -70.7700, type: "green", label: 'G "1" Fl G 2.5s' },
+          { lat: 42.5500, lon: -70.7640, type: "red",   label: 'R "2" Fl R 4s Bell' },
+          { lat: 42.5670, lon: -70.7745, type: "can",   label: 'C "3"' },
+          { lat: 42.5520, lon: -70.7705, type: "nun",   label: 'N "4"' },
+          { lat: 42.5360, lon: -70.7860, type: "light", label: 'Bakers I. Light Fl 10s' }
+        ]
+      },
+      newport: {
+        name: "Newport Harbor & Narragansett Bay",
+        center: [41.4720, -71.3550],
+        islands: [
+          {
+            name: "NEWPORT / FORT ADAMS",
+            coords: [
+              [41.4550, -71.3550], [41.4620, -71.3630], [41.4750, -71.3580],
+              [41.4780, -71.3480], [41.4820, -71.3380], [41.4720, -71.3280],
+              [41.4550, -71.3320]
+            ]
+          },
+          {
+            name: "ROSE ISLAND",
+            coords: [
+              [41.4985, -71.3455], [41.4990, -71.3415], [41.4945, -71.3405],
+              [41.4940, -71.3445]
+            ]
+          },
+          {
+            name: "GOAT ISLAND",
+            coords: [
+              [41.4910, -71.3290], [41.4915, -71.3265], [41.4835, -71.3260],
+              [41.4830, -71.3285]
+            ]
+          },
+          {
+            name: "CONANICUT / JAMESTOWN",
+            coords: [
+              [41.4550, -71.3780], [41.4750, -71.3750], [41.5050, -71.3720],
+              [41.5150, -71.3700], [41.5150, -71.3950], [41.4550, -71.3950]
+            ]
+          }
+        ],
+        shoals: [
+          {
+            coords: [
+              [41.4580, -71.3700], [41.4585, -71.3580], [41.4480, -71.3570],
+              [41.4475, -71.3690]
+            ]
+          },
+          {
+            coords: [
+              [41.4650, -71.3680], [41.4660, -71.3600], [41.4600, -71.3590],
+              [41.4590, -71.3670]
+            ]
+          },
+          {
+            coords: [
+              [41.5010, -71.3480], [41.5015, -71.3380], [41.4920, -71.3370],
+              [41.4915, -71.3475]
+            ]
+          }
+        ],
+        soundings: [
+          { lat: 41.4650, lon: -71.3550, depth: 58 },
+          { lat: 41.4680, lon: -71.3620, depth: 34 },
+          { lat: 41.4740, lon: -71.3580, depth: 82 },
+          { lat: 41.4800, lon: -71.3560, depth: 98 },
+          { lat: 41.4850, lon: -71.3520, depth: 114 },
+          { lat: 41.4920, lon: -71.3480, depth: 42 },
+          { lat: 41.4540, lon: -71.3620, depth: 22 },
+          { lat: 41.4600, lon: -71.3650, depth: 28 },
+          { lat: 41.4780, lon: -71.3440, depth: 36 }
+        ],
+        buoys: [
+          { lat: 41.4520, lon: -71.3640, type: "red",   label: 'R "2" Fl R 4s Bell' },
+          { lat: 41.4620, lon: -71.3620, type: "green", label: 'G "3" Fl G 4s' },
+          { lat: 41.4760, lon: -71.3450, type: "can",   label: 'G "5" Gong' },
+          { lat: 41.4860, lon: -71.3350, type: "red",   label: 'R "6" Fl R 2.5s' },
+          { lat: 41.4620, lon: -71.3630, type: "light", label: 'Castle Hill Light' },
+          { lat: 41.4960, lon: -71.3430, type: "light", label: 'Rose Island Light' }
+        ]
+      }
+    };
+
+    let wmsImage = null;
+    let lastWmsKey = "";
+
+    function loadWmsTile(lat, lon, radiusNm) {
+      const spanM = Math.round(radiusNm * 1852 * 1.35);
+      const mercX = 6378137.0 * (lon * Math.PI / 180.0);
+      const mercY = 6378137.0 * Math.log(Math.tan(Math.PI / 4.0 + (lat * Math.PI / 360.0)));
+      const bbox = `${(mercX - spanM).toFixed(0)},${(mercY - spanM).toFixed(0)},${(mercX + spanM).toFixed(0)},${(mercY + spanM).toFixed(0)}`;
+      const key = `${bbox}_512_512`;
+      if (key === lastWmsKey) return;
+      lastWmsKey = key;
+
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => { wmsImage = img; };
+      img.src = `/api/chart_wms?bbox=${bbox}&width=512&height=512`;
+    }
+
     function project(lat, lon, ownLat, ownLon, headingDeg, w, h) {
       const mPerLat = 1852.0 * 60.0;
       const mPerLon = 1852.0 * 60.0 * Math.cos((ownLat * Math.PI) / 180.0);
@@ -1568,23 +1824,105 @@
     const canvas = document.getElementById('chartCanvas');
     const ctx = canvas.getContext('2d');
 
-    function resizeChart() {
-      if (canvas && canvas.clientWidth) {
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = canvas.clientWidth * dpr;
-        canvas.height = 340 * dpr;
-      }
-    }
+    function drawNavalChart(ctx, w, h, own, rotAngle) {
+      const isSun = document.body.classList.contains('sunlight-mode');
+      const chart = VENUE_CHARTS[currentVenue] || VENUE_CHARTS.manchester;
 
-    function drawChart() {
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-
-      ctx.fillStyle = "#0c121c";
+      // 1. Base Nautical Water
+      ctx.fillStyle = isSun ? "#d8ebf5" : "#060a12";
       ctx.fillRect(0, 0, w, h);
 
-      ctx.strokeStyle = "rgba(51, 65, 85, 0.4)";
+      // 2. NOAA WMS Chart Layer (if loaded)
+      if (wmsImage && wmsImage.complete && wmsImage.naturalWidth > 0) {
+        ctx.save();
+        ctx.globalAlpha = isSun ? 0.85 : 0.42;
+        ctx.drawImage(wmsImage, 0, 0, w, h);
+        ctx.restore();
+      }
+
+      // 3. Bathymetric Shallow Shoals (< 18-24 ft)
+      ctx.fillStyle = isSun ? "rgba(189, 228, 244, 0.7)" : "#0d2235";
+      ctx.strokeStyle = isSun ? "#72b6d6" : "#174468";
+      ctx.lineWidth = 1.2;
+      for (const s of chart.shoals) {
+        ctx.beginPath();
+        s.coords.forEach((c, idx) => {
+          const p = project(c[0], c[1], own.lat, own.lon, rotAngle, w, h);
+          if (idx === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // 4. Landmasses & Islands (S-52 Marine Standard Chart Buff)
+      ctx.fillStyle = isSun ? "#ded3a5" : "#172216";
+      ctx.strokeStyle = isSun ? "#7a6e42" : "#344b32";
+      ctx.lineWidth = 1.6;
+      for (const isl of chart.islands) {
+        ctx.beginPath();
+        isl.coords.forEach((c, idx) => {
+          const p = project(c[0], c[1], own.lat, own.lon, rotAngle, w, h);
+          if (idx === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        const p0 = project(isl.coords[0][0], isl.coords[0][1], own.lat, own.lon, rotAngle, w, h);
+        if (p0.x > 15 && p0.x < w - 15 && p0.y > 15 && p0.y < h - 15) {
+          ctx.fillStyle = isSun ? "#574a24" : "#6b8b68";
+          ctx.font = "bold 8.5px system-ui, sans-serif";
+          ctx.fillText(isl.name, p0.x - 16, p0.y);
+        }
+      }
+
+      // 5. Nautical Soundings (Depth Numbers)
+      ctx.fillStyle = isSun ? "#3a617c" : "#3b5b7a";
+      ctx.font = "italic 9px monospace";
+      for (const snd of chart.soundings) {
+        const p = project(snd.lat, snd.lon, own.lat, own.lon, rotAngle, w, h);
+        if (p.x > 10 && p.x < w - 10 && p.y > 10 && p.y < h - 10) {
+          ctx.fillText(`${snd.depth}`, p.x - 5, p.y + 3);
+        }
+      }
+
+      // 6. Navigation Buoys & Lighthouses
+      for (const b of chart.buoys) {
+        const p = project(b.lat, b.lon, own.lat, own.lon, rotAngle, w, h);
+        if (p.x < -20 || p.x > w + 20 || p.y < -20 || p.y > h + 20) continue;
+
+        if (b.type === "green" || b.type === "can") {
+          ctx.fillStyle = "#10b981";
+          ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
+          ctx.strokeStyle = "#000";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(p.x - 4, p.y - 4, 8, 8);
+        } else if (b.type === "red" || b.type === "nun") {
+          ctx.fillStyle = "#ef4444";
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y - 6); ctx.lineTo(p.x + 5, p.y + 4); ctx.lineTo(p.x - 5, p.y + 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = "#000";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        } else if (b.type === "light") {
+          ctx.fillStyle = "rgba(250, 204, 21, 0.35)";
+          ctx.beginPath(); ctx.arc(p.x, p.y, 9, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#facc15";
+          ctx.beginPath(); ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2); ctx.fill();
+        }
+
+        ctx.fillStyle = isSun ? "#0f172a" : "#cbd5e1";
+        ctx.font = "bold 8px monospace";
+        ctx.fillText(b.label, p.x + 7, p.y + 3);
+      }
+
+      // 7. Nautical Range Rings
+      ctx.strokeStyle = isSun ? "rgba(100, 116, 139, 0.25)" : "rgba(51, 65, 85, 0.4)";
       ctx.lineWidth = 1;
       const cx = w / 2, cy = h / 2;
       const rStep = (Math.min(w, h) * 0.42) / 2;
@@ -1592,6 +1930,28 @@
       ctx.arc(cx, cy, rStep, 0, Math.PI * 2);
       ctx.arc(cx, cy, rStep * 2, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    function drawChart() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const cssW = rect.width || 360;
+      const cssH = 340;
+
+      // Razor-sharp Retina canvas buffer scaling (zero bitmap artifacts)
+      const targetW = Math.round(cssW * dpr);
+      const targetH = Math.round(cssH * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // Scale 2D context to CSS logical pixels!
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+
+      ctx.clearRect(0, 0, cssW, cssH);
 
       const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
       const rotAngle = courseUp ? own.heading : 0;
@@ -1601,10 +1961,16 @@
         currentRadiusNm += (target - currentRadiusNm) * 0.08;
       }
 
-      // Course marks
-      const pin = project(state.course.pin[0], state.course.pin[1], own.lat, own.lon, rotAngle, w, h);
-      const rc  = project(state.course.rc[0], state.course.rc[1], own.lat, own.lon, rotAngle, w, h);
-      const ww  = project(state.course.windward[0], state.course.windward[1], own.lat, own.lon, rotAngle, w, h);
+      // Request background NOAA WMS chart if online
+      loadWmsTile(own.lat, own.lon, currentRadiusNm);
+
+      // 1. Draw Naval Chart (Base Layer)
+      drawNavalChart(ctx, cssW, cssH, own, rotAngle);
+
+      // 2. Course Marks
+      const pin = project(state.course.pin[0], state.course.pin[1], own.lat, own.lon, rotAngle, cssW, cssH);
+      const rc  = project(state.course.rc[0], state.course.rc[1], own.lat, own.lon, rotAngle, cssW, cssH);
+      const ww  = project(state.course.windward[0], state.course.windward[1], own.lat, own.lon, rotAngle, cssW, cssH);
 
       // Start Line
       ctx.strokeStyle = "#f43f5e";
@@ -1626,18 +1992,19 @@
       ctx.lineTo(ww.x, ww.y + 8); ctx.lineTo(ww.x - 7, ww.y);
       ctx.closePath(); ctx.fill();
 
-      ctx.fillStyle = "#f8fafc";
+      ctx.fillStyle = document.body.classList.contains('sunlight-mode') ? "#0f172a" : "#f8fafc";
       ctx.font = "bold 10px monospace";
       ctx.fillText("PIN", pin.x - 9, pin.y + 16);
       ctx.fillText("RC", rc.x - 7, rc.y + 20);
-      ctx.fillText("HOUSE IS.", ww.x - 24, ww.y - 12);
+      const markName = currentVenue === 'newport' ? "ROSE IS." : "HOUSE IS.";
+      ctx.fillText(markName, ww.x - 24, ww.y - 12);
 
       // Laylines
       const twdRel = courseUp ? state.twd - rotAngle : state.twd;
       const portLay = ((twdRel + 180 + 43) * Math.PI) / 180;
       const stbdLay = ((twdRel + 180 - 43) * Math.PI) / 180;
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.3)";
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = document.body.classList.contains('sunlight-mode') ? "rgba(100, 116, 139, 0.4)" : "rgba(148, 163, 184, 0.35)";
+      ctx.lineWidth = 1.4;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
       ctx.moveTo(ww.x, ww.y); ctx.lineTo(ww.x + Math.sin(portLay) * 400, ww.y - Math.cos(portLay) * 400);
@@ -1645,10 +2012,10 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Fleet Boats
+      // 3. Fleet Boats
       for (const b of state.fleet) {
-        const p = project(b.lat, b.lon, own.lat, own.lon, rotAngle, w, h);
-        if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) continue;
+        const p = project(b.lat, b.lon, own.lat, own.lon, rotAngle, cssW, cssH);
+        if (p.x < -30 || p.x > cssW + 30 || p.y < -30 || p.y > cssH + 30) continue;
 
         let col = "#38bdf8";
         if (!b.is_own_ship) {
@@ -1663,7 +2030,7 @@
         const effCog = courseUp ? (b.cog - rotAngle) : b.cog;
         const cogRad = (effCog * Math.PI) / 180;
         const vLen = b.sog * 10;
-        ctx.strokeStyle = "rgba(255,255,255,0.7)";
+        ctx.strokeStyle = document.body.classList.contains('sunlight-mode') ? "rgba(15, 23, 42, 0.7)" : "rgba(255, 255, 255, 0.7)";
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.moveTo(p.x, p.y);
@@ -1682,19 +2049,21 @@
         ctx.fill(); ctx.stroke();
         ctx.restore();
 
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = document.body.classList.contains('sunlight-mode') ? "#0f172a" : "#ffffff";
         ctx.font = "bold 10px sans-serif";
-        const tag = b.is_own_ship ? "★ KAHALA" : `${b.name}`;
+        const tag = b.is_own_ship ? `★ ${b.name.toUpperCase()}` : `${b.name}`;
         ctx.fillText(tag, p.x + 10, p.y - 4);
         ctx.font = "9px monospace";
-        ctx.fillStyle = "#cbd5e1";
+        ctx.fillStyle = document.body.classList.contains('sunlight-mode') ? "#475569" : "#cbd5e1";
         const sub = b.is_own_ship ? `${b.sog.toFixed(1)}k` : `${b.sog.toFixed(1)}k | ${b.corrected_delta_s > 0 ? '+' : ''}${Math.round(b.corrected_delta_s)}s`;
         ctx.fillText(sub, p.x + 10, p.y + 8);
       }
 
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = document.body.classList.contains('sunlight-mode') ? "#64748b" : "#94a3b8";
       ctx.font = "10px monospace";
-      ctx.fillText(`Scale: ${currentRadiusNm.toFixed(2)} nm ${autoZoom ? '(Auto)' : ''}`, 12, h - 12);
+      ctx.fillText(`Scale: ${currentRadiusNm.toFixed(2)} nm ${autoZoom ? '(Auto)' : ''}`, 12, cssH - 12);
+
+      ctx.restore();
 
       requestAnimationFrame(drawChart);
     }
@@ -2011,32 +2380,89 @@
       document.getElementById('interval-you').innerText = `★ ${own.name.toUpperCase()}`;
     }
 
+    function setVenue(venueId, syncServer = true) {
+      if (!REGATTA_VENUES[venueId]) venueId = 'manchester';
+      currentVenue = venueId;
+      localStorage.setItem('myc_venue', currentVenue);
+      const v = REGATTA_VENUES[currentVenue];
+
+      // Update header
+      const nameEl = document.getElementById('hdr-boat-name');
+      const subEl = document.getElementById('hdr-boat-sub');
+      const btnVenHdr = document.getElementById('btn-venue-hdr');
+      const badgeEl = document.getElementById('venue-badge');
+      const btnM = document.getElementById('btn-venue-manchester');
+      const btnN = document.getElementById('btn-venue-newport');
+
+      if (nameEl) nameEl.innerHTML = `<span>${v.boatName}</span> <span style="font-size:0.75rem; color:#38bdf8;">${v.sailNo}</span>`;
+      if (subEl) subEl.innerText = v.subtitle;
+      if (btnVenHdr) btnVenHdr.innerText = v.shortName;
+      if (badgeEl) badgeEl.innerText = v.shortName;
+      if (btnM) btnM.className = `marine-btn ${venueId === 'manchester' ? 'primary' : ''}`;
+      if (btnN) btnN.className = `marine-btn ${venueId === 'newport' ? 'primary' : ''}`;
+
+      // Reset state for new venue
+      state.twd = v.twd;
+      state.tws = v.tws;
+      state.course = JSON.parse(JSON.stringify(v.course));
+      const customKey = `myc_fleet_${currentVenue}`;
+      state.fleet = JSON.parse(localStorage.getItem(customKey)) || JSON.parse(JSON.stringify(v.fleet));
+
+      // Reset WMS cache key so it loads chart for the new venue
+      lastWmsKey = "";
+      wmsImage = null;
+
+      if (syncServer) {
+        fetch(`${serverBase}/api/race?venue=${currentVenue}`).catch(() => {});
+      }
+
+      updateHUD();
+      renderFleetList();
+      renderFleetManager();
+      initCalcTab();
+      computeLineBias();
+      if (syncServer) {
+        showToast(`📍 Venue: ${v.name}`);
+        playBeep(680, 0.2);
+      }
+    }
+
+    function cycleVenue() {
+      const next = currentVenue === 'manchester' ? 'newport' : 'manchester';
+      setVenue(next, true);
+    }
+
     async function pollServer() {
-      if (currentMode === 'http') {
+      if (currentMode === 'http' || currentMode === 'demo') {
         try {
           const endpoint = (serverBase || '') + '/api/race';
           const res = await fetch(endpoint);
           if (res.ok) {
             const data = await res.json();
+            if (data.venue && data.venue !== currentVenue) {
+              setVenue(data.venue, false);
+            }
             state.twd = data.twd;
             state.tws = data.tws;
             if (data.course) state.course = data.course;
             if (data.fleet) state.fleet = data.fleet;
 
-            isLiveConnected = true;
-            document.getElementById('status-dot').className = 'status-dot dot-live';
-            document.getElementById('status-label').innerText = 'Live HTTP';
+            if (currentMode === 'http') {
+              isLiveConnected = true;
+              document.getElementById('status-dot').className = 'status-dot dot-live';
+              document.getElementById('status-label').innerText = 'Live HTTP';
+            }
           } else {
             throw new Error();
           }
         } catch (e) {
-          isLiveConnected = false;
-          document.getElementById('status-dot').className = 'status-dot dot-demo';
-          document.getElementById('status-label').innerText = 'Autonomous';
+          if (currentMode === 'http') {
+            isLiveConnected = false;
+            document.getElementById('status-dot').className = 'status-dot dot-demo';
+            document.getElementById('status-label').innerText = 'Autonomous';
+          }
           stepAutonomous();
         }
-      } else if (currentMode === 'demo') {
-        stepAutonomous();
       }
 
       updateHUD();
@@ -2100,6 +2526,8 @@
       switchTab('tactics');
     }
 
+    // Initialize venue immediately
+    setVenue(currentVenue, false);
     setInterval(pollServer, 1000);
     requestAnimationFrame(drawChart);
   
