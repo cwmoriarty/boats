@@ -140,6 +140,87 @@
       margin-bottom: 8px;
     }
 
+    /* Configuration & Feature Flags Styles */
+    .config-section {
+      margin-bottom: 14px;
+    }
+    .config-section-title {
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #38bdf8;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .flag-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      background: #11161d;
+      border: 1px solid #1e2632;
+      border-radius: 6px;
+      margin-bottom: 6px;
+      gap: 12px;
+    }
+    .flag-info {
+      flex: 1;
+    }
+    .flag-title {
+      font-weight: 700;
+      font-size: 0.82rem;
+      color: #f1f5f9;
+    }
+    .flag-desc {
+      font-size: 0.7rem;
+      color: #7c8ba1;
+      margin-top: 2px;
+      line-height: 1.3;
+    }
+    .marine-switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+    .marine-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .marine-slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: #242f3d;
+      transition: .2s;
+      border-radius: 24px;
+      border: 1px solid #3b4959;
+    }
+    .marine-slider:before {
+      position: absolute;
+      content: "";
+      height: 16px;
+      width: 16px;
+      left: 3px;
+      bottom: 3px;
+      background-color: #94a3b8;
+      transition: .2s;
+      border-radius: 50%;
+    }
+    .marine-switch input:checked + .marine-slider {
+      background-color: #0284c7;
+      border-color: #38bdf8;
+    }
+    .marine-switch input:checked + .marine-slider:before {
+      transform: translateX(20px);
+      background-color: #ffffff;
+    }
+
     .tile-header {
       display: flex;
       justify-content: space-between;
@@ -715,6 +796,47 @@
       background: #0a0101 !important;
       filter: contrast(1.1) brightness(0.85);
     }
+    body.sunlight-mode .flag-row {
+      background: #ffffff !important;
+      border-color: #cbd5e1 !important;
+    }
+    body.sunlight-mode .flag-title {
+      color: #0f172a !important;
+    }
+    body.sunlight-mode .flag-desc {
+      color: #475569 !important;
+    }
+    body.sunlight-mode .marine-slider {
+      background-color: #e2e8f0 !important;
+      border-color: #94a3b8 !important;
+    }
+    body.nvis-mode .flag-row {
+      background: #140303 !important;
+      border-color: #450a0a !important;
+    }
+    body.nvis-mode .flag-title {
+      color: #ff3b30 !important;
+    }
+    body.nvis-mode .flag-desc {
+      color: #b91c1c !important;
+    }
+    body.nvis-mode .config-section-title {
+      color: #ff3b30 !important;
+    }
+    body.nvis-mode .marine-slider {
+      background-color: #2a0505 !important;
+      border-color: #7f1d1d !important;
+    }
+    body.nvis-mode .marine-slider:before {
+      background-color: #b91c1c !important;
+    }
+    body.nvis-mode .marine-switch input:checked + .marine-slider {
+      background-color: #991b1b !important;
+      border-color: #ff3b30 !important;
+    }
+    body.nvis-mode .marine-switch input:checked + .marine-slider:before {
+      background-color: #ff3b30 !important;
+    }
   </style>
 </head>
 <body>
@@ -727,48 +849,19 @@
         <span id="hdr-boat-name-txt">KAHALA</span>
         <span id="hdr-sail-no" style="font-size:0.75rem; color:#38bdf8; font-weight:700;">USA 228</span>
       </div>
-      <span id="hdr-boat-sub" class="boat-sub">Sabre 36-2 • PHRF 108 • Manchester, MA</span>
+      <span id="hdr-boat-sub" class="boat-sub">Sabre 36-2 • PHRF 108</span>
     </div>
     <div class="header-pills">
-      <button id="btn-venue-hdr" class="marine-pill" onclick="cycleVenue()" title="Switch Regatta Venue">
-        <svg class="icon-svg" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-        <span id="hdr-venue-txt">Manchester YC</span>
-      </button>
-      <button id="btn-sunlight" class="marine-pill" onclick="toggleSunlightMode()" title="Day/Night Glare Mode">
-        <span id="sunlight-icon-wrap"><svg class="icon-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg></span>
-        <span id="sunlight-lbl">Day Mode</span>
-      </button>
-      <button id="btn-voice-hdr" class="marine-pill" onclick="toggleVoiceCoach()" title="Tactical Voice Coach">
-        <span id="voice-icon-wrap"><svg class="icon-svg" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></span>
-        <span id="voice-hdr-lbl">Voice: OFF</span>
-      </button>
-      <button id="btn-wakelock" class="marine-pill active" onclick="toggleWakeLock()" title="Stay-Awake Screen">
-        <span id="wakelock-dot" class="status-dot dot-live"></span>
-        <svg class="icon-svg" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
-        <span id="wakelock-label">Awake: ON</span>
-      </button>
-      <button id="btn-status" class="marine-pill" onclick="switchTab('settings')" title="Telemetry Source">
+      <div id="btn-status" class="marine-pill" onclick="switchTab('config')" title="Telemetry Feed & Settings">
         <span id="status-dot" class="status-dot dot-demo"></span>
-        <span id="status-label">Sim Feed</span>
+        <span id="status-label">SIM FEED</span>
+      </div>
+      <button id="btn-hdr-config" class="marine-pill" onclick="switchTab('config')" title="System Configuration & Feature Flags">
+        <svg class="icon-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>CONFIG</span>
       </button>
     </div>
   </header>
-
-  <!-- Telemetry Source Bar -->
-  <div class="source-strip">
-    <button id="chip-demo" class="source-opt active" onclick="setMode('demo')">
-      <svg class="icon-svg" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-      <span>Sim Fleet</span>
-    </button>
-    <button id="chip-gps" class="source-opt" onclick="setMode('gps')">
-      <svg class="icon-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="10"/></svg>
-      <span>Phone GPS</span>
-    </button>
-    <button id="chip-http" class="source-opt" onclick="setMode('http')">
-      <svg class="icon-svg" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
-      <span>ESP32 HTTP</span>
-    </button>
-  </div>
 
   <!-- ==============================================================
        TAB 0: RAIL HUD (BIG NUMBERS)
@@ -778,7 +871,7 @@
     <!-- Boat Speed & Polar Target Tile -->
     <div class="tile">
       <div class="tile-header">
-        <span class="tile-lbl">Boat Speed &amp; Polar Target</span>
+        <span id="rail-speed-lbl" class="tile-lbl">Boat Speed</span>
         <span id="rail-tack-badge" class="tile-badge badge-stbd">Starboard</span>
       </div>
       <div class="hero-number-row">
@@ -786,7 +879,7 @@
           <span id="rail-val-sog" class="hero-num">6.5</span>
           <span class="hero-unit">KTS</span>
         </div>
-        <div class="hero-side">
+        <div id="rail-polar-wrap" class="hero-side" style="display:none;">
           <div style="display:flex; align-items:center; justify-content:flex-end; gap:6px;">
             <span id="rail-polar-delta" class="polar-delta-badge pos">+0.1 KT</span>
             <div id="rail-polar-pct" class="hero-side-val green">98%</div>
@@ -794,7 +887,7 @@
           <div id="rail-polar-sub" class="hero-side-sub">Target 6.6 KTS</div>
         </div>
       </div>
-      <div class="gauge-track">
+      <div id="rail-polar-gauge" class="gauge-track" style="display:none;">
         <div id="rail-polar-bar" class="gauge-bar" style="width: 98%;"></div>
         <div class="gauge-target-tick"></div>
       </div>
@@ -820,8 +913,8 @@
       </div>
     </div>
 
-    <!-- Wind Shift & Tactician Tile -->
-    <div class="tile">
+    <!-- Wind Shift & Tactician Tile (Feature Flag: wind_shift) -->
+    <div id="rail-shift-card" class="tile" style="display:none;">
       <div class="tile-header">
         <span class="tile-lbl">Wind Shift &amp; Tactician</span>
         <span id="rail-val-hdg" class="tile-badge badge-gray">HDG 332°</span>
@@ -860,8 +953,8 @@
     </div>
 
     <!-- Quick Rail Actions -->
-    <div class="action-grid">
-      <button class="marine-btn primary" onclick="syncGun()">
+    <div class="action-grid" id="rail-actions-grid">
+      <button id="btn-rail-sync" class="marine-btn primary" style="width:100%; justify-content:center; padding:12px; gap:8px;" onclick="syncGun()">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
           <circle cx="12" cy="13" r="8"/>
           <line x1="12" y1="9" x2="12" y2="13"/>
@@ -874,7 +967,7 @@
           <div id="rail-timer-sub" style="font-size:0.7rem; opacity:0.85; font-weight:normal;">04:32 to start</div>
         </div>
       </button>
-      <button id="btn-rail-voice" class="marine-btn" onclick="toggleVoiceCoach()">
+      <button id="btn-rail-voice" class="marine-btn" style="display:none;" onclick="toggleVoiceCoach()">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
           <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
           <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
@@ -1066,8 +1159,8 @@
       </div>
     </div>
 
-    <!-- Start Line Bias Ping Tool -->
-    <div class="tile">
+    <!-- Start Line Bias Ping Tool (Feature Flag: start_pinger) -->
+    <div id="start-pinger-card" class="tile" style="display:none;">
       <div class="tile-header">
         <span class="tile-lbl">Start Line Bias (GPS Ping Tool)</span>
         <span style="color:#38bdf8; font-size:0.7rem; font-weight:700;">GPS PING</span>
@@ -1102,43 +1195,189 @@
   </div>
 
   <!-- ==============================================================
-       TAB 5: SETTINGS & SENSORS
+       TAB 5: SYSTEM CONFIGURATION & FEATURE FLAGS
        ============================================================== -->
-  <div id="tab-settings" class="tab-pane" style="display:none;">
+  <div id="tab-config" class="tab-pane" style="display:none;">
+
+    <!-- Section 1: Feature Flags -->
     <div class="tile">
       <div class="tile-header">
-        <span class="tile-lbl">Telemetry &amp; Sensor Settings</span>
+        <span class="tile-lbl">Feature Flags &amp; Tactical Modules</span>
+        <span class="tile-badge badge-blue" id="flags-active-count">1 Active</span>
       </div>
-      <div style="display:flex; justify-content:space-between; align-items:center; background:#11161d; border:1px solid #1e2632; border-radius:5px; padding:10px 12px; margin-bottom:8px;">
+      <div style="font-size:0.72rem; color:#94a3b8; margin-bottom:10px;">
+        Enable only the tactical instruments required for your race to preserve cockpit clarity.
+      </div>
+
+      <!-- Flag: Laylines & Cones -->
+      <div class="flag-row">
+        <div class="flag-info">
+          <div class="flag-title">Tactical Laylines &amp; Tack Cones</div>
+          <div class="flag-desc">Project port and starboard laylines and shaded approach cones from active mark on chart</div>
+        </div>
+        <label class="marine-switch">
+          <input type="checkbox" id="flag-laylines" onchange="toggleFlag('laylines', this.checked)">
+          <span class="marine-slider"></span>
+        </label>
+      </div>
+
+      <!-- Flag: Tidal Current -->
+      <div class="flag-row">
+        <div class="flag-info">
+          <div class="flag-title">Tidal Current Vector (Set &amp; Drift)</div>
+          <div class="flag-desc">Calculate real-time current velocity vector and display direction arrow and speed on chart</div>
+        </div>
+        <label class="marine-switch">
+          <input type="checkbox" id="flag-tidal_current" onchange="toggleFlag('tidal_current', this.checked)">
+          <span class="marine-slider"></span>
+        </label>
+      </div>
+
+      <!-- Flag: CPA Warnings -->
+      <div class="flag-row">
+        <div class="flag-info">
+          <div class="flag-title">Collision Hazard Warning (CPA / TCPA)</div>
+          <div class="flag-desc">Highlight target vessels with projected CPA &lt; 0.25 nm and TCPA &lt; 15 min with hazard rings</div>
+        </div>
+        <label class="marine-switch">
+          <input type="checkbox" id="flag-cpa_warnings" onchange="toggleFlag('cpa_warnings', this.checked)">
+          <span class="marine-slider"></span>
+        </label>
+      </div>
+
+      <!-- Flag: Wind Shift Tracker -->
+      <div class="flag-row">
+        <div class="flag-info">
+          <div class="flag-title">Wind Shift &amp; Trend Meter</div>
+          <div class="flag-desc">Display 15-minute running median wind direction shift tracker and lift/header gauge on HUD</div>
+        </div>
+        <label class="marine-switch">
+          <input type="checkbox" id="flag-wind_shift" onchange="toggleFlag('wind_shift', this.checked)">
+          <span class="marine-slider"></span>
+        </label>
+      </div>
+
+      <!-- Flag: Polar Targets -->
+      <div class="flag-row">
+        <div class="flag-info">
+          <div class="flag-title">Polar Performance Target Speed</div>
+          <div class="flag-desc">Calculate theoretical boat speed from 2D polar matrix and show performance efficiency gauge</div>
+        </div>
+        <label class="marine-switch">
+          <input type="checkbox" id="flag-polars" onchange="toggleFlag('polars', this.checked)">
+          <span class="marine-slider"></span>
+        </label>
+      </div>
+
+      <!-- Flag: Tactical Voice Coach -->
+      <div class="flag-row">
+        <div class="flag-info">
+          <div class="flag-title">Tactical Voice Coach (Audio Alerts)</div>
+          <div class="flag-desc">Speech synthesized audio callouts for gun countdown, major wind shifts, and collision hazards</div>
+        </div>
+        <label class="marine-switch">
+          <input type="checkbox" id="flag-voice_coach" onchange="toggleFlag('voice_coach', this.checked)">
+          <span class="marine-slider"></span>
+        </label>
+      </div>
+
+      <!-- Flag: Start Line Pinger -->
+      <div class="flag-row">
+        <div class="flag-info">
+          <div class="flag-title">Start Line GPS Pinger Tools</div>
+          <div class="flag-desc">Show interactive Ping RC and Ping Pin mark calibration buttons in Start view</div>
+        </div>
+        <label class="marine-switch">
+          <input type="checkbox" id="flag-start_pinger" onchange="toggleFlag('start_pinger', this.checked)">
+          <span class="marine-slider"></span>
+        </label>
+      </div>
+
+      <!-- Flag: Handicap Calculator -->
+      <div class="flag-row">
+        <div class="flag-info">
+          <div class="flag-title">Handicap What-If Calculator Tab</div>
+          <div class="flag-desc">Reveal dedicated standalone handicap calculator tab in bottom navigation</div>
+        </div>
+        <label class="marine-switch">
+          <input type="checkbox" id="flag-calculator" onchange="toggleFlag('calculator', this.checked)">
+          <span class="marine-slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Section 2: Display & Lighting Modes -->
+    <div class="tile">
+      <div class="tile-header">
+        <span class="tile-lbl">Display &amp; Night Vision</span>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-bottom:10px;">
+        <button id="btn-theme-dark" class="marine-btn primary" onclick="setThemeMode('dark')">
+          <div style="font-weight:700; font-size:0.75rem;">Dark Cockpit</div>
+          <div style="font-size:0.65rem; color:#94a3b8;">Standard</div>
+        </button>
+        <button id="btn-theme-sunlight" class="marine-btn" onclick="setThemeMode('sunlight')">
+          <div style="font-weight:700; font-size:0.75rem;">Sunlight</div>
+          <div style="font-size:0.65rem; color:#94a3b8;">High Contrast</div>
+        </button>
+        <button id="btn-theme-nvis" class="marine-btn" onclick="setThemeMode('nvis')">
+          <div style="font-weight:700; font-size:0.75rem;">Red NVIS</div>
+          <div style="font-size:0.65rem; color:#94a3b8;">Night Vision</div>
+        </button>
+      </div>
+
+      <div class="flag-row" style="margin-bottom:0;">
+        <div class="flag-info">
+          <div class="flag-title">Keep Screen Awake (Wake Lock)</div>
+          <div class="flag-desc">Prevent phone display from dimming or sleeping while racing</div>
+        </div>
+        <label class="marine-switch">
+          <input type="checkbox" id="cfg-wakelock" onchange="toggleWakeLockConfig(this.checked)">
+          <span class="marine-slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Section 3: Telemetry & Positioning Source -->
+    <div class="tile">
+      <div class="tile-header">
+        <span class="tile-lbl">Telemetry &amp; Positioning Source</span>
+        <span id="cfg-telemetry-badge" class="marine-pill active" style="font-size:0.65rem;">Simulated Fleet</span>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-bottom:10px;">
+        <button id="btn-src-demo" class="marine-btn primary" onclick="setSourceMode('demo')">
+          <svg class="icon-svg" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <div style="font-weight:700; font-size:0.75rem;">Sim Fleet</div>
+        </button>
+        <button id="btn-src-gps" class="marine-btn" onclick="setSourceMode('gps')">
+          <svg class="icon-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="10"/></svg>
+          <div style="font-weight:700; font-size:0.75rem;">Device GPS</div>
+        </button>
+        <button id="btn-src-http" class="marine-btn" onclick="setSourceMode('http')">
+          <svg class="icon-svg" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+          <div style="font-weight:700; font-size:0.75rem;">ESP32 HTTP</div>
+        </button>
+      </div>
+
+      <div id="cfg-gps-status-box" style="display:flex; justify-content:space-between; align-items:center; background:#11161d; border:1px solid #1e2632; border-radius:5px; padding:10px 12px; margin-bottom:8px;">
         <div>
-          <div style="font-weight:700; font-size:0.85rem;">Phone GPS Sensor</div>
+          <div style="font-weight:700; font-size:0.82rem;">Phone Device GPS Sensor</div>
           <div id="gps-sensor-status" style="font-size:0.72rem; color:#7c8ba1;">GPS Idle (Off)</div>
         </div>
         <button id="btn-toggle-gps" class="marine-pill active" onclick="toggleGPS()">Enable GPS</button>
       </div>
 
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px;">
-        <button class="marine-btn" onclick="toggleWakeLock()">
-          <svg class="icon-svg" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
-          <span>Screen Stay-Awake</span>
-        </button>
-        <button class="marine-btn" onclick="testVoiceCoach()">
-          <svg class="icon-svg" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-          <span>Test Voice Audio</span>
-        </button>
-      </div>
-
       <div class="form-group" style="margin-top:6px;">
-        <label class="form-lbl">ESP32 Server URL (Optional)</label>
+        <label class="form-lbl">ESP32 / NMEA Server URL (Optional)</label>
         <input id="inp-server-url" type="text" class="form-input" placeholder="http://192.168.4.1 or :8088">
         <button class="marine-btn primary" style="width:100%; justify-content:center; margin-top:6px; padding:9px;" onclick="saveServerUrl()">Connect</button>
       </div>
     </div>
 
-    <!-- Regatta Venue / Mode Selector -->
+    <!-- Section 4: Regatta Venue -->
     <div class="tile">
       <div class="tile-header">
-        <span class="tile-lbl">Regatta Venue &amp; Live AIS Mode</span>
+        <span class="tile-lbl">Regatta Venue &amp; Local Waters</span>
         <span id="venue-badge" class="marine-pill active" style="font-size:0.65rem;">Manchester YC</span>
       </div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
@@ -1159,7 +1398,7 @@
       </div>
     </div>
 
-    <!-- Fleet Manager -->
+    <!-- Section 5: Fleet Scratch Sheet Manager -->
     <div class="tile">
       <div class="tile-header">
         <span class="tile-lbl">Manage Regatta Fleet</span>
@@ -1171,7 +1410,7 @@
       <div id="manage-fleet-list"></div>
     </div>
 
-    <div style="text-align:center; margin-top:8px;">
+    <div style="text-align:center; margin-top:8px; margin-bottom:16px;">
       <a href="/" style="color:#38bdf8; text-decoration:none; font-size:0.8rem; font-weight:700;">Open 800×800 Cockpit Simulator ↗</a>
     </div>
   </div>
@@ -1180,41 +1419,41 @@
        BOTTOM NAVIGATION BAR
        ============================================================== -->
   <nav class="bottom-nav">
-    <button class="nav-tab active" onclick="switchTab('rail')">
+    <button class="nav-tab active" id="tab-btn-rail" onclick="switchTab('rail')">
       <span class="tab-icon">
         <svg viewBox="0 0 24 24"><path d="M12 2v4M4.93 4.93l2.83 2.83M2 12h4M20 12h2M16.24 7.76l2.83-2.83"/><path d="M3.5 17.5A9.97 9.97 0 0 1 2 12c0-5.52 4.48-10 10-10s10 4.48 10 10c0 2.05-.62 3.96-1.68 5.5"/><line x1="12" y1="12" x2="16.5" y2="8.5"/><circle cx="12" cy="12" r="2"/></svg>
       </span>
       <span>HUD</span>
     </button>
-    <button class="nav-tab" onclick="switchTab('tactics')">
+    <button class="nav-tab" id="tab-btn-tactics" onclick="switchTab('tactics')">
       <span class="tab-icon">
         <svg viewBox="0 0 24 24"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
       </span>
       <span>Chart</span>
     </button>
-    <button class="nav-tab" onclick="switchTab('leaderboard')">
+    <button class="nav-tab" id="tab-btn-leaderboard" onclick="switchTab('leaderboard')">
       <span class="tab-icon">
         <svg viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
       </span>
       <span>Fleet</span>
     </button>
-    <button class="nav-tab" onclick="switchTab('calc')">
+    <button id="nav-tab-calc" class="nav-tab" style="display:none;" onclick="switchTab('calc')">
       <span class="tab-icon">
         <svg viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="16" y1="14" x2="16" y2="18"/><path d="M16 10h.01M12 10h.01M8 10h.01M12 14h.01M8 14h.01M12 18h.01M8 18h.01"/></svg>
       </span>
       <span>Calc</span>
     </button>
-    <button class="nav-tab" onclick="switchTab('start')">
+    <button class="nav-tab" id="tab-btn-start" onclick="switchTab('start')">
       <span class="tab-icon">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="13" x2="15" y2="15"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="10" y1="2" x2="14" y2="2"/></svg>
       </span>
       <span>Start</span>
     </button>
-    <button class="nav-tab" onclick="switchTab('settings')">
+    <button class="nav-tab" id="tab-btn-config" onclick="switchTab('config')">
       <span class="tab-icon">
-        <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </span>
-      <span>Setup</span>
+      <span>Config</span>
     </button>
   </nav>
 
@@ -1249,6 +1488,7 @@
 
     let activeTab = 'rail';
     let sunlightMode = false;
+    let nvisMode = false;
     let wakeLock = null;
     let wakeLockActive = false;
     let voiceEnabled = false;
@@ -1268,6 +1508,154 @@
     let audioCtx = null;
     let gpsWatchId = null;
     let gpsActive = false;
+
+    // Feature Flags & Configuration State
+    const DEFAULT_CONFIG = {
+      flags: {
+        laylines: true,
+        tidal_current: false,
+        cpa_warnings: false,
+        wind_shift: false,
+        polars: false,
+        voice_coach: false,
+        start_pinger: false,
+        calculator: false
+      },
+      theme: 'dark',
+      wake_lock: true,
+      source: 'demo',
+      venue: 'manchester'
+    };
+
+    let appConfig = loadAppConfig();
+
+    function loadAppConfig() {
+      let cfg = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+      const saved = localStorage.getItem('marine_config');
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          cfg = Object.assign({}, DEFAULT_CONFIG, parsed, {
+            flags: Object.assign({}, DEFAULT_CONFIG.flags, parsed.flags || {})
+          });
+        } catch(e) {}
+      }
+      return cfg;
+    }
+
+    function saveAppConfig() {
+      localStorage.setItem('marine_config', JSON.stringify(appConfig));
+      fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(appConfig)
+      }).catch(() => {});
+    }
+
+    function toggleFlag(flagName, enabled) {
+      appConfig.flags[flagName] = !!enabled;
+      saveAppConfig();
+      applyConfig();
+      showToast(`[FLAG] ${flagName.replace('_', ' ').toUpperCase()}: ${enabled ? 'ON' : 'OFF'}`);
+    }
+
+    function setThemeMode(theme) {
+      appConfig.theme = theme;
+      saveAppConfig();
+      applyConfig();
+      showToast(`[THEME] ${theme.toUpperCase()} Mode Active`);
+    }
+
+    function setSourceMode(source) {
+      appConfig.source = source;
+      saveAppConfig();
+      setMode(source);
+      applyConfig();
+    }
+
+    function toggleWakeLockConfig(enabled) {
+      appConfig.wake_lock = !!enabled;
+      saveAppConfig();
+      if (enabled) requestWakeLock();
+      else releaseWakeLock();
+      applyConfig();
+    }
+
+    function applyConfig() {
+      const flags = appConfig.flags;
+
+      // Update checkboxes in config UI
+      for (const [k, v] of Object.entries(flags)) {
+        const chk = document.getElementById(`flag-${k}`);
+        if (chk) chk.checked = !!v;
+      }
+
+      // Update Active Flags count badge
+      const activeCount = Object.values(flags).filter(Boolean).length;
+      const cntEl = document.getElementById('flags-active-count');
+      if (cntEl) cntEl.textContent = `${activeCount} Active`;
+
+      // 1. Polar target elements
+      const polarWrap = document.getElementById('rail-polar-wrap');
+      const polarGauge = document.getElementById('rail-polar-gauge');
+      const speedLbl = document.getElementById('rail-speed-lbl');
+      if (polarWrap) polarWrap.style.display = flags.polars ? 'block' : 'none';
+      if (polarGauge) polarGauge.style.display = flags.polars ? 'block' : 'none';
+      if (speedLbl) speedLbl.textContent = flags.polars ? 'Boat Speed & Polar Target' : 'Boat Speed';
+
+      // 2. Wind Shift card
+      const shiftCard = document.getElementById('rail-shift-card');
+      if (shiftCard) shiftCard.style.display = flags.wind_shift ? 'block' : 'none';
+
+      // 3. Voice Coach elements
+      const voiceBtn = document.getElementById('btn-rail-voice');
+      const syncBtn = document.getElementById('btn-rail-sync');
+      if (voiceBtn) voiceBtn.style.display = flags.voice_coach ? 'flex' : 'none';
+      if (syncBtn) syncBtn.style.width = flags.voice_coach ? 'auto' : '100%';
+      voiceEnabled = !!flags.voice_coach;
+
+      // 4. Start Line Pinger card
+      const pingerCard = document.getElementById('start-pinger-card');
+      if (pingerCard) pingerCard.style.display = flags.start_pinger ? 'block' : 'none';
+
+      // 5. Calculator Tab in nav
+      const calcNav = document.getElementById('nav-tab-calc');
+      if (calcNav) calcNav.style.display = flags.calculator ? 'flex' : 'none';
+      if (!flags.calculator && activeTab === 'calc') {
+        switchTab('rail');
+      }
+
+      // 6. Theme classes
+      document.body.classList.remove('sunlight-mode', 'nvis-mode');
+      if (appConfig.theme === 'sunlight') document.body.classList.add('sunlight-mode');
+      if (appConfig.theme === 'nvis') document.body.classList.add('nvis-mode');
+
+      // Theme buttons in config
+      ['dark', 'sunlight', 'nvis'].forEach(t => {
+        const btn = document.getElementById(`btn-theme-${t}`);
+        if (btn) btn.classList.toggle('primary', appConfig.theme === t);
+      });
+
+      // WakeLock switch in config
+      const wlChk = document.getElementById('cfg-wakelock');
+      if (wlChk) wlChk.checked = !!appConfig.wake_lock;
+
+      // Source buttons in config
+      ['demo', 'gps', 'http'].forEach(s => {
+        const btn = document.getElementById(`btn-src-${s}`);
+        if (btn) btn.classList.toggle('primary', currentMode === s);
+      });
+
+      const badge = document.getElementById('cfg-telemetry-badge');
+      if (badge) {
+        badge.textContent = currentMode === 'gps' ? 'Phone GPS' : currentMode === 'http' ? 'ESP32 HTTP' : 'Simulated Fleet';
+      }
+
+      // Redraw canvas if tactics is open
+      if (activeTab === 'tactics') {
+        drawChart();
+      }
+    }
 
     // Multi-Venue Regatta Fleet State (Manchester, MA & Newport, RI)
     const REGATTA_VENUES = {
@@ -1356,23 +1744,31 @@
     // Mode Switching
     function setMode(mode) {
       currentMode = mode;
-      document.getElementById('chip-gps').classList.toggle('active', mode === 'gps');
-      document.getElementById('chip-http').classList.toggle('active', mode === 'http');
-      document.getElementById('chip-demo').classList.toggle('active', mode === 'demo');
+      appConfig.source = mode;
+      ['demo', 'gps', 'http'].forEach(s => {
+        const btn = document.getElementById(`btn-src-${s}`);
+        if (btn) btn.classList.toggle('primary', mode === s);
+      });
 
+      const badge = document.getElementById('cfg-telemetry-badge');
       if (mode === 'gps') {
         enablePhoneGPS();
         document.getElementById('status-dot').className = 'status-dot dot-gps';
         document.getElementById('status-label').innerText = 'Phone GPS';
+        if (badge) badge.textContent = 'Phone GPS';
         showToast('[GPS] Smartphone GPS & Compass Active');
       } else if (mode === 'http') {
         disablePhoneGPS();
         pollServer();
+        document.getElementById('status-dot').className = 'status-dot dot-live';
+        document.getElementById('status-label').innerText = 'ESP32 Live';
+        if (badge) badge.textContent = 'ESP32 Live';
         showToast('[HTTP] ESP32 Telemetry Feed Active');
       } else {
         disablePhoneGPS();
         document.getElementById('status-dot').className = 'status-dot dot-demo';
-        document.getElementById('status-label').innerText = 'Autonomous';
+        document.getElementById('status-label').innerText = 'Sim Feed';
+        if (badge) badge.textContent = 'Simulated Fleet';
         showToast('[SIM] Autonomous Regatta Fleet Active');
       }
     }
@@ -1495,14 +1891,15 @@
 
     // Navigation Tabs
     function switchTab(name) {
+      if (name === 'settings') name = 'config';
       activeTab = name;
       document.querySelectorAll('.tab-pane').forEach(el => el.style.display = 'none');
       const target = document.getElementById(`tab-${name}`);
       if (target) target.style.display = 'block';
 
-      const tabs = ['rail', 'tactics', 'leaderboard', 'calc', 'start', 'settings'];
-      document.querySelectorAll('.nav-tab').forEach((el, idx) => {
-        el.classList.toggle('active', tabs[idx] === name);
+      ['rail', 'tactics', 'leaderboard', 'calc', 'start', 'config'].forEach(tabId => {
+        const btn = document.getElementById(`tab-btn-${tabId}`);
+        if (btn) btn.classList.toggle('active', tabId === name);
       });
 
       if (name === 'rail') updateRailHUD();
@@ -1513,7 +1910,10 @@
         updateTimerDisplay();
         computeLineBias();
       }
-      if (name === 'settings') renderFleetManager();
+      if (name === 'config') {
+        applyConfig();
+        renderFleetManager();
+      }
       playBeep(520, 0.08);
     }
 
@@ -1582,7 +1982,6 @@
     }, { once: true });
 
     /* Marine Lighting 3-Mode Cycle: Dark -> Sunlight -> Red NVIS -> Dark */
-    let nvisMode = false;
     function toggleSunlightMode() {
       const btn = document.getElementById('btn-sunlight');
       if (document.body.classList.contains('sunlight-mode')) {
@@ -2293,42 +2692,44 @@
       const markName = currentVenue === 'newport' ? "ROSE IS." : "HOUSE IS.";
       ctx.fillText(markName, ww.x - 24, ww.y - 12);
 
-      // Laylines & Tacking Cones
-      const twdRel = courseUp ? state.twd - rotAngle : state.twd;
-      const optTwa = (state.polars && state.polars.opt_upwind_twa) ? state.polars.opt_upwind_twa : 42;
-      const portLay = ((twdRel + 180 + optTwa) * Math.PI) / 180;
-      const stbdLay = ((twdRel + 180 - optTwa) * Math.PI) / 180;
+      // Laylines & Tacking Cones (Feature Flag: laylines)
+      if (appConfig.flags.laylines) {
+        const twdRel = courseUp ? state.twd - rotAngle : state.twd;
+        const optTwa = (state.polars && state.polars.opt_upwind_twa) ? state.polars.opt_upwind_twa : 42;
+        const portLay = ((twdRel + 180 + optTwa) * Math.PI) / 180;
+        const stbdLay = ((twdRel + 180 - optTwa) * Math.PI) / 180;
 
-      // Translucent tack cone
-      ctx.save();
-      ctx.fillStyle = document.body.classList.contains('sunlight-mode') ? "rgba(16, 185, 129, 0.08)" : "rgba(16, 185, 129, 0.12)";
-      ctx.beginPath();
-      ctx.moveTo(ww.x, ww.y);
-      ctx.lineTo(ww.x + Math.sin(portLay) * 450, ww.y - Math.cos(portLay) * 450);
-      ctx.lineTo(ww.x + Math.sin(stbdLay) * 450, ww.y - Math.cos(stbdLay) * 450);
-      ctx.closePath();
-      ctx.fill();
+        // Translucent tack cone
+        ctx.save();
+        ctx.fillStyle = document.body.classList.contains('sunlight-mode') ? "rgba(16, 185, 129, 0.08)" : "rgba(16, 185, 129, 0.12)";
+        ctx.beginPath();
+        ctx.moveTo(ww.x, ww.y);
+        ctx.lineTo(ww.x + Math.sin(portLay) * 450, ww.y - Math.cos(portLay) * 450);
+        ctx.lineTo(ww.x + Math.sin(stbdLay) * 450, ww.y - Math.cos(stbdLay) * 450);
+        ctx.closePath();
+        ctx.fill();
 
-      // Port layline ray (reddish)
-      ctx.strokeStyle = document.body.classList.contains('sunlight-mode') ? "rgba(239, 68, 68, 0.65)" : "rgba(248, 113, 113, 0.6)";
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      ctx.moveTo(ww.x, ww.y);
-      ctx.lineTo(ww.x + Math.sin(portLay) * 450, ww.y - Math.cos(portLay) * 450);
-      ctx.stroke();
+        // Port layline ray (reddish)
+        ctx.strokeStyle = document.body.classList.contains('sunlight-mode') ? "rgba(239, 68, 68, 0.65)" : "rgba(248, 113, 113, 0.6)";
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(ww.x, ww.y);
+        ctx.lineTo(ww.x + Math.sin(portLay) * 450, ww.y - Math.cos(portLay) * 450);
+        ctx.stroke();
 
-      // Starboard layline ray (greenish)
-      ctx.strokeStyle = document.body.classList.contains('sunlight-mode') ? "rgba(16, 185, 129, 0.65)" : "rgba(52, 211, 153, 0.6)";
-      ctx.beginPath();
-      ctx.moveTo(ww.x, ww.y);
-      ctx.lineTo(ww.x + Math.sin(stbdLay) * 450, ww.y - Math.cos(stbdLay) * 450);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
+        // Starboard layline ray (greenish)
+        ctx.strokeStyle = document.body.classList.contains('sunlight-mode') ? "rgba(16, 185, 129, 0.65)" : "rgba(52, 211, 153, 0.6)";
+        ctx.beginPath();
+        ctx.moveTo(ww.x, ww.y);
+        ctx.lineTo(ww.x + Math.sin(stbdLay) * 450, ww.y - Math.cos(stbdLay) * 450);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
 
-      // Tidal current vector indicator
-      if (state.current && state.current.drift > 0.05) {
+      // Tidal current vector indicator (Feature Flag: tidal_current)
+      if (appConfig.flags.tidal_current && state.current && state.current.drift > 0.05) {
         ctx.save();
         const curAngle = courseUp ? (state.current.set - rotAngle) : state.current.set;
         const curRad = (curAngle * Math.PI) / 180.0;
@@ -2350,8 +2751,8 @@
         const p = project(b.lat, b.lon, own.lat, own.lon, rotAngle, cssW, cssH);
         if (p.x < -30 || p.x > cssW + 30 || p.y < -30 || p.y > cssH + 30) continue;
 
-        // Collision Hazard Warning Ring
-        if (b.is_collision_hazard) {
+        // Collision Hazard Warning Ring (Feature Flag: cpa_warnings)
+        if (appConfig.flags.cpa_warnings && b.is_collision_hazard) {
           ctx.save();
           ctx.strokeStyle = "#ef4444";
           ctx.lineWidth = 2.0;
@@ -2440,7 +2841,7 @@
         const rowClass = b.is_own_ship ? 'class="own-ship"' : "";
 
         let badgeHtml = '';
-        if (b.is_collision_hazard) {
+        if (appConfig.flags.cpa_warnings && b.is_collision_hazard) {
           badgeHtml += ` <span style="background:#450a0a; border:1px solid #ef4444; color:#ef4444; border-radius:3px; padding:1px 4px; font-size:0.65rem; font-weight:700;">CPA ${b.cpa_nm}nm</span>`;
         }
         if (b.is_live) {
@@ -2893,6 +3294,15 @@
 
     // Initialize venue immediately
     setVenue(currentVenue, false);
+    applyConfig();
+    fetch('/api/config')
+      .then(r => r.json())
+      .then(serverCfg => {
+        if (serverCfg && serverCfg.flags) {
+          appConfig.flags = Object.assign({}, appConfig.flags, serverCfg.flags);
+          applyConfig();
+        }
+      }).catch(() => {});
     setInterval(pollServer, 1000);
     requestAnimationFrame(drawChart);
   

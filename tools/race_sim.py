@@ -970,11 +970,50 @@ class AisDecoder:
                     self.callback(mmsi=mmsi, name=vessel_name, lat=None, lon=None, sog=None, cog=None, heading=None)
 
 
+SERVER_CONFIG = {
+    "flags": {
+        "laylines": True,
+        "tidal_current": False,
+        "cpa_warnings": False,
+        "wind_shift": False,
+        "polars": False,
+        "voice_coach": False,
+        "start_pinger": False,
+        "calculator": False
+    },
+    "display": {
+        "theme": "dark",
+        "ribbon_format": 1,
+        "wake_lock": True
+    },
+    "telemetry": {
+        "source": "demo",
+        "venue": "manchester"
+    }
+}
+
+
 class WebHandler(http.server.BaseHTTPRequestHandler):
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         clean_path = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
+
+        if clean_path == "/api/config":
+            data = json.dumps(SERVER_CONFIG).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(data)
+            return
 
         if clean_path == "/api/race":
             if "venue" in qs:
@@ -1115,6 +1154,31 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         clean_path = parsed.path
+
+        if clean_path == "/api/config":
+            length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(length).decode("utf-8", errors="replace")
+            try:
+                updates = json.loads(body) if body else {}
+                if "flags" in updates and isinstance(updates["flags"], dict):
+                    SERVER_CONFIG["flags"].update(updates["flags"])
+                if "display" in updates and isinstance(updates["display"], dict):
+                    SERVER_CONFIG["display"].update(updates["display"])
+                if "telemetry" in updates and isinstance(updates["telemetry"], dict):
+                    SERVER_CONFIG["telemetry"].update(updates["telemetry"])
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "ok", "config": SERVER_CONFIG}).encode("utf-8"))
+                return
+            except Exception as e:
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8"))
+                return
 
         if clean_path == "/api/ingest_nmea":
             length = int(self.headers.get("Content-Length", 0))

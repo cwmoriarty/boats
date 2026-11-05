@@ -220,6 +220,91 @@
     .dot-red    { background: #ef4444; }
     .dot-yellow { background: #f59e0b; }
 
+    /* Configuration Modal & Feature Flag Switches */
+    .flag-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 12px;
+      background: #0c1017;
+      border: 1px solid #1e2632;
+      border-radius: 6px;
+      margin-bottom: 6px;
+      gap: 12px;
+    }
+    .flag-info { flex: 1; text-align: left; }
+    .flag-title { font-weight: 700; font-size: 0.8rem; color: #f1f5f9; }
+    .flag-desc { font-size: 0.68rem; color: #7c8ba1; margin-top: 2px; line-height: 1.3; }
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 42px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: #242f3d;
+      transition: .2s;
+      border-radius: 22px;
+      border: 1px solid #3b4959;
+    }
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 16px;
+      width: 16px;
+      left: 2px;
+      bottom: 2px;
+      background-color: #94a3b8;
+      transition: .2s;
+      border-radius: 50%;
+    }
+    input:checked + .slider {
+      background-color: #0284c7;
+      border-color: #38bdf8;
+    }
+    input:checked + .slider:before {
+      transform: translateX(20px);
+      background-color: #ffffff;
+    }
+
+    /* Red NVIS Night Vision Mode */
+    body.nvis-mode {
+      background-color: #0b0101 !important;
+      color: #ff2828 !important;
+    }
+    body.nvis-mode .simulator-container {
+      background: #000000 !important;
+      border-color: #3b0505 !important;
+    }
+    body.nvis-mode .controls-bar,
+    body.nvis-mode .legend,
+    body.nvis-mode .overlay-modal {
+      background: #140303 !important;
+      border-color: #380808 !important;
+      color: #ff3333 !important;
+    }
+    body.nvis-mode .btn-ctrl {
+      background: #180303 !important;
+      border-color: #4a0a0a !important;
+      color: #ff3333 !important;
+    }
+    body.nvis-mode .btn-ctrl.active {
+      background: #991b1b !important;
+      border-color: #ff3b30 !important;
+      color: #ffffff !important;
+    }
+    body.nvis-mode .flag-row {
+      background: #100202 !important;
+      border-color: #3b0505 !important;
+    }
+    body.nvis-mode .flag-title { color: #ff3b30 !important; }
+    body.nvis-mode .flag-desc { color: #b91c1c !important; }
+
     /* Day / Sunlight Mode */
     body.sunlight-mode {
       background-color: #f4f6f8 !important;
@@ -303,25 +388,117 @@
         </div>
       </div>
     </div>
+
+    <!-- System Configuration & Feature Flags Modal -->
+    <div id="modal-config" class="overlay-modal" style="max-width:540px;">
+      <div class="modal-header">
+        <div class="modal-title">System Configuration &amp; Feature Flags</div>
+        <button class="btn-close" onclick="closeModals()" aria-label="Close"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+      </div>
+      <div class="config-modal-body" style="padding:16px 20px; max-height:500px; overflow-y:auto;">
+        
+        <!-- Feature Flags Group -->
+        <div style="font-size:0.75rem; font-weight:800; color:#38bdf8; text-transform:uppercase; margin-bottom:8px; letter-spacing:0.05em;">Tactical Feature Flags</div>
+        
+        <div class="flag-row">
+          <div class="flag-info">
+            <div class="flag-title">Tactical Laylines &amp; Tack Cones</div>
+            <div class="flag-desc">Render port &amp; starboard laylines and shaded approach cones on chart</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="idx-flag-laylines" onchange="setIdxFlag('laylines', this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="flag-row">
+          <div class="flag-info">
+            <div class="flag-title">Tidal Stream Vector (Set &amp; Drift)</div>
+            <div class="flag-desc">Calculate real-time current velocity vector and show chart arrow</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="idx-flag-tidal_current" onchange="setIdxFlag('tidal_current', this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="flag-row">
+          <div class="flag-info">
+            <div class="flag-title">Collision Hazard Warning (CPA / TCPA)</div>
+            <div class="flag-desc">Highlight target vessels with projected CPA &lt; 0.25 nm with warning rings</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="idx-flag-cpa_warnings" onchange="setIdxFlag('cpa_warnings', this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="flag-row">
+          <div class="flag-info">
+            <div class="flag-title">Wind Shift &amp; Trend Tracker</div>
+            <div class="flag-desc">Show 15-minute running median wind direction shift bubble on display</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="idx-flag-wind_shift" onchange="setIdxFlag('wind_shift', this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="flag-row">
+          <div class="flag-info">
+            <div class="flag-title">Polar Target Performance</div>
+            <div class="flag-desc">Calculate theoretical boat speed from 2D polar matrix and display target efficiency</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="idx-flag-polars" onchange="setIdxFlag('polars', this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <!-- Display & Night Vision -->
+        <div style="font-size:0.75rem; font-weight:800; color:#38bdf8; text-transform:uppercase; margin:16px 0 8px 0; letter-spacing:0.05em;">Display &amp; Night Vision</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-bottom:12px;">
+          <button id="idx-theme-dark" class="btn-ctrl active" onclick="setIdxTheme('dark')">Dark Cockpit</button>
+          <button id="idx-theme-sunlight" class="btn-ctrl" onclick="setIdxTheme('sunlight')">Sunlight</button>
+          <button id="idx-theme-nvis" class="btn-ctrl" onclick="setIdxTheme('nvis')">Red NVIS</button>
+        </div>
+
+        <!-- Bottom Leaderboard Ribbon Format -->
+        <div style="font-size:0.75rem; font-weight:800; color:#38bdf8; text-transform:uppercase; margin-bottom:8px; letter-spacing:0.05em;">Bottom Leaderboard Ribbon Style</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-bottom:12px;">
+          <button id="idx-fmt-1" class="btn-ctrl active" onclick="setIdxRibbonFormat(1)">F1 Interval</button>
+          <button id="idx-fmt-2" class="btn-ctrl" onclick="setIdxRibbonFormat(2)">TV Ticker</button>
+          <button id="idx-fmt-3" class="btn-ctrl" onclick="setIdxRibbonFormat(3)">Curved Arc</button>
+        </div>
+
+        <!-- Regatta Venue -->
+        <div style="font-size:0.75rem; font-weight:800; color:#38bdf8; text-transform:uppercase; margin-bottom:8px; letter-spacing:0.05em;">Regatta Venue</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px;">
+          <button id="idx-venue-manchester" class="btn-ctrl active" onclick="setIdxVenue('manchester')">Manchester YC (MA)</button>
+          <button id="idx-venue-newport" class="btn-ctrl" onclick="setIdxVenue('newport')">Newport Grand Prix (RI)</button>
+        </div>
+
+        <!-- Telemetry Source -->
+        <div style="font-size:0.75rem; font-weight:800; color:#38bdf8; text-transform:uppercase; margin-bottom:8px; letter-spacing:0.05em;">Telemetry Source</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button id="idx-src-sim" class="btn-ctrl active" onclick="setIdxSource('demo')">Simulated Fleet</button>
+          <button id="idx-src-live" class="btn-ctrl" onclick="setIdxSource('live')">Live NMEA Stream</button>
+        </div>
+
+      </div>
+    </div>
   </div>
 
   <div class="controls-bar">
-    <button id="btn-venue" class="btn-ctrl" onclick="cycleVenue()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:4px;"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>Venue: Manchester, MA</button>
     <button id="btn-orient" class="btn-ctrl active" onclick="toggleOrientation()">Course-Up</button>
     <button id="btn-autozoom" class="btn-ctrl active" onclick="toggleAutoZoom()">Auto-Zoom: ON</button>
     <button class="btn-ctrl" onclick="resetView()">Reset View</button>
     <button class="btn-ctrl" onclick="openModal('modal-start')">Start Timer</button>
     <button class="btn-ctrl" onclick="openModal('modal-leaderboard')">Handicap Table</button>
-
-    <div style="display:flex; align-items:center; gap:6px; background:#0f172a; padding:4px 10px; border-radius:18px; border:1px solid #334155;">
-      <span style="font-size:0.75rem; color:#94a3b8; font-weight:600; text-transform:uppercase;">Bottom:</span>
-      <button id="btn-fmt-1" class="btn-ctrl active" style="padding:4px 10px; font-size:0.8rem;" onclick="setRibbonFormat(1)">F1 Interval</button>
-      <button id="btn-fmt-2" class="btn-ctrl" style="padding:4px 10px; font-size:0.8rem;" onclick="setRibbonFormat(2)">TV Ticker</button>
-      <button id="btn-fmt-3" class="btn-ctrl" style="padding:4px 10px; font-size:0.8rem;" onclick="setRibbonFormat(3)">Curved Arc</button>
-    </div>
-
-    <button id="btn-sunlight" class="btn-ctrl" onclick="toggleSunlightMode()"><svg id="sunlight-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:4px;"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg><span id="sunlight-lbl">Sunlight Mode</span></button>
-    <button id="btn-source" class="btn-ctrl" onclick="toggleDataSource()">Source: Simulated</button>
+    <button id="btn-config" class="btn-ctrl" onclick="openModal('modal-config')" style="background:#0284c7; border-color:#38bdf8; color:#ffffff; font-weight:700;">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:4px;"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>Config</span>
+    </button>
     <a href="/phone.html" target="_blank" class="btn-ctrl" style="text-decoration:none; display:inline-flex; align-items:center; gap:5px;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>Phone View</a>
 
     <div class="legend">
@@ -354,7 +531,150 @@
     let activeModal = null;
     let ribbonFormat = 1; // 1 = F1 Interval, 2 = TV Ticker, 3 = Curved Arc
 
-    
+    // Application Feature Flags and Configuration State
+    let appConfig = {
+      flags: {
+        laylines: false,
+        tidal_current: false,
+        cpa_warnings: false,
+        wind_shift: false,
+        polars: false
+      },
+      theme: 'dark',
+      ribbon_format: 1,
+      venue: 'manchester',
+      source: 'demo'
+    };
+
+    function loadIdxConfig() {
+      try {
+        const raw = localStorage.getItem('marine_idx_config');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed.flags) Object.assign(appConfig.flags, parsed.flags);
+          if (parsed.theme) appConfig.theme = parsed.theme;
+          if (parsed.ribbon_format) appConfig.ribbon_format = parsed.ribbon_format;
+          if (parsed.venue) appConfig.venue = parsed.venue;
+          if (parsed.source) appConfig.source = parsed.source;
+        }
+      } catch (e) {}
+
+      applyIdxConfig();
+
+      // Query server /api/config for synchronized settings
+      fetch('/api/config')
+        .then(r => r.ok ? r.json() : null)
+        .then(data => {
+          if (data && data.flags) {
+            Object.assign(appConfig.flags, data.flags);
+            if (data.theme) appConfig.theme = data.theme;
+            if (data.venue) appConfig.venue = data.venue;
+            applyIdxConfig();
+          }
+        })
+        .catch(() => {});
+    }
+
+    function saveIdxConfig() {
+      try {
+        localStorage.setItem('marine_idx_config', JSON.stringify(appConfig));
+      } catch (e) {}
+      fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          flags: appConfig.flags,
+          theme: appConfig.theme,
+          venue: appConfig.venue,
+          source: appConfig.source
+        })
+      }).catch(() => {});
+    }
+
+    function applyIdxConfig() {
+      for (const [k, v] of Object.entries(appConfig.flags)) {
+        const el = document.getElementById(`idx-flag-${k}`);
+        if (el) el.checked = !!v;
+      }
+      setIdxTheme(appConfig.theme || 'dark', false);
+      setIdxRibbonFormat(appConfig.ribbon_format || 1, false);
+      if (appConfig.venue && appConfig.venue !== currentVenue) {
+        setVenue(appConfig.venue, false);
+      }
+      updateVenueButtons(appConfig.venue || currentVenue);
+      setIdxSource(appConfig.source || 'demo', false);
+    }
+
+    function setIdxFlag(flagName, checked) {
+      appConfig.flags[flagName] = !!checked;
+      saveIdxConfig();
+      showToast(`[FLAG] ${flagName.replace('_', ' ').toUpperCase()}: ${checked ? 'ON' : 'OFF'}`);
+    }
+
+    function setIdxTheme(theme, save = true) {
+      appConfig.theme = theme;
+      sunlightMode = (theme === 'sunlight');
+      document.body.classList.toggle('sunlight-mode', theme === 'sunlight');
+      document.body.classList.toggle('nvis-mode', theme === 'nvis');
+
+      const btnDark = document.getElementById('idx-theme-dark');
+      const btnSun = document.getElementById('idx-theme-sunlight');
+      const btnNvis = document.getElementById('idx-theme-nvis');
+      if (btnDark) btnDark.classList.toggle('active', theme === 'dark');
+      if (btnSun) btnSun.classList.toggle('active', theme === 'sunlight');
+      if (btnNvis) btnNvis.classList.toggle('active', theme === 'nvis');
+
+      if (save) {
+        saveIdxConfig();
+        showToast(`[THEME] ${theme.toUpperCase()}`);
+      }
+    }
+
+    function setIdxRibbonFormat(fmt, save = true) {
+      ribbonFormat = fmt;
+      appConfig.ribbon_format = fmt;
+      const btn1 = document.getElementById('idx-fmt-1');
+      const btn2 = document.getElementById('idx-fmt-2');
+      const btn3 = document.getElementById('idx-fmt-3');
+      if (btn1) btn1.classList.toggle('active', fmt === 1);
+      if (btn2) btn2.classList.toggle('active', fmt === 2);
+      if (btn3) btn3.classList.toggle('active', fmt === 3);
+
+      if (save) {
+        saveIdxConfig();
+        const names = { 1: 'Leaderboard: F1 Interval', 2: 'Leaderboard: TV Ticker', 3: 'Leaderboard: Curved Arc' };
+        showToast(names[fmt] || 'Ribbon Format Changed');
+      }
+    }
+
+    function setIdxVenue(venueId) {
+      appConfig.venue = venueId;
+      setVenue(venueId, true);
+      updateVenueButtons(venueId);
+      saveIdxConfig();
+    }
+
+    function updateVenueButtons(venueId) {
+      const bM = document.getElementById('idx-venue-manchester');
+      const bN = document.getElementById('idx-venue-newport');
+      if (bM) bM.classList.toggle('active', venueId === 'manchester');
+      if (bN) bN.classList.toggle('active', venueId === 'newport');
+    }
+
+    function setIdxSource(source, save = true) {
+      appConfig.source = source;
+      useLiveApi = (source === 'live');
+      const bSim = document.getElementById('idx-src-sim');
+      const bLive = document.getElementById('idx-src-live');
+      if (bSim) bSim.classList.toggle('active', source !== 'live');
+      if (bLive) bLive.classList.toggle('active', source === 'live');
+
+      if (save) {
+        saveIdxConfig();
+        showToast(useLiveApi ? '[FEED] Live NMEA Stream' : '[FEED] Simulated Fleet');
+      }
+    }
+
     /* Screen Wake Lock for Cockpit Display */
     async function requestWakeLock() {
       if ('wakeLock' in navigator) {
@@ -370,27 +690,17 @@
     requestWakeLock();
 
     function toggleSunlightMode() {
-      sunlightMode = !sunlightMode;
-      document.body.classList.toggle('sunlight-mode', sunlightMode);
-      const btn = document.getElementById('btn-sunlight');
-      if (btn) {
-        btn.classList.toggle('active', sunlightMode);
-        btn.innerHTML = sunlightMode ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:4px;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Night Cockpit</span>' : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:4px;"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg><span>Sunlight Mode</span>';
-      }
+      const nextTheme = sunlightMode ? 'dark' : 'sunlight';
+      setIdxTheme(nextTheme, true);
     }
 
     function setRibbonFormat(fmt) {
-      ribbonFormat = fmt;
-      document.getElementById('btn-fmt-1').classList.toggle('active', fmt === 1);
-      document.getElementById('btn-fmt-2').classList.toggle('active', fmt === 2);
-      document.getElementById('btn-fmt-3').classList.toggle('active', fmt === 3);
-      const names = { 1: 'Leaderboard: F1 Interval', 2: 'Leaderboard: TV Ticker', 3: 'Leaderboard: Curved Arc' };
-      showToast(names[fmt] || 'Ribbon Format Changed');
+      setIdxRibbonFormat(fmt, true);
     }
 
     function cycleRibbonFormat() {
       let next = (ribbonFormat % 3) + 1;
-      setRibbonFormat(next);
+      setIdxRibbonFormat(next, true);
     }
 
     function geoDistNm(lat1, lon1, lat2, lon2) {
@@ -758,7 +1068,13 @@
         activeModal = id;
         if (id === 'modal-leaderboard') updateLeaderboardTable();
         if (id === 'modal-start') updateCountdownDisplay();
-        showToast(id === 'modal-start' ? '[START] Start Sequence & Bias' : '[FLEET] Fleet Handicap Table');
+        if (id === 'modal-config') applyIdxConfig();
+        const titles = {
+          'modal-start': '[START] Start Sequence & Bias',
+          'modal-leaderboard': '[FLEET] Fleet Handicap Table',
+          'modal-config': '[CONFIG] System Configuration & Flags'
+        };
+        showToast(titles[id] || 'Configuration Modal');
       }
     }
 
@@ -1096,36 +1412,68 @@
       const wwMarkName = currentVenue === 'newport' ? "ROSE ISLAND" : "HOUSE ISLAND";
       ctx.fillText(wwMarkName, ww.x - 38, ww.y - 14);
 
-      // Laylines & Tack Cone
-      const twdRel = courseUp ? state.twd - rotAngle : state.twd;
-      const optTwa = (state.polars && state.polars.opt_upwind_twa) ? state.polars.opt_upwind_twa : 42;
-      const portLay = ((twdRel + 180 + optTwa) * Math.PI) / 180;
-      const stbdLay = ((twdRel + 180 - optTwa) * Math.PI) / 180;
+      // Laylines & Tack Cone (Controlled by Feature Flag)
+      if (appConfig.flags.laylines) {
+        const isSun = sunlightMode;
+        const twdRel = courseUp ? state.twd - rotAngle : state.twd;
+        const optTwa = (state.polars && state.polars.opt_upwind_twa) ? state.polars.opt_upwind_twa : 42;
+        const portLay = ((twdRel + 180 + optTwa) * Math.PI) / 180;
+        const stbdLay = ((twdRel + 180 - optTwa) * Math.PI) / 180;
 
-      ctx.save();
-      ctx.fillStyle = isSun ? "rgba(16, 185, 129, 0.08)" : "rgba(16, 185, 129, 0.12)";
-      ctx.beginPath();
-      ctx.moveTo(ww.x, ww.y);
-      ctx.lineTo(ww.x + Math.sin(portLay) * 600, ww.y - Math.cos(portLay) * 600);
-      ctx.lineTo(ww.x + Math.sin(stbdLay) * 600, ww.y - Math.cos(stbdLay) * 600);
-      ctx.closePath();
-      ctx.fill();
+        ctx.save();
+        ctx.fillStyle = isSun ? "rgba(16, 185, 129, 0.08)" : "rgba(16, 185, 129, 0.12)";
+        ctx.beginPath();
+        ctx.moveTo(ww.x, ww.y);
+        ctx.lineTo(ww.x + Math.sin(portLay) * 600, ww.y - Math.cos(portLay) * 600);
+        ctx.lineTo(ww.x + Math.sin(stbdLay) * 600, ww.y - Math.cos(stbdLay) * 600);
+        ctx.closePath();
+        ctx.fill();
 
-      ctx.strokeStyle = "rgba(239, 68, 68, 0.55)";
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([6, 6]);
-      ctx.beginPath();
-      ctx.moveTo(ww.x, ww.y);
-      ctx.lineTo(ww.x + Math.sin(portLay) * 600, ww.y - Math.cos(portLay) * 600);
-      ctx.stroke();
+        ctx.strokeStyle = "rgba(239, 68, 68, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(ww.x, ww.y);
+        ctx.lineTo(ww.x + Math.sin(portLay) * 600, ww.y - Math.cos(portLay) * 600);
+        ctx.stroke();
 
-      ctx.strokeStyle = "rgba(16, 185, 129, 0.55)";
-      ctx.beginPath();
-      ctx.moveTo(ww.x, ww.y);
-      ctx.lineTo(ww.x + Math.sin(stbdLay) * 600, ww.y - Math.cos(stbdLay) * 600);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
+        ctx.strokeStyle = "rgba(16, 185, 129, 0.55)";
+        ctx.beginPath();
+        ctx.moveTo(ww.x, ww.y);
+        ctx.lineTo(ww.x + Math.sin(stbdLay) * 600, ww.y - Math.cos(stbdLay) * 600);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // Tidal Stream Vector (Controlled by Feature Flag)
+      if (appConfig.flags.tidal_current) {
+        const cDir = (state.current && state.current.dir_deg != null) ? state.current.dir_deg : 135;
+        const cSpd = (state.current && state.current.speed_kn != null) ? state.current.speed_kn : 1.2;
+        const relDir = courseUp ? (cDir - rotAngle) : cDir;
+        const rad = (relDir * Math.PI) / 180;
+        const cx = WIDTH - 95, cy = 95;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rad);
+        ctx.strokeStyle = "#38bdf8";
+        ctx.fillStyle = "#38bdf8";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(0, 16);
+        ctx.lineTo(0, -16);
+        ctx.lineTo(-5, -8);
+        ctx.moveTo(0, -16);
+        ctx.lineTo(5, -8);
+        ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = "#38bdf8";
+        ctx.font = "bold 10px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`CURRENT ${Math.round(cDir)}°`, cx, cy + 24);
+        ctx.font = "9px monospace";
+        ctx.fillText(`${cSpd.toFixed(1)} kn`, cx, cy + 36);
+      }
     }
 
     function drawFleet(own, rotAngle) {
@@ -1133,8 +1481,8 @@
         const p = project(b.lat, b.lon, own.lat, own.lon, rotAngle);
         if (p.x < -40 || p.x > WIDTH + 40 || p.y < -40 || p.y > HEIGHT + 40) continue;
 
-        // Collision Hazard Warning Ring
-        if (b.is_collision_hazard) {
+        // Collision Hazard Warning Ring (Controlled by Feature Flag)
+        if (appConfig.flags.cpa_warnings && b.is_collision_hazard) {
           ctx.save();
           ctx.strokeStyle = "#ef4444";
           ctx.lineWidth = 2.0;
@@ -1307,26 +1655,40 @@
         ctx.fillText(`START -${m}:${s < 10 ? '0' : ''}${s}`, 0, 5);
       });
 
-            // Tactical Lift / Header Shift Pill
-      const tackTargetHdg = own.starboard_tack ? ((state.twd - 42 + 360) % 360) : ((state.twd + 42) % 360);
-      let headingDiff = (own.heading - tackTargetHdg + 540) % 360 - 180;
-      let isLift = own.starboard_tack ? (headingDiff >= 0) : (headingDiff <= 0);
-      let shiftDeg = Math.round(Math.abs(headingDiff));
+            // Tactical Lift / Header Shift Pill (Controlled by Feature Flag)
+      if (appConfig.flags.wind_shift) {
+        const tackTargetHdg = own.starboard_tack ? ((state.twd - 42 + 360) % 360) : ((state.twd + 42) % 360);
+        let headingDiff = (own.heading - tackTargetHdg + 540) % 360 - 180;
+        let isLift = own.starboard_tack ? (headingDiff >= 0) : (headingDiff <= 0);
+        let shiftDeg = Math.round(Math.abs(headingDiff));
 
-      drawBubble(CENTER, 78, 148, 28, () => {
-        ctx.textAlign = "center";
-        ctx.font = "bold 11px sans-serif";
-        if (shiftDeg <= 1) {
-          ctx.fillStyle = "#38bdf8";
-          ctx.fillText(`${own.starboard_tack ? "STBD" : "PORT"} ON TARGET`, 0, 4);
-        } else if (isLift) {
-          ctx.fillStyle = "#22c55e";
-          ctx.fillText(`▲ ${own.starboard_tack ? "STBD" : "PORT"} LIFT +${shiftDeg}°`, 0, 4);
-        } else {
-          ctx.fillStyle = "#ef4444";
-          ctx.fillText(`▼ ${own.starboard_tack ? "STBD" : "PORT"} HEAD -${shiftDeg}°`, 0, 4);
-        }
-      });
+        drawBubble(CENTER, 78, 148, 28, () => {
+          ctx.textAlign = "center";
+          ctx.font = "bold 11px sans-serif";
+          if (shiftDeg <= 1) {
+            ctx.fillStyle = "#38bdf8";
+            ctx.fillText(`${own.starboard_tack ? "STBD" : "PORT"} ON TARGET`, 0, 4);
+          } else if (isLift) {
+            ctx.fillStyle = "#22c55e";
+            ctx.fillText(`▲ ${own.starboard_tack ? "STBD" : "PORT"} LIFT +${shiftDeg}°`, 0, 4);
+          } else {
+            ctx.fillStyle = "#ef4444";
+            ctx.fillText(`▼ ${own.starboard_tack ? "STBD" : "PORT"} HEAD -${shiftDeg}°`, 0, 4);
+          }
+        });
+      }
+
+      // Polar Target Performance Pill (Controlled by Feature Flag)
+      if (appConfig.flags.polars) {
+        const targetSpd = (state.polars && state.polars.target_speed != null) ? state.polars.target_speed : 7.2;
+        const effPct = Math.round((own.sog / targetSpd) * 100);
+        drawBubble(CENTER, 114, 156, 26, () => {
+          ctx.fillStyle = effPct >= 98 ? "#22c55e" : effPct >= 90 ? "#eab308" : "#ef4444";
+          ctx.font = "bold 11px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(`POLAR: ${effPct}% (${own.sog.toFixed(1)} / ${targetSpd.toFixed(1)}k)`, 0, 4);
+        });
+      }
 
       // Left Pill: Fleet Rank & Lead
       drawBubble(80, CENTER, 130, 40, () => {
@@ -1687,6 +2049,8 @@
       });
     }
 
+    // Initialize configuration and start render loop
+    loadIdxConfig();
     requestAnimationFrame(draw);
   </script>
 </body>
