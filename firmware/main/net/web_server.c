@@ -682,7 +682,10 @@ static esp_err_t restart_post(httpd_req_t *req)
     ESP_LOGI(TAG, "restart requested from the web page");
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, "{\"ok\":true}");
-    xTaskCreate(restart_task, "web_restart", 2048, NULL, 5, NULL);
+    if (xTaskCreate(restart_task, "web_restart", 4096, NULL, 5, NULL) != pdPASS) {
+        vessel_db_save();
+        esp_restart();
+    }
     return ESP_OK;
 }
 
@@ -991,6 +994,43 @@ static esp_err_t ping_line_get(httpd_req_t *req)
     return race_get(req);
 }
 
+static esp_err_t ping_line_post(httpd_req_t *req)
+{
+    cJSON *root = read_json(req);
+    if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
+    const cJSON *jend = cJSON_GetObjectItem(root, "end");
+    const cJSON *jlat = cJSON_GetObjectItem(root, "lat");
+    const cJSON *jlon = cJSON_GetObjectItem(root, "lon");
+    const char *end = cJSON_IsString(jend) ? jend->valuestring : "pin";
+    bool has_coords = cJSON_IsNumber(jlat) && cJSON_IsNumber(jlon);
+    double lat = has_coords ? jlat->valuedouble : 0.0;
+    double lon = has_coords ? jlon->valuedouble : 0.0;
+    bool ok = race_mgr_ping_line(end, lat, lon, !has_coords);
+    cJSON_Delete(root);
+    if (!ok) {
+        return send_error(req, "400 Bad Request", "no valid coordinates or own-ship fix to ping line");
+    }
+    return race_get(req);
+}
+
+static esp_err_t countdown_post(httpd_req_t *req)
+{
+    cJSON *root = read_json(req);
+    const cJSON *jact = root ? cJSON_GetObjectItem(root, "action") : NULL;
+    const cJSON *jsec = root ? cJSON_GetObjectItem(root, "seconds") : NULL;
+    const char *action = cJSON_IsString(jact) ? jact->valuestring : "sync";
+    if (strcmp(action, "reset") == 0) {
+        int sec = cJSON_IsNumber(jsec) ? jsec->valueint : 300;
+        if (sec < 0) sec = 0;
+        if (sec > 3600) sec = 3600;
+        race_mgr_start_countdown(sec);
+    } else {
+        race_mgr_sync_countdown(1);
+    }
+    cJSON_Delete(root);
+    return race_get(req);
+}
+
 void web_server_start(void)
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
@@ -1016,6 +1056,8 @@ void web_server_start(void)
         {.uri = "/api/vessels/forget", .method = HTTP_POST, .handler = vessels_forget_post},
         {.uri = "/api/race", .method = HTTP_GET, .handler = race_get},
         {.uri = "/api/ping_line", .method = HTTP_GET, .handler = ping_line_get},
+        {.uri = "/api/ping_line", .method = HTTP_POST, .handler = ping_line_post},
+        {.uri = "/api/countdown", .method = HTTP_POST, .handler = countdown_post},
         {.uri = "/api/map", .method = HTTP_POST, .handler = map_post},
         {.uri = "/api/flags", .method = HTTP_POST, .handler = flags_post},
         {.uri = "/api/coprocessor", .method = HTTP_POST, .handler = coprocessor_post},

@@ -52,6 +52,14 @@ void race_mgr_on_ais(const ais_report_t *r)
     int64_t now_us = esp_timer_get_time();
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (r->cls == AIS_CLASS_ATON) {
+        if (r->fields & AIS_F_POS) {
+            race_update_mark_from_aton(s_race, r->mmsi, r->lat, r->lon);
+        }
+        xSemaphoreGive(s_lock);
+        return;
+    }
+
     uint32_t mmsi = r->mmsi;
     if (r->is_own_ship) {
         if (mmsi == 0) {
@@ -145,6 +153,15 @@ void race_mgr_sync_countdown(int round_to_min)
     xSemaphoreGive(s_lock);
 }
 
+static void add_mark_obj(cJSON *parent, const char *key, const char *name, double lat, double lon)
+{
+    cJSON *m = cJSON_AddObjectToObject(parent, key);
+    if (!m) return;
+    cJSON_AddStringToObject(m, "name", (name && name[0]) ? name : key);
+    cJSON_AddNumberToObject(m, "lat", lat);
+    cJSON_AddNumberToObject(m, "lon", lon);
+}
+
 cJSON *race_mgr_to_json(void)
 {
     cJSON *root = cJSON_CreateObject();
@@ -160,14 +177,18 @@ cJSON *race_mgr_to_json(void)
     cJSON_AddNumberToObject(root, "countdown", s_race->countdown_rem_s);
 
     cJSON *cur = cJSON_AddObjectToObject(root, "current");
-    cJSON_AddNumberToObject(cur, "set", s_race->set_deg);
-    cJSON_AddNumberToObject(cur, "drift", s_race->drift_kn);
+    if (cur) {
+        cJSON_AddNumberToObject(cur, "set", s_race->set_deg);
+        cJSON_AddNumberToObject(cur, "drift", s_race->drift_kn);
+    }
 
     cJSON *polars = cJSON_AddObjectToObject(root, "polars");
-    cJSON_AddNumberToObject(polars, "target_sog", s_race->target_sog_kn);
-    cJSON_AddNumberToObject(polars, "opt_upwind_twa", s_race->opt_upwind_twa);
-    cJSON_AddNumberToObject(polars, "opt_downwind_twa", s_race->opt_downwind_twa);
-    cJSON_AddNumberToObject(polars, "perf_pct", s_race->polar_perf_pct);
+    if (polars) {
+        cJSON_AddNumberToObject(polars, "target_sog", s_race->target_sog_kn);
+        cJSON_AddNumberToObject(polars, "opt_upwind_twa", s_race->opt_upwind_twa);
+        cJSON_AddNumberToObject(polars, "opt_downwind_twa", s_race->opt_downwind_twa);
+        cJSON_AddNumberToObject(polars, "perf_pct", s_race->polar_perf_pct);
+    }
 
     float port_lay = 0.0f, stbd_lay = 0.0f;
     if (s_race->course.mark_count > 0) {
@@ -175,33 +196,32 @@ cJSON *race_mgr_to_json(void)
         race_calc_laylines(m->lat, m->lon, s_race->twd_deg, s_race->opt_upwind_twa, &port_lay, &stbd_lay);
     }
     cJSON *lays = cJSON_AddObjectToObject(root, "laylines");
-    cJSON_AddNumberToObject(lays, "port_brg", port_lay);
-    cJSON_AddNumberToObject(lays, "stbd_brg", stbd_lay);
+    if (lays) {
+        cJSON_AddNumberToObject(lays, "port_brg", port_lay);
+        cJSON_AddNumberToObject(lays, "stbd_brg", stbd_lay);
+    }
 
     cJSON *course = cJSON_AddObjectToObject(root, "course");
-    if (s_race->course.has_start_line) {
-        cJSON *pin = cJSON_AddArrayToObject(course, "pin");
-        cJSON_AddItemToArray(pin, cJSON_CreateNumber(s_race->course.start_pin.lat));
-        cJSON_AddItemToArray(pin, cJSON_CreateNumber(s_race->course.start_pin.lon));
-        cJSON *rc = cJSON_AddArrayToObject(course, "rc");
-        cJSON_AddItemToArray(rc, cJSON_CreateNumber(s_race->course.start_boat.lat));
-        cJSON_AddItemToArray(rc, cJSON_CreateNumber(s_race->course.start_boat.lon));
+    if (course) {
+        if (s_race->course.has_start_line) {
+            add_mark_obj(course, "pin", "Pin End", s_race->course.start_pin.lat, s_race->course.start_pin.lon);
+            add_mark_obj(course, "rc", "RC Boat", s_race->course.start_boat.lat, s_race->course.start_boat.lon);
+        }
+        if (s_race->course.mark_count > 0) {
+            const race_mark_t *m = &s_race->course.marks[s_race->course.active_mark_idx];
+            add_mark_obj(course, "windward", m->name, m->lat, m->lon);
+            add_mark_obj(course, "active_target", m->name, m->lat, m->lon);
+            cJSON_AddStringToObject(course, "active_mark", m->name);
+        }
+        cJSON_AddNumberToObject(course, "line_len_m", s_race->start_line_len_m);
+        cJSON_AddNumberToObject(course, "bias_deg", s_race->start_line_bias_deg);
+        cJSON_AddNumberToObject(course, "bias_m", s_race->start_line_bias_m);
+        cJSON_AddNumberToObject(course, "own_dist_to_line_m", s_race->own_dist_to_line_m);
+        cJSON_AddNumberToObject(course, "own_time_to_burn_s", s_race->own_time_to_burn_s);
     }
-    if (s_race->course.mark_count > 0) {
-        const race_mark_t *m = &s_race->course.marks[s_race->course.active_mark_idx];
-        cJSON *ww = cJSON_AddArrayToObject(course, "windward");
-        cJSON_AddItemToArray(ww, cJSON_CreateNumber(m->lat));
-        cJSON_AddItemToArray(ww, cJSON_CreateNumber(m->lon));
-        cJSON_AddStringToObject(course, "active_mark", m->name);
-    }
-    cJSON_AddNumberToObject(course, "line_len_m", s_race->start_line_len_m);
-    cJSON_AddNumberToObject(course, "bias_deg", s_race->start_line_bias_deg);
-    cJSON_AddNumberToObject(course, "bias_m", s_race->start_line_bias_m);
-    cJSON_AddNumberToObject(course, "own_dist_to_line_m", s_race->own_dist_to_line_m);
-    cJSON_AddNumberToObject(course, "own_time_to_burn_s", s_race->own_time_to_burn_s);
 
     cJSON *fleet = cJSON_AddArrayToObject(root, "fleet");
-    for (int i = 0; i < s_race->fleet_count; i++) {
+    for (int i = 0; fleet && i < s_race->fleet_count; i++) {
         const race_boat_t *b = &s_race->fleet[i];
         if (!b->has_pos) continue;
         cJSON *bj = cJSON_CreateObject();

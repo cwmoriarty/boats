@@ -24,13 +24,11 @@ import math
 import os
 import random
 import socket
-import struct
 import sys
 import threading
 import time
 import urllib.parse
 import urllib.request
-import zlib
 
 from ais_codec import Bits, checksum, make_rmc_sentence, nmea_sentences, verify_checksum
 
@@ -153,15 +151,6 @@ def calc_cpa(own_lat, own_lon, own_sog, own_cog, tgt_lat, tgt_lon, tgt_sog, tgt_
     cpa_x = dx + vx_rel * t_hours
     cpa_y = dy + vy_rel * t_hours
     return math.sqrt(cpa_x * cpa_x + cpa_y * cpa_y), t_hours * 3600.0
-
-
-def make_solid_png(w=512, h=512, r=216, g=235, b=245):
-    row = b"\x00" + bytes((r, g, b)) * w
-    compressed = zlib.compress(row * h)
-    def chunk(tag, data):
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
-    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", compressed) + chunk(b"IEND", b"")
 
 
 # ---------------------------------------------------------------------------
@@ -443,9 +432,9 @@ class RaceSim:
                 self.rc_lat = p_lat
                 self.rc_lon = p_lon
             return {
-                "pin": [self.pin_lat, self.pin_lon],
-                "rc": [self.rc_lat, self.rc_lon],
-                "windward": [self.windward_lat, self.windward_lon]
+                "pin": {"name": "Pin End", "lat": self.pin_lat, "lon": self.pin_lon},
+                "rc": {"name": "RC Boat", "lat": self.rc_lat, "lon": self.rc_lon},
+                "windward": {"name": "Windward Mark", "lat": self.windward_lat, "lon": self.windward_lon},
             }
 
     def ingest_live_target(self, mmsi, name=None, lat=None, lon=None, sog=None, cog=None, heading=None):
@@ -656,6 +645,9 @@ class RaceSim:
     def stop_replay(self):
         with self.lock:
             self.replaying = False
+            for b in self.fleet:
+                if b.mmsi >= 368000001 and b.mmsi <= 368999999:
+                    b.is_live = False
 
     def set_replay_speed(self, speed):
         with self.lock:
@@ -760,11 +752,11 @@ class RaceSim:
                     "starboard": round(self.stbd_layline_brg, 1),
                 },
                 "course": {
-                    "pin": [self.pin_lat, self.pin_lon],
-                    "rc": [self.rc_lat, self.rc_lon],
-                    "windward": [self.windward_lat, self.windward_lon],
-                    "leeward": [self.leeward_lat, self.leeward_lon],
-                    "active_target": [self.target_lat, self.target_lon],
+                    "pin": {"name": "Pin End", "lat": self.pin_lat, "lon": self.pin_lon},
+                    "rc": {"name": "RC Boat", "lat": self.rc_lat, "lon": self.rc_lon},
+                    "windward": {"name": v.get("mark_names", {}).get("windward", "Windward"), "lat": self.windward_lat, "lon": self.windward_lon},
+                    "leeward": {"name": v.get("mark_names", {}).get("leeward", "Leeward"), "lat": self.leeward_lat, "lon": self.leeward_lon},
+                    "active_target": {"name": "Windward" if self.current_leg == "windward" else "Leeward", "lat": self.target_lat, "lon": self.target_lon},
                     "leg": self.current_leg,
                 },
                 "fleet": [
@@ -878,8 +870,8 @@ def fetch_nautical_chart(bbox, width=512, height=512):
     except Exception:
         pass
 
-    # Tier 4: Procedural Marine PNG Chart (not cached so network recovery retries live charts)
-    return make_solid_png(int(width), int(height), 216, 235, 245)
+    # Tier 4: No live raster available — let client draw theme-matched vector ENC chart
+    return None
 
 
 class AisDecoder:
@@ -1158,8 +1150,12 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(400, {"error": "invalid image dimensions"}, head_only=head_only)
                 return
             png_data = fetch_nautical_chart(bbox, width, height)
-            self._send_bytes(200, "image/png", png_data, head_only=head_only,
-                             extra_headers={"Cache-Control": "public, max-age=86400"})
+            if png_data is None:
+                self._send_bytes(204, "image/png", b"", head_only=True,
+                                 extra_headers={"Cache-Control": "no-store"})
+            else:
+                self._send_bytes(200, "image/png", png_data, head_only=head_only,
+                                 extra_headers={"Cache-Control": "public, max-age=86400"})
             return
 
         if clean_path == "/api/gps":
@@ -1230,7 +1226,11 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         clean_path = parsed.path
-        length = int(self.headers.get("Content-Length", 0))
+        try:
+            length = max(0, min(1048576, int(self.headers.get("Content-Length", 0))))
+        except ValueError:
+            self._send_json(400, {"error": "invalid Content-Length"})
+            return
         body = self.rfile.read(length).decode("utf-8", errors="replace") if length > 0 else ""
 
         if clean_path == "/api/config":

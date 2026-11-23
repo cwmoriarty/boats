@@ -265,22 +265,32 @@
     }
   };
 
+  function normMark(m, fallback) {
+    if (Array.isArray(m) && m.length >= 2) {
+      return { name: (fallback && fallback.name) || 'Mark', lat: Number(m[0]), lon: Number(m[1]) };
+    }
+    if (m && m.lat != null && m.lon != null) {
+      return { name: m.name || (fallback && fallback.name) || 'Mark', lat: Number(m.lat), lon: Number(m.lon) };
+    }
+    return fallback ? Object.assign({}, fallback) : { name: 'Mark', lat: 0, lon: 0 };
+  }
+
   function showToast(msg) {
     let toast = document.getElementById('marine-toast');
     if (!toast) {
       toast = document.createElement('div');
       toast.id = 'marine-toast';
-      toast.style.cssText = 'position:fixed; top:16px; left:50%; transform:translateX(-50%); background:#0284c7; color:#fff; font-size:0.8rem; font-weight:700; padding:8px 16px; border-radius:8px; z-index:999; box-shadow:0 4px 12px rgba(0,0,0,0.45); pointer-events:none; transition:opacity 0.25s; opacity:0; max-width:90vw; text-align:center;';
+      toast.style.cssText = 'position:fixed; bottom:74px; left:50%; transform:translateX(-50%); background:#0f172a; color:#f1f5f9; border:1px solid #334155; font-size:0.78rem; font-weight:600; padding:7px 14px; border-radius:6px; z-index:999; box-shadow:0 4px 12px rgba(0,0,0,0.45); pointer-events:none; transition:opacity 0.2s; opacity:0; max-width:90vw; text-align:center;';
       document.body.appendChild(toast);
     }
     toast.textContent = msg;
     toast.style.opacity = '1';
     clearTimeout(toast._timer);
-    toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2200);
+    toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2000);
   }
 
   // Aligned EPSG:3857 projection + snapped WMS tile manager (prevents per-frame WMS spam & projection skew)
-  function createChartManager() {
+  function createChartManager(optsOrBase) {
     let wmsImg = null;
     let tileMercX = 0;
     let tileMercY = 0;
@@ -289,19 +299,31 @@
     let tileLat = 0;
     let tileLon = 0;
     let lastReqKey = '';
-    let apiBase = '';
+    let lastFailMs = 0;
+    let apiBase = typeof optsOrBase === 'string'
+      ? optsOrBase.replace(/\/+$/, '')
+      : (optsOrBase && optsOrBase.apiBase ? optsOrBase.apiBase.replace(/\/+$/, '') : '');
+    let onLoadCb = (optsOrBase && typeof optsOrBase === 'object' && typeof optsOrBase.onLoad === 'function')
+      ? optsOrBase.onLoad
+      : null;
 
     function setApiBase(base) {
       apiBase = base ? base.replace(/\/+$/, '') : '';
     }
 
+    function setOnLoad(fn) {
+      onLoadCb = typeof fn === 'function' ? fn : null;
+    }
+
     function reset() {
       wmsImg = null;
       lastReqKey = '';
+      lastFailMs = 0;
       tileSpanM = 0;
     }
 
     function maybeLoadTile(lat, lon, radiusNm) {
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(radiusNm)) return;
       const cosLat = Math.max(0.1, Math.cos((lat * Math.PI) / 180.0));
       // Only re-fetch WMS when boat drifts >25% of current radius or zoom changes by >18%
       if (lastReqKey && tileSpanM > 0) {
@@ -318,11 +340,16 @@
       const bbox = `${(mercX - spanM).toFixed(0)},${(mercY - spanM).toFixed(0)},${(mercX + spanM).toFixed(0)},${(mercY + spanM).toFixed(0)}`;
       const key = `${bbox}_512_512`;
       if (key === lastReqKey) return;
+      if (lastFailMs && Date.now() - lastFailMs < 5000) return;
 
       lastReqKey = key;
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.onload = () => {
+        if (img.naturalWidth <= 1 || img.naturalHeight <= 1) {
+          wmsImg = null;
+          return;
+        }
         wmsImg = img;
         tileMercX = mercX;
         tileMercY = mercY;
@@ -330,25 +357,51 @@
         tileRadiusNm = radiusNm;
         tileLat = lat;
         tileLon = lon;
+        if (onLoadCb) onLoadCb();
+      };
+      img.onerror = () => {
+        lastFailMs = Date.now();
+        lastReqKey = '';
       };
       img.src = `${apiBase}/api/chart_wms?bbox=${bbox}&width=512&height=512`;
     }
 
-    // Unified project function using exact Web Mercator scale aligned to WMS tile
-    function project(lat, lon, centerLat, centerLon, rotDeg, w, h, radiusNm, panX, panY, courseUp) {
-      const cx = w / 2, cy = h / 2;
-      const cosLat = Math.max(0.1, Math.cos((centerLat * Math.PI) / 180.0));
-      const mercPerScreenPx = (Math.min(w, h) * 0.44) / ((radiusNm * 1852.0) / cosLat);
-      let mx = (lonToMercX(lon) - lonToMercX(centerLon)) * mercPerScreenPx;
-      let my = -(latToMercY(lat) - latToMercY(centerLat)) * mercPerScreenPx;
-      if (courseUp && rotDeg) {
-        const rad = -(rotDeg * Math.PI) / 180.0;
+    // Supports both positional args and options object (lat, lon, opts)
+    function project(lat, lon, centerLatOrOpts, centerLon, rotDeg, w, h, radiusNm, panX, panY, courseUp) {
+      let cLat = centerLatOrOpts;
+      let cLon = centerLon;
+      let rot = rotDeg;
+      let width = w;
+      let height = h;
+      let rNm = radiusNm;
+      let pX = panX;
+      let pY = panY;
+      let cUp = courseUp;
+      if (centerLatOrOpts && typeof centerLatOrOpts === 'object') {
+        const o = centerLatOrOpts;
+        cLat = o.centerLat;
+        cLon = o.centerLon;
+        rot = o.rotDeg;
+        width = o.w;
+        height = o.h;
+        rNm = o.radiusNm;
+        pX = o.panX;
+        pY = o.panY;
+        cUp = o.courseUp;
+      }
+      const cx = width / 2, cy = height / 2;
+      const cosLat = Math.max(0.1, Math.cos((cLat * Math.PI) / 180.0));
+      const mercPerScreenPx = (Math.min(width, height) * 0.44) / ((Math.max(0.05, rNm) * 1852.0) / cosLat);
+      let mx = (lonToMercX(lon) - lonToMercX(cLon)) * mercPerScreenPx;
+      let my = -(latToMercY(lat) - latToMercY(cLat)) * mercPerScreenPx;
+      if (cUp && rot) {
+        const rad = -(rot * Math.PI) / 180.0;
         const rx = mx * Math.cos(rad) - my * Math.sin(rad);
         const ry = mx * Math.sin(rad) + my * Math.cos(rad);
         mx = rx;
         my = ry;
       }
-      return { x: cx + mx + (panX || 0), y: cy + my + (panY || 0) };
+      return { x: cx + mx + (pX || 0), y: cy + my + (pY || 0) };
     }
 
     function draw(ctx, w, h, opts) {
@@ -365,8 +418,10 @@
       ctx.fillStyle = isSun ? '#d8ebf5' : (isNvis ? '#090101' : '#070d18');
       ctx.fillRect(0, 0, w, h);
 
+      const hasWms = !!(wmsImg && wmsImg.complete && wmsImg.naturalWidth > 1 && tileSpanM > 0);
+
       // 2. NOAA WMS Chart Tile (aligned pixel-for-pixel in EPSG:3857)
-      if (wmsImg && wmsImg.complete && wmsImg.naturalWidth > 0 && tileSpanM > 0) {
+      if (hasWms) {
         const cosLat = Math.max(0.1, Math.cos((centerLat * Math.PI) / 180.0));
         const mercPerScreenPx = (Math.min(w, h) * 0.44) / ((radiusNm * 1852.0) / cosLat);
         const cx = w / 2 + (panX || 0);
@@ -382,9 +437,9 @@
         }
         if (isNvis) {
           ctx.filter = 'sepia(1) hue-rotate(-55deg) saturate(3) brightness(0.45)';
-          ctx.globalAlpha = 0.65;
+          ctx.globalAlpha = 0.68;
         } else {
-          ctx.globalAlpha = isSun ? 0.85 : 0.42;
+          ctx.globalAlpha = isSun ? 0.90 : 0.48;
         }
         ctx.drawImage(wmsImg, dx - halfPx, dy - halfPx, halfPx * 2, halfPx * 2);
         ctx.restore();
@@ -392,100 +447,99 @@
 
       const proj = (lat, lon) => project(lat, lon, centerLat, centerLon, rotDeg, w, h, radiusNm, panX, panY, courseUp);
 
-      // 3. Shoals
-      ctx.fillStyle = isSun ? 'rgba(189, 228, 244, 0.65)' : (isNvis ? '#1b0404' : '#0d2235');
-      ctx.strokeStyle = isSun ? '#72b6d6' : (isNvis ? '#4a0b0b' : '#174468');
-      ctx.lineWidth = 1.2;
-      for (const s of chart.shoals) {
-        ctx.beginPath();
-        s.coords.forEach((c, idx) => {
-          const p = proj(c[0], c[1]);
-          if (idx === 0) ctx.moveTo(p.x, p.y);
-          else ctx.lineTo(p.x, p.y);
-        });
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      // 4. Islands & Landmasses (reset fillStyle cleanly per island, then draw labels)
-      const landFill = isSun ? '#ded3a5' : (isNvis ? '#260606' : '#172216');
-      const landStroke = isSun ? '#7a6e42' : (isNvis ? '#7f1d1d' : '#344b32');
-      const landText = isSun ? '#574a24' : (isNvis ? '#f87171' : '#7ea67b');
-      const labelPts = [];
-      for (const isl of chart.islands) {
-        ctx.fillStyle = landFill;
-        ctx.strokeStyle = landStroke;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        isl.coords.forEach((c, idx) => {
-          const p = proj(c[0], c[1]);
-          if (idx === 0) ctx.moveTo(p.x, p.y);
-          else ctx.lineTo(p.x, p.y);
-        });
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        const p0 = proj(isl.coords[0][0], isl.coords[0][1]);
-        if (p0.x > 25 && p0.x < w - 25 && p0.y > 25 && p0.y < h - 25) {
-          labelPts.push({ x: p0.x - 18, y: p0.y, name: isl.name });
-        }
-      }
-      ctx.fillStyle = landText;
-      ctx.font = 'bold 10px system-ui, sans-serif';
-      for (const lbl of labelPts) {
-        ctx.fillText(lbl.name, lbl.x, lbl.y);
-      }
-
-      // 5. Soundings
-      ctx.fillStyle = isSun ? '#3a617c' : (isNvis ? '#7f1d1d' : '#3b5b7a');
-      ctx.font = 'italic 10px monospace';
-      for (const snd of chart.soundings) {
-        const p = proj(snd.lat, snd.lon);
-        if (p.x > 16 && p.x < w - 16 && p.y > 16 && p.y < h - 16) {
-          ctx.fillText(String(snd.depth), p.x - 5, p.y + 4);
-        }
-      }
-
-      // 6. Buoys & Aids to Navigation
-      for (const b of chart.buoys) {
-        const p = proj(b.lat, b.lon);
-        if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) continue;
-        if (b.type === 'green' || b.type === 'can') {
-          ctx.fillStyle = isNvis ? '#991b1b' : '#10b981';
-          ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
-          ctx.strokeStyle = '#000';
-          ctx.lineWidth = 1.2;
-          ctx.strokeRect(p.x - 4, p.y - 4, 8, 8);
-        } else if (b.type === 'red' || b.type === 'nun') {
-          ctx.fillStyle = '#ef4444';
+      // Draw backup vector shoals/islands/soundings/buoys ONLY when offline / WMS unavailable
+      if (!hasWms) {
+        ctx.fillStyle = isSun ? 'rgba(189, 228, 244, 0.65)' : (isNvis ? '#1b0404' : '#0d2235');
+        ctx.strokeStyle = isSun ? '#72b6d6' : (isNvis ? '#4a0b0b' : '#174468');
+        ctx.lineWidth = 1.2;
+        for (const s of chart.shoals) {
           ctx.beginPath();
-          ctx.moveTo(p.x, p.y - 7);
-          ctx.lineTo(p.x + 5, p.y + 4);
-          ctx.lineTo(p.x - 5, p.y + 4);
+          s.coords.forEach((c, idx) => {
+            const p = proj(c[0], c[1]);
+            if (idx === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          });
           ctx.closePath();
           ctx.fill();
-          ctx.strokeStyle = '#000';
-          ctx.lineWidth = 1.2;
           ctx.stroke();
-        } else if (b.type === 'light') {
-          ctx.fillStyle = isNvis ? 'rgba(239,68,68,0.28)' : 'rgba(250,204,21,0.35)';
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, 12, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = isNvis ? '#ef4444' : '#facc15';
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-          ctx.fill();
         }
-        ctx.fillStyle = isSun ? '#0f172a' : (isNvis ? '#f87171' : '#cbd5e1');
-        ctx.font = 'bold 9px monospace';
-        ctx.fillText(b.label, p.x + 8, p.y + 3);
+
+        const landFill = isSun ? '#ded3a5' : (isNvis ? '#260606' : '#172216');
+        const landStroke = isSun ? '#7a6e42' : (isNvis ? '#7f1d1d' : '#344b32');
+        const landText = isSun ? '#574a24' : (isNvis ? '#f87171' : '#7ea67b');
+        const labelPts = [];
+        for (const isl of chart.islands) {
+          ctx.fillStyle = landFill;
+          ctx.strokeStyle = landStroke;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          isl.coords.forEach((c, idx) => {
+            const p = proj(c[0], c[1]);
+            if (idx === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          });
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          const p0 = proj(isl.coords[0][0], isl.coords[0][1]);
+          if (p0.x > 25 && p0.x < w - 25 && p0.y > 25 && p0.y < h - 25) {
+            labelPts.push({ x: p0.x - 18, y: p0.y, name: isl.name });
+          }
+        }
+        ctx.fillStyle = landText;
+        ctx.font = 'bold 10px system-ui, sans-serif';
+        for (const lbl of labelPts) {
+          ctx.fillText(lbl.name, lbl.x, lbl.y);
+        }
+
+        ctx.fillStyle = isSun ? '#3a617c' : (isNvis ? '#7f1d1d' : '#3b5b7a');
+        ctx.font = 'italic 10px monospace';
+        for (const snd of chart.soundings) {
+          const p = proj(snd.lat, snd.lon);
+          if (p.x > 16 && p.x < w - 16 && p.y > 16 && p.y < h - 16) {
+            ctx.fillText(String(snd.depth), p.x - 5, p.y + 4);
+          }
+        }
+
+        for (const b of chart.buoys) {
+          const p = proj(b.lat, b.lon);
+          if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) continue;
+          if (b.type === 'green' || b.type === 'can') {
+            ctx.fillStyle = isNvis ? '#991b1b' : '#10b981';
+            ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
+            ctx.strokeStyle = '#000';
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(p.x - 4, p.y - 4, 8, 8);
+          } else if (b.type === 'red' || b.type === 'nun') {
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y - 7);
+            ctx.lineTo(p.x + 5, p.y + 4);
+            ctx.lineTo(p.x - 5, p.y + 4);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = '#000';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          } else if (b.type === 'light') {
+            ctx.fillStyle = isNvis ? 'rgba(239,68,68,0.28)' : 'rgba(250,204,21,0.35)';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 12, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = isNvis ? '#ef4444' : '#facc15';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = isSun ? '#0f172a' : (isNvis ? '#f87171' : '#cbd5e1');
+          ctx.font = 'bold 9px monospace';
+          ctx.fillText(b.label, p.x + 8, p.y + 3);
+        }
       }
 
-      // 7. Radar Range Rings
-      ctx.strokeStyle = isSun ? 'rgba(100,116,139,0.28)' : (isNvis ? 'rgba(185,28,28,0.28)' : 'rgba(51,65,85,0.4)');
-      ctx.lineWidth = 1.2;
+      // Radar Range Rings
+      ctx.strokeStyle = isSun ? 'rgba(15, 23, 42, 0.16)' : (isNvis ? 'rgba(185,28,28,0.26)' : 'rgba(148, 163, 184, 0.18)');
+      ctx.lineWidth = 1.0;
       const rCx = w / 2, rCy = h / 2;
       const rStep = (Math.min(w, h) * 0.44) / 2;
       ctx.beginPath();
@@ -496,7 +550,7 @@
       return proj;
     }
 
-    return { setApiBase, reset, maybeLoadTile, project, draw };
+    return { setApiBase, setOnLoad, reset, maybeLoadTile, project, draw };
   }
 
   // Pre-cache WMS zoom levels for a venue into Service Worker cache for offline use
@@ -523,6 +577,7 @@
   global.MarineShared = {
     escapeHtml,
     normDeg,
+    normMark,
     geoDistNm,
     geoBearingDeg,
     stepLatLon,

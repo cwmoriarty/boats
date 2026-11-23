@@ -47,30 +47,35 @@
     .boat-id {
       display: flex;
       flex-direction: column;
+      min-width: 0;
     }
 
     .boat-name {
-      font-size: 1rem;
-      font-weight: 800;
-      letter-spacing: 0.5px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      letter-spacing: 0.3px;
       color: #ffffff;
       display: flex;
       align-items: center;
       gap: 6px;
+      white-space: nowrap;
     }
 
     .boat-sub {
       font-size: 0.68rem;
-      font-weight: 600;
+      font-weight: 500;
       color: #7c8ba1;
-      letter-spacing: 0.5px;
-      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .header-pills {
       display: flex;
       align-items: center;
       gap: 6px;
+      flex-shrink: 0;
     }
 
     .marine-pill {
@@ -78,13 +83,15 @@
       border: 1px solid #1e2632;
       color: #cbd5e1;
       font-size: 0.72rem;
-      font-weight: 700;
-      padding: 4px 8px;
-      border-radius: 4px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 6px;
       display: inline-flex;
       align-items: center;
       gap: 5px;
       cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
 
     .marine-pill.active {
@@ -98,11 +105,17 @@
       height: 7px;
       border-radius: 50%;
       display: inline-block;
+      flex-shrink: 0;
     }
-    .dot-live { background: #10b981; box-shadow: 0 0 6px #10b981; }
-    .dot-gps  { background: #38bdf8; box-shadow: 0 0 6px #38bdf8; }
+    .dot-live { background: #10b981; }
+    .dot-gps  { background: #38bdf8; }
     .dot-demo { background: #f59e0b; }
     .dot-off  { background: #ef4444; }
+
+    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+      outline: 2px solid #38bdf8;
+      outline-offset: 2px;
+    }
 
     /* Source Selector Bar */
     .source-strip {
@@ -160,26 +173,29 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 10px 12px;
-      background: #11161d;
-      border: 1px solid #1e2632;
-      border-radius: 6px;
-      margin-bottom: 6px;
+      padding: 10px 0;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
       gap: 12px;
+    }
+    .flag-row:last-child {
+      border-bottom: none;
+      padding-bottom: 2px;
     }
     .flag-info {
       flex: 1;
     }
     .flag-title {
-      font-weight: 700;
-      font-size: 0.82rem;
+      font-weight: 600;
+      font-size: 0.84rem;
       color: #f1f5f9;
     }
     .flag-desc {
-      font-size: 0.7rem;
+      font-size: 0.72rem;
       color: #7c8ba1;
       margin-top: 2px;
-      line-height: 1.3;
+      line-height: 1.35;
     }
     .marine-switch {
       position: relative;
@@ -257,9 +273,10 @@
     }
 
     .hero-num {
-      font-size: 3.6rem;
-      font-weight: 800;
+      font-size: 3.4rem;
+      font-weight: 700;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", Roboto, monospace;
+      font-variant-numeric: tabular-nums;
       color: #ffffff;
       line-height: 1;
       letter-spacing: -1px;
@@ -365,7 +382,6 @@
       left: 100%;
       width: 2px;
       background: #ffffff;
-      box-shadow: 0 0 4px rgba(255, 255, 255, 0.9);
       transform: translateX(-100%);
       z-index: 2;
     }
@@ -487,8 +503,9 @@
     }
     .grid-val {
       font-size: 1.25rem;
-      font-weight: 800;
-      font-family: monospace;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
       color: #ffffff;
       margin-top: 2px;
     }
@@ -503,6 +520,7 @@
     .interval-bar {
       display: grid;
       grid-template-columns: 1fr 1fr 1fr;
+      gap: 6px;
       background: #11161d;
       border: 1px solid #1e2632;
       border-radius: 5px;
@@ -513,21 +531,24 @@
     .interval-item span:first-child {
       display: block;
       font-size: 0.65rem;
-      font-weight: 700;
+      font-weight: 600;
       color: #7c8ba1;
       text-transform: uppercase;
     }
     .interval-item span:last-child {
-      font-size: 0.85rem;
-      font-weight: 800;
-      font-family: monospace;
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
       margin-top: 2px;
+      line-height: 1.25;
     }
 
     /* Tactical Canvas */
     canvas#chartCanvas {
       width: 100%;
-      height: 340px;
+      height: clamp(300px, 43vh, 420px);
       background: #060a12;
       border-radius: 6px;
       border: 1px solid #1e2632;
@@ -798,8 +819,8 @@
       filter: contrast(1.1) brightness(0.85);
     }
     body.sunlight-mode .flag-row {
-      background: #ffffff !important;
-      border-color: #cbd5e1 !important;
+      background: transparent !important;
+      border-bottom-color: #e2e8f0 !important;
     }
     body.sunlight-mode .flag-title {
       color: #0f172a !important;
@@ -812,8 +833,8 @@
       border-color: #94a3b8 !important;
     }
     body.nvis-mode .flag-row {
-      background: #140303 !important;
-      border-color: #450a0a !important;
+      background: transparent !important;
+      border-bottom-color: #380808 !important;
     }
     body.nvis-mode .flag-title {
       color: #ff3b30 !important;
@@ -1031,8 +1052,8 @@
     <!-- VMC to Mark Tile -->
     <div class="tile">
       <div class="tile-header">
-        <span class="tile-lbl">Velocity Made Good to Mark (VMC)</span>
-        <span id="rail-val-mark" class="tile-badge badge-blue">House Island</span>
+        <span class="tile-lbl">VMC to Mark</span>
+        <span id="rail-val-mark" class="tile-badge badge-blue" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:140px;">House Island</span>
       </div>
       <div class="hero-number-row">
         <div>
@@ -1137,7 +1158,7 @@
 
     <!-- Rectangular Tactical Chart -->
     <div class="tile" style="padding:8px;">
-      <canvas id="chartCanvas" style="width:100%; height:340px;"></canvas>
+      <canvas id="chartCanvas"></canvas>
       <div class="canvas-ctrls">
         <button id="btn-chart-orient" class="ctrl-btn active" onclick="toggleOrient()">Course-Up</button>
         <button id="btn-chart-zoom" class="ctrl-btn active" onclick="toggleAutoZoom()">Auto-Zoom</button>
@@ -1298,11 +1319,8 @@
     <!-- Section 1: Feature Flags -->
     <div class="tile">
       <div class="tile-header">
-        <span class="tile-lbl">Feature Flags &amp; Tactical Modules</span>
+        <span class="tile-lbl">Tactical Overlays &amp; Modules</span>
         <span class="tile-badge badge-blue" id="flags-active-count">1 Active</span>
-      </div>
-      <div style="font-size:0.72rem; color:#94a3b8; margin-bottom:10px;">
-        Enable only the tactical instruments required for your race to preserve cockpit clarity.
       </div>
 
       <!-- Flag: Laylines & Cones -->
@@ -1408,17 +1426,17 @@
         <span class="tile-lbl">Display &amp; Night Vision</span>
       </div>
       <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-bottom:10px;">
-        <button id="btn-theme-dark" class="marine-btn primary" onclick="setThemeMode('dark')">
+        <button id="btn-theme-dark" class="marine-btn primary" style="flex-direction:column; align-items:flex-start; gap:2px;" onclick="setThemeMode('dark')">
           <div style="font-weight:700; font-size:0.75rem;">Dark Cockpit</div>
-          <div style="font-size:0.65rem; color:#94a3b8;">Standard</div>
+          <div style="font-size:0.65rem; opacity:0.8;">Standard</div>
         </button>
-        <button id="btn-theme-sunlight" class="marine-btn" onclick="setThemeMode('sunlight')">
+        <button id="btn-theme-sunlight" class="marine-btn" style="flex-direction:column; align-items:flex-start; gap:2px;" onclick="setThemeMode('sunlight')">
           <div style="font-weight:700; font-size:0.75rem;">Sunlight</div>
-          <div style="font-size:0.65rem; color:#94a3b8;">High Contrast</div>
+          <div style="font-size:0.65rem; opacity:0.8;">High Contrast</div>
         </button>
-        <button id="btn-theme-nvis" class="marine-btn" onclick="setThemeMode('nvis')">
+        <button id="btn-theme-nvis" class="marine-btn" style="flex-direction:column; align-items:flex-start; gap:2px;" onclick="setThemeMode('nvis')">
           <div style="font-weight:700; font-size:0.75rem;">Red NVIS</div>
-          <div style="font-size:0.65rem; color:#94a3b8;">Night Vision</div>
+          <div style="font-size:0.65rem; opacity:0.8;">Night Vision</div>
         </button>
       </div>
 
@@ -1491,19 +1509,19 @@
         <span id="venue-badge" class="marine-pill active" style="font-size:0.65rem;">Manchester YC</span>
       </div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-        <button id="btn-venue-manchester" class="marine-btn primary" onclick="setVenue('manchester')">
+        <button id="btn-venue-manchester" class="marine-btn primary" style="flex-direction:column; align-items:flex-start; gap:3px;" onclick="setVenue('manchester')">
           <div style="display:flex; align-items:center; gap:6px;">
             <svg class="icon-svg" viewBox="0 0 24 24"><path d="M2 20a2.4 2.4 0 0 0 2 1 2.4 2.4 0 0 0 2-1 2.4 2.4 0 0 1 2-1 2.4 2.4 0 0 1 2 1 2.4 2.4 0 0 0 2 1 2.4 2.4 0 0 0 2-1"/><path d="M4 18l2-9h13l2 9H4z"/><path d="M12 3v6"/></svg>
-            <div style="font-weight:800; font-size:0.82rem;">Manchester YC (MA)</div>
+            <div style="font-weight:700; font-size:0.8rem;">Manchester YC (MA)</div>
           </div>
-          <div style="font-size:0.68rem; color:#94a3b8; margin-top:2px;">Patton Bowl • PHRF Fleet</div>
+          <div style="font-size:0.68rem; opacity:0.8;">Patton Bowl • PHRF Fleet</div>
         </button>
-        <button id="btn-venue-newport" class="marine-btn" onclick="setVenue('newport')">
+        <button id="btn-venue-newport" class="marine-btn" style="flex-direction:column; align-items:flex-start; gap:3px;" onclick="setVenue('newport')">
           <div style="display:flex; align-items:center; gap:6px;">
             <svg class="icon-svg" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
-            <div style="font-weight:800; font-size:0.82rem;">Newport Grand Prix (RI)</div>
+            <div style="font-weight:700; font-size:0.8rem;">Newport Grand Prix (RI)</div>
           </div>
-          <div style="font-size:0.68rem; color:#94a3b8; margin-top:2px;">TP52 / Botin 44 / Maxi 72</div>
+          <div style="font-size:0.68rem; opacity:0.8;">TP52 / Botin 44 / Maxi 72</div>
         </button>
       </div>
     </div>
@@ -1588,7 +1606,15 @@
   <!-- Real-time Navigation Engine Script -->
   <script>
     const MS = window.MarineShared;
-    const chartMgr = MS.createChartManager('');
+    let chartDirty = true;
+    let chartRafId = null;
+    function markChartDirty() {
+      chartDirty = true;
+      if (typeof activeTab !== 'undefined' && activeTab === 'tactics' && chartRafId === null && !document.hidden) {
+        chartRafId = requestAnimationFrame(drawChart);
+      }
+    }
+    const chartMgr = MS.createChartManager({ onLoad: markChartDirty });
     const showToast = MS.showToast;
 
     /* Register PWA Offline Service Worker */
@@ -1615,7 +1641,6 @@
     let autoZoom = true;
     let currentRadiusNm = 0.55;
     let panOffsetX = 0, panOffsetY = 0;
-    let chartRafId = null;
     let countdownSec = 272;
     let soundEnabled = true;
     let audioCtx = null;
@@ -1672,14 +1697,16 @@
       appConfig.flags[flagName] = !!enabled;
       saveAppConfig();
       applyConfig();
-      showToast(`[FLAG] ${flagName.replace('_', ' ').toUpperCase()}: ${enabled ? 'ON' : 'OFF'}`);
+      markChartDirty();
+      showToast(`${flagName.replace('_', ' ')}: ${enabled ? 'on' : 'off'}`);
     }
 
     function setThemeMode(theme) {
       appConfig.theme = theme;
       saveAppConfig();
       applyConfig();
-      showToast(`[THEME] ${theme.toUpperCase()} Mode Active`);
+      markChartDirty();
+      showToast(`Theme: ${theme}`);
     }
 
     function setSourceMode(source) {
@@ -1722,7 +1749,10 @@
       const voiceBtn = document.getElementById('btn-rail-voice');
       const syncBtn = document.getElementById('btn-rail-sync');
       if (voiceBtn) voiceBtn.style.display = flags.voice_coach ? 'flex' : 'none';
-      if (syncBtn) syncBtn.style.width = flags.voice_coach ? 'auto' : '100%';
+      if (syncBtn) {
+        syncBtn.style.width = '100%';
+        syncBtn.style.gridColumn = flags.voice_coach ? 'auto' : '1 / -1';
+      }
       voiceEnabled = !!flags.voice_coach;
       updateRailVoiceUI();
 
@@ -1994,13 +2024,13 @@
         btn.classList.toggle('active', soundEnabled);
       }
       if (soundEnabled) playBeep(660, 0.2);
-      showToast(soundEnabled ? '[AUDIO] Sound: ON' : '[AUDIO] Sound: OFF');
+      showToast(soundEnabled ? 'Sound alerts on' : 'Sound alerts muted');
     }
 
     function startChartLoop() {
-      if (chartRafId === null && activeTab === 'tactics') {
+      if (activeTab === 'tactics') {
         resizeChart();
-        chartRafId = requestAnimationFrame(drawChart);
+        markChartDirty();
       }
     }
 
@@ -2108,7 +2138,7 @@
       } else if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
-      showToast(voiceEnabled ? '[VOICE] Tactical Voice Coach: ENABLED' : '[VOICE] Tactical Voice Coach: DISABLED');
+      showToast(voiceEnabled ? 'Voice coach enabled' : 'Voice coach off');
     }
 
     function toggleOrient() {
@@ -2118,8 +2148,9 @@
         btn.innerText = courseUp ? "Course-Up" : "North-Up";
         btn.classList.toggle('active', courseUp);
       }
+      markChartDirty();
       playBeep(650, 0.12);
-      showToast(courseUp ? '[CHART] Course-Up' : '[CHART] North-Up');
+      showToast(courseUp ? 'Course-up orientation' : 'North-up orientation');
     }
 
     function setAutoZoomUI(on) {
@@ -2133,14 +2164,16 @@
     function toggleAutoZoom() {
       autoZoom = !autoZoom;
       setAutoZoomUI(autoZoom);
+      markChartDirty();
       playBeep(650, 0.12);
-      showToast(autoZoom ? '[CHART] Auto-Zoom Active' : '[CHART] Manual Zoom');
+      showToast(autoZoom ? 'Auto-zoom enabled' : 'Manual zoom');
     }
 
     function zoomChart(factor) {
       autoZoom = false;
       setAutoZoomUI(false);
       currentRadiusNm = Math.min(20.0, Math.max(0.15, currentRadiusNm * factor));
+      markChartDirty();
     }
 
     function resetChart() {
@@ -2149,8 +2182,9 @@
       panOffsetX = 0;
       panOffsetY = 0;
       setAutoZoomUI(true);
+      markChartDirty();
       playBeep(700, 0.15);
-      showToast('[CHART] Tactical Chart Centered');
+      showToast('Chart centered on own boat');
     }
 
     function syncGun() {
@@ -2163,7 +2197,7 @@
         body: JSON.stringify({ action: 'sync' })
       }).catch(() => {});
       playBeep(880, 0.35, "triangle");
-      showToast(`[SYNC] Start Gun Synced to ${Math.floor(countdownSec / 60)}:00`);
+      showToast(`Start synced to ${Math.floor(countdownSec / 60)}:00`);
     }
 
     function resetTimer(s) {
@@ -2393,7 +2427,7 @@
     function resizeChart() {
       if (!canvas) return;
       const cssW = canvas.clientWidth || 360;
-      const cssH = 340;
+      const cssH = canvas.clientHeight || 340;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const targetW = Math.round(cssW * dpr);
       const targetH = Math.round(cssH * dpr);
@@ -2401,9 +2435,13 @@
         canvas.width = targetW;
         canvas.height = targetH;
       }
+      markChartDirty();
     }
     window.addEventListener('resize', () => {
       if (activeTab === 'tactics') resizeChart();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && activeTab === 'tactics') markChartDirty();
     });
 
     if (canvas) {
@@ -2421,6 +2459,7 @@
         if (!isChartDragging) return;
         panOffsetX = e.clientX - chartDragStartX;
         panOffsetY = e.clientY - chartDragStartY;
+        markChartDirty();
       });
       window.addEventListener('mouseup', () => { isChartDragging = false; });
 
@@ -2446,6 +2485,7 @@
           e.preventDefault();
           panOffsetX = e.touches[0].clientX - chartDragStartX;
           panOffsetY = e.touches[0].clientY - chartDragStartY;
+          markChartDirty();
         } else if (e.touches.length === 2 && chartPinchDist > 0) {
           e.preventDefault();
           const dist = Math.hypot(
@@ -2454,6 +2494,7 @@
           );
           if (dist > 0) {
             currentRadiusNm = Math.min(20.0, Math.max(0.15, chartPinchRadius * (chartPinchDist / dist)));
+            markChartDirty();
           }
         }
       }, { passive: false });
@@ -2465,26 +2506,22 @@
     }
 
     function projectChart(lat, lon, ownLat, ownLon, rotAngle, w, h) {
-      return chartMgr.project(lat, lon, {
-        w, h,
-        centerLat: ownLat, centerLon: ownLon,
-        rotDeg: rotAngle,
-        radiusNm: currentRadiusNm,
-        panX: panOffsetX, panY: panOffsetY,
-        courseUp
-      });
+      return chartMgr.project(
+        lat, lon, ownLat, ownLon, rotAngle,
+        w, h, currentRadiusNm, panOffsetX, panOffsetY, courseUp
+      );
     }
 
+    let chartAnimLerp = false;
     function drawChart() {
-      if (activeTab !== 'tactics') {
-        chartRafId = null;
-        return;
-      }
+      chartRafId = null;
+      chartDirty = false;
+      if (activeTab !== 'tactics') return;
 
       const rect = canvas.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const cssW = rect.width || 360;
-      const cssH = 340;
+      const cssH = canvas.clientHeight || 340;
       const targetW = Math.round(cssW * dpr);
       const targetH = Math.round(cssH * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -2501,9 +2538,16 @@
       const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
       const rotAngle = courseUp ? own.heading : 0;
 
+      chartAnimLerp = false;
       if (autoZoom) {
         const target = MS.computeAutoZoom(state.fleet, own);
-        currentRadiusNm += (target - currentRadiusNm) * 0.08;
+        const diff = target - currentRadiusNm;
+        if (Math.abs(diff) > 0.002) {
+          currentRadiusNm += diff * 0.16;
+          chartAnimLerp = true;
+        } else {
+          currentRadiusNm = target;
+        }
       }
 
       chartMgr.draw(ctx, cssW, cssH, {
@@ -2665,7 +2709,9 @@
       ctx.fillText(`Scale: ${currentRadiusNm.toFixed(2)} nm ${autoZoom ? '(Auto)' : '(Manual)'}`, 12, cssH - 12);
 
       ctx.restore();
-      chartRafId = requestAnimationFrame(drawChart);
+      if ((chartAnimLerp || chartDirty) && activeTab === 'tactics' && !document.hidden) {
+        chartRafId = requestAnimationFrame(drawChart);
+      }
     }
 
     function renderFleetList() {
@@ -3039,10 +3085,10 @@
       const elAhead = document.getElementById('interval-ahead');
       if (ahead) {
         const d = Math.abs(Math.round(own.corrected_delta_s - ahead.corrected_delta_s));
-        elAhead.innerText = `▲ #${ownRank - 1} ${ahead.name} -${d}s`;
+        elAhead.innerHTML = `#${ownRank - 1} ${MS.escapeHtml(ahead.name)}<br>-${d}s`;
         document.getElementById('val-lead-short').innerText = `-${d}s behind`;
       } else {
-        elAhead.innerText = '▲ FLEET LEADER';
+        elAhead.innerText = 'Leader';
         const d2 = behind ? Math.abs(Math.round(behind.corrected_delta_s - own.corrected_delta_s)) : 0;
         document.getElementById('val-lead-short').innerText = behind ? `+${d2}s lead` : 'Leader 1st';
       }
@@ -3050,12 +3096,12 @@
       const elBehind = document.getElementById('interval-behind');
       if (behind) {
         const d = Math.abs(Math.round(behind.corrected_delta_s - own.corrected_delta_s));
-        elBehind.innerText = `▼ #${ownRank + 1} ${behind.name} +${d}s`;
+        elBehind.innerHTML = `#${ownRank + 1} ${MS.escapeHtml(behind.name)}<br>+${d}s`;
       } else {
-        elBehind.innerText = '(LAST PLACE)';
+        elBehind.innerText = 'Last';
       }
 
-      document.getElementById('interval-you').innerText = `▲ ${own.name.toUpperCase()}`;
+      document.getElementById('interval-you').innerText = own.name;
     }
 
     function setVenue(venueId, syncServer = true) {
@@ -3085,6 +3131,7 @@
       state.course = JSON.parse(JSON.stringify(v.marks));
       state.fleet = JSON.parse(localStorage.getItem(`myc_fleet_${currentVenue}`)) || JSON.parse(JSON.stringify(v.fleet));
       chartMgr.reset();
+      markChartDirty();
 
       if (syncServer) {
         fetch(`${serverBase}/api/race?venue=${currentVenue}`).catch(() => {});
@@ -3097,7 +3144,7 @@
       initCalcTab();
       computeLineBias();
       if (syncServer) {
-        showToast(`[VENUE] ${v.name}`);
+        showToast(v.name);
         playBeep(680, 0.2);
       }
     }
@@ -3149,6 +3196,7 @@
       if (currentMode !== 'http' && countdownSec > 0) countdownSec--;
 
       updateHUD();
+      if (activeTab === 'tactics') markChartDirty();
       if (activeTab === 'leaderboard') renderFleetList();
       if (activeTab === 'start') computeLineBias();
 
