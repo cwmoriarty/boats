@@ -131,9 +131,20 @@ static char *http_get(const char *url, char *err, size_t errlen)
     int total = 0;
     for (;;) {
         int n = esp_http_client_read(c, buf + total, RESP_MAX - 1 - total);
-        if (n <= 0) break;
+        if (n < 0) {
+            snprintf(err, errlen, "read error");
+            free(buf);
+            buf = NULL;
+            goto out;
+        }
+        if (n == 0) break;
         total += n;
-        if (total >= RESP_MAX - 1) break;
+        if (total >= RESP_MAX - 1) {
+            snprintf(err, errlen, "response too large");
+            free(buf);
+            buf = NULL;
+            goto out;
+        }
     }
     buf[total] = '\0';
 out:
@@ -218,7 +229,7 @@ static bool fetch_predictions(const char *station)
 }
 
 // Half-hourly predictions from 7 h ago for CURVE_RANGE_H, for the tide graph.
-static void fetch_curve(const char *station)
+static bool fetch_curve(const char *station)
 {
     time_t from = time(NULL) - CURVE_PAST_S;
     struct tm utc;
@@ -234,6 +245,10 @@ static void fetch_curve(const char *station)
     cJSON *root = body ? cJSON_Parse(body) : NULL;
     free(body);
     tide_sample_t *samples = malloc(MAX_SAMPLES * sizeof(tide_sample_t));
+    if (!samples) {
+        cJSON_Delete(root);
+        return false;
+    }
     int n = 0;
     cJSON *preds = cJSON_GetObjectItem(root, "predictions"), *p;
     cJSON_ArrayForEach(p, preds) {
@@ -254,6 +269,7 @@ static void fetch_curve(const char *station)
     free(samples);
     if (n > 0) ESP_LOGI(TAG, "station %s: %d curve samples", station, n);
     else ESP_LOGW(TAG, "station %s: no tide curve (%s)", station, err[0] ? err : "bad response");
+    return n > 0;
 }
 
 static void tide_task(void *arg)
@@ -291,7 +307,7 @@ static void tide_task(void *arg)
 
         if (!s_status.station_name[0]) fetch_station_name(cfg.tide_station);
         bool ok = fetch_predictions(cfg.tide_station);
-        if (ok) fetch_curve(cfg.tide_station);
+        if (ok) ok = fetch_curve(cfg.tide_station);
         next_fetch = now + (ok ? REFRESH_S : RETRY_S);
     }
 }

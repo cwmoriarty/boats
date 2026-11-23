@@ -884,6 +884,7 @@ function fmtSize(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : M
 async function loadLogs() {
   try {
     const r = await fetch("/api/logs");
+    if (!r.ok) return;
     const logs = (await r.json()).logs;
     const link = n => `/api/logs/file?name=${encodeURIComponent(n)}`;
     $("logs").innerHTML = logs.length ? logs.map(l =>

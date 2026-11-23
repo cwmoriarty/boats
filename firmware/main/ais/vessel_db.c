@@ -11,6 +11,7 @@
 #include "freertos/task.h"
 #include "map_store.h"
 #include "met_db.h"
+#include "race_mgr.h"
 #include "tide.h"
 #include "vessel_cache.h"
 
@@ -255,8 +256,17 @@ void vessel_db_update(const ais_report_t *r, rx_source_t src)
         fill_from_cache(v);
     }
 
+    int64_t now_us = esp_timer_get_time();
     if (r->cls != AIS_CLASS_UNKNOWN) v->cls = r->cls;
-    if (r->fields & AIS_F_POS) { v->lat = r->lat; v->lon = r->lon; }
+    if (r->fields & AIS_F_POS) {
+        // Long-range Type 27 (0.1 arcminute ~ 185m resolution) must not overwrite fresh high-res positions
+        bool keep_highres = (r->msg_type == 27) && (v->fields & AIS_F_POS) &&
+                            v->last_heard_us > 0 && (now_us - v->last_heard_us) < 180LL * 1000000LL;
+        if (!keep_highres) {
+            v->lat = r->lat;
+            v->lon = r->lon;
+        }
+    }
     if (r->fields & AIS_F_SOG) v->sog_kn = r->sog_kn;
     if (r->fields & AIS_F_COG) v->cog_deg = r->cog_deg;
     if (r->fields & AIS_F_HEADING) v->heading = r->heading;
@@ -281,6 +291,7 @@ void vessel_db_update(const ais_report_t *r, rx_source_t src)
     time_t wall = v->last_heard_wall;
     s_generation++;
     xSemaphoreGive(s_lock);
+    race_mgr_on_ais(r);
     if (r->cls != AIS_CLASS_ATON) update_cache(r, wall); // marks send their name every few minutes anyway
 
     // An AIS-SART (MMSI 970...) is a distress beacon: its position reports alone

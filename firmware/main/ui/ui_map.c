@@ -31,7 +31,7 @@
 #define MIN_SHIP_WIDTH  8
 #define HULL_TRUE_LEVEL 2       // hulls are to scale up to this zoom level (0 = closest), and no smaller beyond it
 #define STALE_MOVING_S  180     // dim vessels not heard for this long...
-#define STALE_SLOW_S    420     // ...or this long if slow / at rest: those report only every 3 minutes
+#define STALE_SLOW_S    540     // ...or this long if slow / at rest: Class B drops to 3-minute reports (3 missed intervals)
 #define SLOW_KN         2.0f    // AIS Class B (and anchored Class A) drop to 3-minute reports below ~2 kn
 #define HEADING_MIN_KN  1.0f    // no course vector below this speed
 #define HIT_RADIUS_MIN  22
@@ -637,10 +637,10 @@ static void update_weather(void)
     static weather_data_t *w;
     time_t now = time(NULL);
     if (weather_generation() == last_gen && now / 60 == last_min) return;
-    last_gen = weather_generation();
-    last_min = now / 60;
     if (!w) w = heap_caps_malloc(sizeof(*w), MALLOC_CAP_SPIRAM);
     if (!w || !clock_is_set()) return;
+    last_gen = weather_generation();
+    last_min = now / 60;
     weather_get(w);
     settings_t cfg;
     settings_get(&cfg);
@@ -956,7 +956,7 @@ static float vessel_layer(const vessel_t *v, float prio, int64_t now_us)
     if (is_beacon(v->mmsi)) return 4000000.0f + prio;
     if (v->cls == AIS_CLASS_ATON) return -1000000.0f + prio;
     if (vessel_is_aircraft(v)) return 3000000.0f + prio;
-    int tier = vessel_stale(v, now_us) ? 0 : ((v->fields & AIS_F_SOG) && v->sog_kn >= HEADING_MIN_KN) ? 2 : 1;
+    int tier = vessel_stale(v, now_us) ? 0 : (((v->fields & AIS_F_SOG) && v->sog_kn >= HEADING_MIN_KN) ? 2 : 1);
     return tier * 1000000.0f + prio;
 }
 
@@ -2173,6 +2173,7 @@ lv_obj_t *ui_map_create(void)
     s_placed = heap_caps_malloc((VESSEL_MAX + ADSB_MAX) * sizeof(placed_t), MALLOC_CAP_SPIRAM);
     s_label_order = heap_caps_malloc((VESSEL_MAX + ADSB_MAX) * sizeof(placed_t *), MALLOC_CAP_SPIRAM);
     s_label_areas = heap_caps_malloc((VESSEL_MAX + ADSB_MAX) * sizeof(lv_area_t), MALLOC_CAP_SPIRAM);
+    assert(s_vessels && s_ac && s_hits && s_placed && s_label_order && s_label_areas);
     s_ev = settings_subscribe();
     settings_t cfg;
     settings_get(&cfg);

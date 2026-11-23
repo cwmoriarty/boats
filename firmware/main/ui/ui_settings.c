@@ -455,7 +455,10 @@ static void restart_cb(lv_event_t *e)
 {
     if (!confirmed(&s_restart_confirm)) return;
     lv_label_set_text(s_restart_lbl, "Restarting...");
-    xTaskCreate(restart_task, "ui_restart", 2048, NULL, 5, NULL);
+    if (xTaskCreate(restart_task, "ui_restart", 4096, NULL, 5, NULL) != pdPASS) {
+        vessel_db_save();
+        esp_restart();
+    }
 }
 
 static void forget_cb(lv_event_t *e)

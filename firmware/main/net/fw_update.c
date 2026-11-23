@@ -163,7 +163,10 @@ bool fw_update_finish(fw_update_t *u, char *err, size_t errlen)
     }
     if (ok) {
         ESP_LOGI(TAG, "firmware written (%u bytes); restarting into it", (unsigned)u->total);
-        xTaskCreate(restart_task, "fw_restart", 2048, NULL, 5, NULL);
+        if (xTaskCreate(restart_task, "fw_restart", 4096, NULL, 5, NULL) != pdPASS) {
+            vessel_db_save();
+            esp_restart();
+        }
     } else {
         ESP_LOGE(TAG, "update failed: %s", u->err);
         ui_updating_end();

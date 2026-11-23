@@ -192,33 +192,53 @@ def build_level(i, radius, args, layers, cx, cy, out_dir):
     if nblk > 1:
         print(f"  warning: too big for one {args.max_render_px} px render; detail may differ between blocks",
               file=sys.stderr)
-    tiles, palette = {}, None
-    # Middle block first, so the palette comes from the area people look at most.
-    order = sorted(((br, bc) for br in range(nblk) for bc in range(nblk)),
-                   key=lambda p: (p[0] - (nblk - 1) / 2) ** 2 + (p[1] - (nblk - 1) / 2) ** 2)
-    for n, (br, bc) in enumerate(order, 1):
-        c0, r0 = bc * size, br * size
-        nc, nr = min(size, cols - c0), min(size, rows - r0)
-        x0 = origin_x + c0 * TILE_PX * merc_px
-        y1 = origin_y - r0 * TILE_PX * merc_px
-        bbox = (x0, y1 - nr * TILE_PX * merc_px, x0 + nc * TILE_PX * merc_px, y1)
+    tiles = {}
+    if nblk == 1:
+        x0 = origin_x
+        y1 = origin_y
+        bbox = (x0, y1 - rows * TILE_PX * merc_px, x0 + cols * TILE_PX * merc_px, y1)
         t0 = time.time()
-        img = fetch_chart(bbox, nc * TILE_PX, nr * TILE_PX, layers)
-        if palette is None:
-            # Chosen from a reduced copy: the full render can be 16k x 16k.
-            sample = img.resize((min(img.width, 2048), min(img.height, 2048)), Image.Resampling.NEAREST)
-            palette = sample.quantize(colors=PALETTE_COLORS, method=Image.Quantize.MEDIANCUT,
-                                      dither=Image.Dither.NONE)
+        img = fetch_chart(bbox, cols * TILE_PX, rows * TILE_PX, layers)
+        sample = img.resize((min(img.width, 2048), min(img.height, 2048)), Image.Resampling.NEAREST)
+        palette = sample.quantize(colors=PALETTE_COLORS, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
         img = img.quantize(palette=palette, dither=Image.Dither.NONE)
         if args.wash:
             img.putpalette(washed(palette, args.wash))
-        for r in range(nr):
-            for c in range(nc):
+        for r in range(rows):
+            for c in range(cols):
                 box = (c * TILE_PX, r * TILE_PX, (c + 1) * TILE_PX, (r + 1) * TILE_PX)
-                tiles[(c0 + c, r0 + r)] = tile_png(img.crop(box))
+                tiles[(c, r)] = tile_png(img.crop(box))
         del img
-        print(f"  {'block ' + str(n) + '/' + str(nblk * nblk) + ' ' if nblk > 1 else ''}rendered and cut in "
-              f"{time.time() - t0:.0f} s", flush=True)
+        print(f"  rendered and cut in {time.time() - t0:.0f} s", flush=True)
+    else:
+        # Render all blocks first and build a unified palette sample across the whole level
+        block_imgs = []
+        sample_w = max(64, 2048 // nblk)
+        composite = Image.new("RGB", (sample_w * nblk, sample_w * nblk))
+        order = sorted(((br, bc) for br in range(nblk) for bc in range(nblk)),
+                       key=lambda p: (p[0] - (nblk - 1) / 2) ** 2 + (p[1] - (nblk - 1) / 2) ** 2)
+        for n, (br, bc) in enumerate(order, 1):
+            c0, r0 = bc * size, br * size
+            nc, nr = min(size, cols - c0), min(size, rows - r0)
+            x0 = origin_x + c0 * TILE_PX * merc_px
+            y1 = origin_y - r0 * TILE_PX * merc_px
+            bbox = (x0, y1 - nr * TILE_PX * merc_px, x0 + nc * TILE_PX * merc_px, y1)
+            t0 = time.time()
+            img = fetch_chart(bbox, nc * TILE_PX, nr * TILE_PX, layers)
+            composite.paste(img.resize((sample_w, sample_w), Image.Resampling.NEAREST), (bc * sample_w, br * sample_w))
+            block_imgs.append((c0, r0, nc, nr, img))
+            print(f"  block {n}/{nblk * nblk} rendered in {time.time() - t0:.0f} s", flush=True)
+        palette = composite.quantize(colors=PALETTE_COLORS, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+        del composite
+        for c0, r0, nc, nr, img in block_imgs:
+            img = img.quantize(palette=palette, dither=Image.Dither.NONE)
+            if args.wash:
+                img.putpalette(washed(palette, args.wash))
+            for r in range(nr):
+                for c in range(nc):
+                    box = (c * TILE_PX, r * TILE_PX, (c + 1) * TILE_PX, (r + 1) * TILE_PX)
+                    tiles[(c0 + c, r0 + r)] = tile_png(img.crop(box))
+            del img
 
     name = f"z{i}.pak"
     unique = write_pack(os.path.join(out_dir, name), cols, rows, tiles)

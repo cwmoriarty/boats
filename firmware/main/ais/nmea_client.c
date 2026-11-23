@@ -13,6 +13,8 @@
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
 
+#include "ais.h"
+#include "race_mgr.h"
 #include "rx_stats.h"
 #include "sdr_probe.h"
 #include "settings.h"
@@ -103,7 +105,11 @@ static void handle_line(const char *line)
     ais_result_t res = ais_parse_line(&s_parser, line, now_ms, &report);
     if (res != AIS_RESULT_IGNORED) sdr_capture_log('N', line);
     if (res == AIS_RESULT_REPORT || res == AIS_RESULT_UNSUPPORTED) rx_stats_count(RX_NET, rx_sentence_channel(line));
-    if (res == AIS_RESULT_REPORT) vessel_db_update(&report, RX_NET);
+    if (res == AIS_RESULT_REPORT) {
+        vessel_db_update(&report, RX_NET);
+    } else if (res == AIS_RESULT_IGNORED && nmea_parse_rmc(line, &report)) {
+        race_mgr_on_ais(&report);
+    }
 }
 
 // Read lines until the connection drops or the settings change.

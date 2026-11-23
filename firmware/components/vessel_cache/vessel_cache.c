@@ -329,12 +329,14 @@ static char *join(const char *dir, const char *name)
 
 vessel_cache_t *vc_open(const char *dir, int capacity)
 {
+    if (capacity <= 0 || capacity > (1 << 20)) return NULL;
     vessel_cache_t *vc = calloc(1, sizeof(*vc));
     if (!vc) return NULL;
     pthread_mutex_init(&vc->lock, NULL);
     pthread_mutex_init(&vc->io, NULL);
     uint32_t size = 16;
-    while (size < 2u * (uint32_t)capacity) size <<= 1; // load factor at most 1/2
+    uint32_t target = 2u * (uint32_t)capacity;
+    while (size < target && size < (1u << 30)) size <<= 1; // load factor at most 1/2
     vc->capacity = capacity;
     vc->mask = size - 1;
     vc->e = calloc(capacity, sizeof(entry_t));
@@ -435,7 +437,7 @@ bool vc_update(vessel_cache_t *vc, const vc_vessel_t *in, uint32_t wall)
     if (wall) {
         if (!e->v.first_seen) e->v.first_seen = wall;
         e->v.last_seen = wall;
-        if (wall - e->disk_last_seen >= VC_LAST_SEEN_WRITE_S) e->dirty = true;
+        if (wall > e->disk_last_seen && (wall - e->disk_last_seen) >= VC_LAST_SEEN_WRITE_S) e->dirty = true;
     }
     pthread_mutex_unlock(&vc->lock);
     return changed;

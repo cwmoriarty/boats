@@ -17,6 +17,8 @@ double geo_distance_nm(double lat1, double lon1, double lat2, double lon2)
     double dlon = DEG2RAD(lon2 - lon1);
     double a = sin(dlat / 2) * sin(dlat / 2) +
                cos(DEG2RAD(lat1)) * cos(DEG2RAD(lat2)) * sin(dlon / 2) * sin(dlon / 2);
+    if (a < 0.0) a = 0.0;
+    if (a > 1.0) a = 1.0;
     return 2 * EARTH_RADIUS_NM * atan2(sqrt(a), sqrt(1 - a));
 }
 
@@ -27,11 +29,15 @@ double geo_bearing_deg(double lat1, double lon1, double lat2, double lon2)
     double y = sin(dlon) * cos(p2);
     double x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dlon);
     double b = RAD2DEG(atan2(y, x));
-    return fmod(b + 360.0, 360.0);
+    b = fmod(b, 360.0);
+    if (b < 0.0) b += 360.0;
+    return b;
 }
 
 void geo_mercator(double lat, double lon, double *x, double *y)
 {
+    if (lat > 85.05112878) lat = 85.05112878;
+    if (lat < -85.05112878) lat = -85.05112878;
     *x = MERC_RADIUS_M * DEG2RAD(lon);
     *y = MERC_RADIUS_M * log(tan(M_PI / 4 + DEG2RAD(lat) / 2));
 }

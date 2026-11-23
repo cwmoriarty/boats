@@ -16,6 +16,7 @@ Usage:
 """
 
 import argparse
+from collections import OrderedDict
 import datetime
 import http.server
 import json
@@ -31,88 +32,7 @@ import urllib.parse
 import urllib.request
 import zlib
 
-# ---------------------------------------------------------------------------
-# AIS Bitwise Encoding Helpers
-# ---------------------------------------------------------------------------
-
-
-class Bits:
-    def __init__(self):
-        self.bits = []
-
-    def u(self, value, width):
-        value = int(value) & ((1 << width) - 1)
-        self.bits.extend((value >> (width - 1 - i)) & 1 for i in range(width))
-        return self
-
-    def s(self, value, width):
-        return self.u(int(value) & ((1 << width) - 1), width)
-
-    def text(self, value, chars):
-        value = value.upper()[:chars].ljust(chars, "@")
-        for ch in value:
-            c = ord(ch)
-            self.u(c - 64 if c >= 64 else c, 6)
-        return self
-
-    def armour(self):
-        fill = (6 - len(self.bits) % 6) % 6
-        bits = self.bits + [0] * fill
-        out = []
-        for i in range(0, len(bits), 6):
-            v = 0
-            for b in bits[i:i + 6]:
-                v = (v << 1) | b
-            out.append(chr(v + 48 if v < 40 else v + 56))
-        return "".join(out), fill
-
-
-def checksum(body):
-    c = 0
-    for ch in body:
-        c ^= ord(ch)
-    return f"{c:02X}"
-
-
-_seq = 0
-
-
-def nmea_sentences(payload, fill, talker="AIVDM", channel="A"):
-    """Split an armoured payload into NMEA sentences (!AIVDM or !AIVDO)."""
-    global _seq
-    parts = [payload[i:i + 60] for i in range(0, len(payload), 60)] or [""]
-    seq = ""
-    if len(parts) > 1:
-        _seq = (_seq + 1) % 10
-        seq = str(_seq)
-    out = []
-    for i, part in enumerate(parts):
-        f = fill if i == len(parts) - 1 else 0
-        body = f"{talker},{len(parts)},{i + 1},{seq},{channel},{part},{f}"
-        out.append(f"!{body}*{checksum(body)}")
-    return out
-
-
-def make_rmc_sentence(lat, lon, sog_kn, cog_deg):
-    """Generate a standard $GPRMC sentence."""
-    now = datetime.datetime.utcnow()
-    time_str = now.strftime("%H%M%S.00")
-    date_str = now.strftime("%d%m%y")
-
-    lat_abs = abs(lat)
-    lat_deg = int(lat_abs)
-    lat_min = (lat_abs - lat_deg) * 60.0
-    lat_hemi = "N" if lat >= 0 else "S"
-    lat_str = f"{lat_deg:02d}{lat_min:07.4f}"
-
-    lon_abs = abs(lon)
-    lon_deg = int(lon_abs)
-    lon_min = (lon_abs - lon_deg) * 60.0
-    lon_hemi = "E" if lon >= 0 else "W"
-    lon_str = f"{lon_deg:03d}{lon_min:07.4f}"
-
-    body = f"GPRMC,{time_str},A,{lat_str},{lat_hemi},{lon_str},{lon_hemi},{sog_kn:05.1f},{cog_deg:05.1f},{date_str},015.0,W"
-    return f"${body}*{checksum(body)}"
+from ais_codec import Bits, checksum, make_rmc_sentence, nmea_sentences, verify_checksum
 
 
 # ---------------------------------------------------------------------------
@@ -188,8 +108,8 @@ def calc_target_speed(tws_kn, twa_deg):
 
 
 def calc_laylines(mark_lat, mark_lon, twd_deg, opt_twa_deg=42.0):
-    port_brg = (twd_deg + 180.0 - opt_twa_deg + 720.0) % 360.0
-    stbd_brg = (twd_deg + 180.0 + opt_twa_deg + 720.0) % 360.0
+    stbd_brg = (twd_deg + 180.0 - opt_twa_deg + 720.0) % 360.0
+    port_brg = (twd_deg + 180.0 + opt_twa_deg + 720.0) % 360.0
     return port_brg, stbd_brg
 
 
@@ -210,7 +130,8 @@ def calc_current(sog_kn, cog_deg, stw_kn, hdg_deg):
 def calc_cpa(own_lat, own_lon, own_sog, own_cog, tgt_lat, tgt_lon, tgt_sog, tgt_cog):
     mid_lat = (own_lat + tgt_lat) * 0.5
     cos_lat = math.cos(math.radians(mid_lat))
-    dx = (tgt_lon - own_lon) * 60.0 * cos_lat
+    dlon = ((tgt_lon - own_lon + 540.0) % 360.0) - 180.0
+    dx = dlon * 60.0 * cos_lat
     dy = (tgt_lat - own_lat) * 60.0
     dist = math.sqrt(dx * dx + dy * dy)
 
@@ -235,12 +156,8 @@ def calc_cpa(own_lat, own_lon, own_sog, own_cog, tgt_lat, tgt_lon, tgt_sog, tgt_
 
 
 def make_solid_png(w=512, h=512, r=216, g=235, b=245):
-    raw = bytearray()
-    for y in range(h):
-        raw.append(0)
-        for x in range(w):
-            raw.extend((r, g, b))
-    compressed = zlib.compress(bytes(raw))
+    row = b"\x00" + bytes((r, g, b)) * w
+    compressed = zlib.compress(row * h)
     def chunk(tag, data):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
     ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
@@ -279,7 +196,7 @@ class SimulatedBoat:
         self.is_live = False
         self.last_heard = time.time()
 
-    def step(self, dt, target_lat, target_lon, twd, tws):
+    def step(self, dt, target_lat, target_lon, twd, tws, upwind=True):
         self.dtm = geo_distance_nm(self.lat, self.lon, target_lat, target_lon)
         brg_to_mark = geo_bearing_deg(self.lat, self.lon, target_lat, target_lon)
 
@@ -293,33 +210,22 @@ class SimulatedBoat:
                 self.lat, self.lon = geo_project(self.lat, self.lon, self.cog, dist_step_nm)
             return
 
-        # Decide tack or gybe based on distance to target layline
-        # Upwind target TWA
+        self.leg = "upwind" if upwind else "downwind"
         upwind_twa, upwind_spd = self.upwind_polar
         downwind_twa, downwind_spd = self.downwind_polar
 
-        if self.leg == "upwind":
-            # Round mark threshold: 0.05 nm (~90 m)
-            if self.dtm < 0.05:
-                self.leg = "downwind"
-
-        if self.leg == "upwind":
+        if upwind:
             target_twa = upwind_twa
             target_spd = upwind_spd * (0.85 + min(tws, 20.0) / 40.0)
-            # Periodic tacking or layline boundary
             if self.starboard_tack:
-                # Starboard tack: heading = TWD - TWA
                 self.heading = (twd - target_twa + 360.0) % 360.0
             else:
-                # Port tack: heading = TWD + TWA
                 self.heading = (twd + target_twa + 360.0) % 360.0
 
-            # Tack periodically if crossing course boundaries
             cross_bearing = (geo_bearing_deg(self.lat, self.lon, target_lat, target_lon) - twd + 540) % 360 - 180
             if (self.starboard_tack and cross_bearing > 30.0) or (not self.starboard_tack and cross_bearing < -30.0):
                 self.starboard_tack = not self.starboard_tack
         else:
-            # Downwind
             target_twa = downwind_twa
             target_spd = downwind_spd * (0.85 + min(tws, 20.0) / 35.0)
             if self.starboard_tack:
@@ -345,13 +251,13 @@ class SimulatedBoat:
         self.vmc = self.sog * math.cos(diff_rad)
 
     def encode_ais_position(self):
-        """Generate Type 18 (Class B) or Type 1 (Class A) position report."""
+        """Generate Type 18 (Class B, 168-bit) position report."""
         talker = "AIVDO" if self.is_own_ship else "AIVDM"
         b = Bits().u(18, 6).u(0, 2).u(self.mmsi, 30).u(0, 8)
         b.u(round(self.sog * 10), 10).u(1, 1)
         b.s(round(self.lon * 600000), 28).s(round(self.lat * 600000), 27)
         b.u(round(self.cog * 10) % 3600, 12).u(round(self.heading) % 360, 9)
-        b.u(int(time.time()) % 60, 6).u(0, 2).u(1, 1).u(0, 1).u(0, 1).u(0, 1).u(0, 1).u(0, 20)
+        b.u(int(time.time()) % 60, 6).u(0, 2).u(1, 1).u(0, 1).u(0, 1).u(0, 1).u(0, 1).u(0, 22)
         payload, fill = b.armour()
         return nmea_sentences(payload, fill, talker=talker)
 
@@ -409,7 +315,7 @@ VENUES = {
         "region": "Narragansett Bay (75 mi from Boston)",
         "center_lat": 41.4720,
         "center_lon": -71.3550,
-        "twd": 200.0,
+        "twd": 20.0,
         "tws": 16.0,
         "marks": {
             "pin": [41.4680, -71.3650],
@@ -428,13 +334,16 @@ VENUES = {
 }
 
 
+TRACK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "race_track.nmea")
+
+
 class RaceSim:
     def __init__(self, venue="manchester", center_lat=None, center_lon=None):
         self.clients = []
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.wind_shift_t = 0.0
         self.wind_history = []
-        self.twd_median = 0.0
+        self.twd_median = None
         self.twd_shift = 0.0
         self.last_wind_history_t = 0.0
         self.current_leg = "windward"
@@ -446,6 +355,13 @@ class RaceSim:
         self.drift_kn = 0.0
         self.port_layline_brg = 0.0
         self.stbd_layline_brg = 0.0
+        self.countdown_rem = 300
+        self.countdown_active = True
+        self.recording = False
+        self.replaying = False
+        self.replay_speed = 1
+        self.replay_frames = []
+        self.replay_idx = 0
         self.set_venue(venue, center_lat, center_lon)
 
     def set_venue(self, venue_id, center_lat=None, center_lon=None):
@@ -454,8 +370,8 @@ class RaceSim:
                 venue_id = "manchester"
             self.venue_id = venue_id
             v = VENUES[venue_id]
-            self.center_lat = center_lat or v["center_lat"]
-            self.center_lon = center_lon or v["center_lon"]
+            self.center_lat = center_lat if center_lat is not None else v["center_lat"]
+            self.center_lon = center_lon if center_lon is not None else v["center_lon"]
             self.base_twd = v["twd"]
             self.twd = v["twd"]
             self.twd_median = v["twd"]
@@ -484,7 +400,7 @@ class RaceSim:
             own = self.fleet[0]
             dist_to_center = geo_distance_nm(lat, lon, self.center_lat, self.center_lon)
             if dist_to_center > 10.0:
-                # Recenter course at user location
+                # Recenter course AND non-live fleet around user location
                 self.center_lat = lat
                 self.center_lon = lon
                 self.pin_lat, self.pin_lon = geo_project(lat, lon, 270.0, 0.12)
@@ -493,6 +409,11 @@ class RaceSim:
                 self.leeward_lat, self.leeward_lon = geo_project(lat, lon, (self.twd + 180.0) % 360.0, 0.8)
                 self.target_lat = self.windward_lat
                 self.target_lon = self.windward_lon
+                v_boats = VENUES.get(self.venue_id, VENUES["manchester"])["boats"]
+                for i, b in enumerate(self.fleet[1:], 1):
+                    if not getattr(b, "is_live", False):
+                        off = v_boats[i]["offset"] if i < len(v_boats) else (i * 75.0, 0.08)
+                        b.lat, b.lon = geo_project(lat, lon, off[0], off[1])
 
             own.lat = lat
             own.lon = lon
@@ -513,12 +434,18 @@ class RaceSim:
             if end == "pin":
                 self.pin_lat = p_lat
                 self.pin_lon = p_lon
+            elif end in ("windward", "mark"):
+                self.windward_lat = p_lat
+                self.windward_lon = p_lon
+                if self.current_leg == "windward":
+                    self.target_lat, self.target_lon = p_lat, p_lon
             else:
                 self.rc_lat = p_lat
                 self.rc_lon = p_lon
             return {
                 "pin": [self.pin_lat, self.pin_lon],
-                "rc": [self.rc_lat, self.rc_lon]
+                "rc": [self.rc_lat, self.rc_lon],
+                "windward": [self.windward_lat, self.windward_lon]
             }
 
     def ingest_live_target(self, mmsi, name=None, lat=None, lon=None, sog=None, cog=None, heading=None):
@@ -567,96 +494,183 @@ class RaceSim:
                     new_boat.last_heard = now
                     self.fleet.append(new_boat)
 
-    def step(self, dt=1.0):
-        # Oscillate wind by +/- 8 degrees over 90s cycles
-        self.wind_shift_t += dt
-        base = getattr(self, "base_twd", 0.0)
-        self.twd = (base + 8.0 * math.sin(self.wind_shift_t / 15.0) + 360.0) % 360.0
+    def get_own_identity(self):
+        with self.lock:
+            if self.fleet:
+                return self.fleet[0].mmsi, self.fleet[0].name
+            return 368000001, "Own Ship"
 
-        # Wind shift relative to running median
-        if self.twd_median == 0.0:
-            self.twd_median = self.twd
-        else:
-            diff = (self.twd - self.twd_median + 540.0) % 360.0 - 180.0
-            self.twd_median = (self.twd_median + diff * 0.02 + 360.0) % 360.0
-        self.twd_shift = (self.twd - self.twd_median + 540.0) % 360.0 - 180.0
+    def step(self, dt=1.0, decoder=None):
+        with self.lock:
+            if self.replaying and self.replay_frames and decoder:
+                for _ in range(max(1, int(self.replay_speed))):
+                    frame = self.replay_frames[self.replay_idx]
+                    self.replay_idx = (self.replay_idx + 1) % len(self.replay_frames)
+                    for line in frame:
+                        decoder.parse_nmea(line)
 
-        now = time.time()
-        if now - self.last_wind_history_t >= 5.0:
-            self.last_wind_history_t = now
-            self.wind_history.append({"t": int(now), "shift": round(self.twd_shift, 1)})
-            if len(self.wind_history) > 180:
-                self.wind_history.pop(0)
+            # Oscillate wind by +/- 8 degrees over 90s cycles
+            self.wind_shift_t += dt
+            base = getattr(self, "base_twd", 0.0)
+            self.twd = (base + 8.0 * math.sin(self.wind_shift_t / 15.0) + 360.0) % 360.0
 
-        for b in self.fleet:
-            b.step(dt, self.target_lat, self.target_lon, self.twd, self.tws)
-
-        # Automatic mark rounding check for own ship
-        own = self.fleet[0]
-        d_mark = geo_distance_nm(own.lat, own.lon, self.target_lat, self.target_lon)
-        if d_mark < 0.025:  # within ~46m of current mark
-            if self.current_leg == "windward":
-                self.current_leg = "leeward"
-                self.target_lat = self.leeward_lat
-                self.target_lon = self.leeward_lon
+            # Wind shift relative to running median (None sentinel preserves 000° North)
+            if self.twd_median is None:
+                self.twd_median = self.twd
             else:
-                self.current_leg = "windward"
-                self.target_lat = self.windward_lat
-                self.target_lon = self.windward_lon
+                diff = (self.twd - self.twd_median + 540.0) % 360.0 - 180.0
+                self.twd_median = (self.twd_median + diff * 0.02 + 360.0) % 360.0
+            self.twd_shift = (self.twd - self.twd_median + 540.0) % 360.0 - 180.0
 
-        # Polars, Laylines, Current, & CPA
-        twa = abs((own.cog - self.twd + 540.0) % 360.0 - 180.0)
-        self.target_sog = calc_target_speed(self.tws, twa)
-        self.opt_upwind_twa = max(38.0, 44.5 - (self.tws * 0.22))
-        self.opt_downwind_twa = min(165.0, 142.0 + (self.tws * 0.75))
-        self.polar_perf_pct = (own.sog / max(self.target_sog, 0.5)) * 100.0
+            now = time.time()
+            if now - self.last_wind_history_t >= 5.0:
+                self.last_wind_history_t = now
+                self.wind_history.append({"t": int(now), "shift": round(self.twd_shift, 1)})
+                if len(self.wind_history) > 180:
+                    self.wind_history.pop(0)
 
-        self.set_deg, self.drift_kn = calc_current(own.sog, own.cog, own.sog * 0.98, own.heading)
-        port_lay, stbd_lay = calc_laylines(self.target_lat, self.target_lon, self.twd, self.opt_upwind_twa)
-        self.port_layline_brg = port_lay
-        self.stbd_layline_brg = stbd_lay
+            upwind = (self.current_leg == "windward")
+            for b in self.fleet:
+                b.step(dt, self.target_lat, self.target_lon, self.twd, self.tws, upwind=upwind)
 
-        # Calculate handicap standings & CPA relative to own boat
-        for b in self.fleet:
-            if b == own:
-                b.dist_delta_m = 0.0
-                b.corrected_delta_s = 0.0
-                b.status = "TIE"
-                b.cpa_nm = 0.0
-                b.tcpa_s = 0.0
-                b.is_collision_hazard = False
-                continue
+            # Automatic mark rounding check for own ship
+            own = self.fleet[0]
+            d_mark = geo_distance_nm(own.lat, own.lon, self.target_lat, self.target_lon)
+            if d_mark < 0.025:  # within ~46m of current mark
+                if self.current_leg == "windward":
+                    self.current_leg = "leeward"
+                    self.target_lat = self.leeward_lat
+                    self.target_lon = self.leeward_lon
+                else:
+                    self.current_leg = "windward"
+                    self.target_lat = self.windward_lat
+                    self.target_lon = self.windward_lon
 
-            # Distance ahead (+) or behind (-) along course axis
-            b.dist_delta_m = (b.dtm - own.dtm) * METERS_PER_NM
+            if self.countdown_active and self.countdown_rem > 0:
+                self.countdown_rem = max(0, self.countdown_rem - int(dt))
 
-            # PHRF Time-on-Distance delta:
-            dist_rem_nm = (own.dtm + b.dtm) / 2.0
-            time_allowance_s = (b.phrf - own.phrf) * dist_rem_nm
+            # Polars, Laylines, & CPA
+            twa = abs((own.cog - self.twd + 540.0) % 360.0 - 180.0)
+            self.target_sog = calc_target_speed(self.tws, twa)
+            self.opt_upwind_twa = max(38.0, 44.5 - (self.tws * 0.22))
+            self.opt_downwind_twa = min(165.0, 142.0 + (self.tws * 0.75))
+            self.polar_perf_pct = (own.sog / max(self.target_sog, 0.5)) * 100.0
 
-            own_time_s = (own.dtm / max(own.sog, 0.2)) * 3600.0
-            comp_time_s = (b.dtm / max(b.sog, 0.2)) * 3600.0
-            water_lead_s = comp_time_s - own_time_s
+            self.set_deg, self.drift_kn = 0.0, 0.0
+            port_lay, stbd_lay = calc_laylines(self.target_lat, self.target_lon, self.twd, self.opt_upwind_twa)
+            self.port_layline_brg = port_lay
+            self.stbd_layline_brg = stbd_lay
 
-            b.corrected_delta_s = water_lead_s - time_allowance_s
+            # Calculate handicap standings & CPA relative to own boat
+            for b in self.fleet:
+                if b == own:
+                    b.dist_delta_m = 0.0
+                    b.corrected_delta_s = 0.0
+                    b.status = "TIE"
+                    b.cpa_nm = 0.0
+                    b.tcpa_s = 0.0
+                    b.is_collision_hazard = False
+                    continue
 
-            if b.corrected_delta_s > 15.0:
-                b.status = "SAVING TIME"
-            elif b.corrected_delta_s < -15.0:
-                b.status = "LOSING TIME"
-            else:
-                b.status = "TIE"
+                # Distance ahead (+) or behind (-) along course axis
+                b.dist_delta_m = (b.dtm - own.dtm) * METERS_PER_NM
 
-            # CPA & TCPA collision detection
-            cpa_dist, tcpa_sec = calc_cpa(own.lat, own.lon, own.sog, own.cog, b.lat, b.lon, b.sog, b.cog)
-            b.cpa_nm = round(cpa_dist, 2)
-            b.tcpa_s = round(tcpa_sec, 0)
-            b.is_collision_hazard = bool(cpa_dist < 0.25 and 0 < tcpa_sec < 900)
+                # PHRF Time-on-Distance delta (+ = own beating comp, - = comp beating own)
+                dist_rem_nm = (own.dtm + b.dtm) / 2.0
+                time_allowance_s = (b.phrf - own.phrf) * dist_rem_nm
 
-        # Fleet ranking
-        ranked = sorted(self.fleet, key=lambda x: x.corrected_delta_s, reverse=True)
-        for i, b in enumerate(ranked, 1):
-            b.rank = i
+                own_time_s = (own.dtm / max(own.sog, 0.2)) * 3600.0
+                comp_time_s = (b.dtm / max(b.sog, 0.2)) * 3600.0
+                water_lead_s = comp_time_s - own_time_s
+
+                b.corrected_delta_s = water_lead_s - time_allowance_s
+
+                if b.corrected_delta_s > 15.0:
+                    b.status = "SAVING TIME"
+                elif b.corrected_delta_s < -15.0:
+                    b.status = "LOSING TIME"
+                else:
+                    b.status = "TIE"
+
+                # CPA & TCPA collision detection
+                cpa_dist, tcpa_sec = calc_cpa(own.lat, own.lon, own.sog, own.cog, b.lat, b.lon, b.sog, b.cog)
+                b.cpa_nm = round(cpa_dist, 2)
+                b.tcpa_s = round(tcpa_sec, 0)
+                b.is_collision_hazard = bool(cpa_dist < 0.25 and 0 < tcpa_sec < 900)
+
+            # Fleet ranking: ascending corrected_delta_s (lowest/negative = leading)
+            ranked = sorted(self.fleet, key=lambda x: x.corrected_delta_s)
+            for i, b in enumerate(ranked, 1):
+                b.rank = i
+
+    def start_recording(self):
+        with self.lock:
+            self.recording = True
+            with open(TRACK_FILE, "w", encoding="ascii") as f:
+                f.write(f"#NMEA_TRACK_V1 {int(time.time())}\n")
+
+    def stop_recording(self):
+        with self.lock:
+            self.recording = False
+
+    def record_frame(self, sentences):
+        with self.lock:
+            if not self.recording or not sentences:
+                return
+            try:
+                with open(TRACK_FILE, "a", encoding="ascii") as f:
+                    f.write(f"#TICK {int(time.time())}\n")
+                    for s in sentences:
+                        f.write(s + "\n")
+            except Exception:
+                pass
+
+    def start_replay(self, speed=1):
+        with self.lock:
+            if not os.path.exists(TRACK_FILE):
+                return False, "no track recorded yet"
+            frames = []
+            cur = []
+            with open(TRACK_FILE, "r", encoding="ascii", errors="ignore") as f:
+                for raw in f:
+                    line = raw.strip()
+                    if not line:
+                        continue
+                    if line.startswith("#TICK"):
+                        if cur:
+                            frames.append(cur)
+                            cur = []
+                        continue
+                    if not line.startswith("#"):
+                        cur.append(line)
+            if cur:
+                frames.append(cur)
+            if not frames:
+                return False, "recorded track is empty"
+            self.replay_frames = frames
+            self.replay_idx = 0
+            self.replay_speed = max(1, min(10, int(speed)))
+            self.replaying = True
+            return True, f"loaded {len(frames)} frames"
+
+    def stop_replay(self):
+        with self.lock:
+            self.replaying = False
+
+    def set_replay_speed(self, speed):
+        with self.lock:
+            self.replay_speed = max(1, min(10, int(speed)))
+
+    def get_replay_status(self):
+        with self.lock:
+            return {
+                "recording": self.recording,
+                "replaying": self.replaying,
+                "speed": self.replay_speed,
+                "frame": self.replay_idx,
+                "total_frames": len(self.replay_frames),
+                "has_track": os.path.exists(TRACK_FILE),
+            }
 
     def encode_aton_mark(self):
         """Broadcast Windward mark as an AIS Aid-to-Navigation (Type 21)."""
@@ -668,14 +682,30 @@ class RaceSim:
         payload, fill = b.armour()
         return nmea_sentences(payload, fill, talker="AIVDM")
 
+    def build_tick_sentences(self, step_count):
+        with self.lock:
+            sentences = []
+            if step_count % 10 == 1:
+                sentences.extend(self.encode_aton_mark())
+            for b in self.fleet:
+                sentences.extend(b.encode_ais_position())
+                if step_count % 30 == 1:
+                    sentences.extend(b.encode_ais_static())
+                if b.is_own_ship:
+                    sentences.append(make_rmc_sentence(b.lat, b.lon, b.sog, b.cog))
+            return sentences
+
     def print_leaderboard(self):
+        with self.lock:
+            twd, tws = self.twd, self.tws
+            fleet_snap = sorted(self.fleet, key=lambda x: x.rank)
         os.system('clear' if os.name == 'posix' else 'cls')
         print("=" * 80)
-        print(f"  SAILING RACE HANDICAP MONITOR & TRACKER  |  Wind: {self.twd:03.0f}° @ {self.tws:.1f} kn")
+        print(f"  SAILING RACE HANDICAP MONITOR & TRACKER  |  Wind: {twd:03.0f}° @ {tws:.1f} kn")
         print("=" * 80)
         print(f" {'Rank':<5} {'Sail #':<10} {'Name':<15} {'Type':<12} {'PHRF':<6} {'SOG':<7} {'DTM':<9} {'Lead':<10} {'Handicap Delta':<14}")
         print("-" * 80)
-        for b in sorted(self.fleet, key=lambda x: x.rank):
+        for b in fleet_snap:
             marker = " *" if b.is_own_ship else "  "
             dtm_str = f"{b.dtm:.2f} nm"
             lead_str = f"{b.dist_delta_m:+6.0f} m" if not b.is_own_ship else "---"
@@ -694,67 +724,77 @@ class RaceSim:
         print(" Press Ctrl+C to stop.")
 
     def get_state_json(self):
-        v = VENUES.get(self.venue_id, VENUES["manchester"])
-        return {
-            "venue": self.venue_id,
-            "venue_name": v["name"],
-            "venue_subtitle": v["subtitle"],
-            "center": [self.center_lat, self.center_lon],
-            "twd": round(self.twd, 1),
-            "tws": round(self.tws, 1),
-            "twd_median": round(self.twd_median, 1),
-            "twd_shift": round(self.twd_shift, 1),
-            "wind_history": self.wind_history,
-            "current": {
-                "set": round(self.set_deg, 1),
-                "drift": round(self.drift_kn, 1),
-            },
-            "polars": {
-                "target_sog": round(self.target_sog, 1),
-                "opt_upwind_twa": round(self.opt_upwind_twa, 1),
-                "opt_downwind_twa": round(self.opt_downwind_twa, 1),
-                "polar_perf_pct": round(self.polar_perf_pct, 0),
-            },
-            "laylines": {
-                "port": round(self.port_layline_brg, 1),
-                "starboard": round(self.stbd_layline_brg, 1),
-            },
-            "course": {
-                "pin": [self.pin_lat, self.pin_lon],
-                "rc": [self.rc_lat, self.rc_lon],
-                "windward": [self.windward_lat, self.windward_lon],
-                "leeward": [self.leeward_lat, self.leeward_lon],
-                "active_target": [self.target_lat, self.target_lon],
-                "leg": self.current_leg,
-            },
-            "fleet": [
-                {
-                    "mmsi": b.mmsi,
-                    "sail_no": b.sail_no,
-                    "name": b.name,
-                    "model": b.model,
-                    "phrf": b.phrf,
-                    "lat": b.lat,
-                    "lon": b.lon,
-                    "sog": round(b.sog, 1),
-                    "cog": round(b.cog, 1),
-                    "heading": round(b.heading, 1),
-                    "is_own_ship": b.is_own_ship,
-                    "is_live": getattr(b, "is_live", False),
-                    "starboard_tack": b.starboard_tack,
-                    "dtm": round(b.dtm, 2),
-                    "vmc": round(b.vmc, 1),
-                    "dist_delta_m": round(b.dist_delta_m, 0),
-                    "corrected_delta_s": round(b.corrected_delta_s, 0),
-                    "status": b.status,
-                    "rank": b.rank,
-                    "cpa_nm": getattr(b, "cpa_nm", 0.0),
-                    "tcpa_s": getattr(b, "tcpa_s", 0.0),
-                    "is_collision_hazard": getattr(b, "is_collision_hazard", False),
-                }
-                for b in self.fleet
-            ]
-        }
+        with self.lock:
+            v = VENUES.get(self.venue_id, VENUES["manchester"])
+            return {
+                "venue": self.venue_id,
+                "venue_name": v["name"],
+                "venue_subtitle": v["subtitle"],
+                "center": [self.center_lat, self.center_lon],
+                "twd": round(self.twd, 1),
+                "tws": round(self.tws, 1),
+                "twd_median": round(self.twd_median if self.twd_median is not None else self.twd, 1),
+                "twd_shift": round(self.twd_shift, 1),
+                "countdown": self.countdown_rem,
+                "wind_history": list(self.wind_history),
+                "replay": {
+                    "recording": self.recording,
+                    "replaying": self.replaying,
+                    "speed": self.replay_speed,
+                    "frame": self.replay_idx,
+                    "total_frames": len(self.replay_frames),
+                    "has_track": os.path.exists(TRACK_FILE),
+                },
+                "current": {
+                    "set": round(self.set_deg, 1),
+                    "drift": round(self.drift_kn, 1),
+                },
+                "polars": {
+                    "target_sog": round(self.target_sog, 1),
+                    "opt_upwind_twa": round(self.opt_upwind_twa, 1),
+                    "opt_downwind_twa": round(self.opt_downwind_twa, 1),
+                    "polar_perf_pct": round(self.polar_perf_pct, 0),
+                },
+                "laylines": {
+                    "port": round(self.port_layline_brg, 1),
+                    "starboard": round(self.stbd_layline_brg, 1),
+                },
+                "course": {
+                    "pin": [self.pin_lat, self.pin_lon],
+                    "rc": [self.rc_lat, self.rc_lon],
+                    "windward": [self.windward_lat, self.windward_lon],
+                    "leeward": [self.leeward_lat, self.leeward_lon],
+                    "active_target": [self.target_lat, self.target_lon],
+                    "leg": self.current_leg,
+                },
+                "fleet": [
+                    {
+                        "mmsi": b.mmsi,
+                        "sail_no": b.sail_no,
+                        "name": b.name,
+                        "model": b.model,
+                        "phrf": b.phrf,
+                        "lat": b.lat,
+                        "lon": b.lon,
+                        "sog": round(b.sog, 1),
+                        "cog": round(b.cog, 1),
+                        "heading": round(b.heading, 1),
+                        "is_own_ship": b.is_own_ship,
+                        "is_live": getattr(b, "is_live", False),
+                        "starboard_tack": b.starboard_tack,
+                        "dtm": round(b.dtm, 2),
+                        "vmc": round(b.vmc, 1),
+                        "dist_delta_m": round(b.dist_delta_m, 0),
+                        "corrected_delta_s": round(b.corrected_delta_s, 0),
+                        "status": b.status,
+                        "rank": b.rank,
+                        "cpa_nm": getattr(b, "cpa_nm", 0.0),
+                        "tcpa_s": getattr(b, "tcpa_s", 0.0),
+                        "is_collision_hazard": getattr(b, "is_collision_hazard", False),
+                    }
+                    for b in self.fleet
+                ]
+            }
 
 
 # ---------------------------------------------------------------------------
@@ -763,12 +803,30 @@ class RaceSim:
 
 sim_instance = None
 sim_decoder = None
-CHART_CACHE = {}
+CHART_CACHE = OrderedDict()
+CHART_CACHE_LOCK = threading.Lock()
+CHART_CACHE_MAX = 128
+
+
+def _chart_cache_get(key):
+    with CHART_CACHE_LOCK:
+        val = CHART_CACHE.get(key)
+        if val is not None:
+            CHART_CACHE.move_to_end(key)
+        return val
+
+
+def _chart_cache_put(key, val):
+    with CHART_CACHE_LOCK:
+        CHART_CACHE[key] = val
+        CHART_CACHE.move_to_end(key)
+        while len(CHART_CACHE) > CHART_CACHE_MAX:
+            CHART_CACHE.popitem(last=False)
 
 
 def fetch_nautical_chart(bbox, width=512, height=512):
     cache_key = f"{bbox}_{width}_{height}"
-    png_data = CHART_CACHE.get(cache_key)
+    png_data = _chart_cache_get(cache_key)
     if png_data:
         return png_data
 
@@ -791,7 +849,7 @@ def fetch_nautical_chart(bbox, width=512, height=512):
         with urllib.request.urlopen(req, timeout=4) as resp:
             res = resp.read()
             if res.startswith(b"\x89PNG") and len(res) > 2048:
-                CHART_CACHE[cache_key] = res
+                _chart_cache_put(cache_key, res)
                 return res
     except Exception:
         pass
@@ -803,7 +861,7 @@ def fetch_nautical_chart(bbox, width=512, height=512):
         with urllib.request.urlopen(req, timeout=4) as resp:
             res = resp.read()
             if res.startswith(b"\x89PNG") and len(res) > 2048:
-                CHART_CACHE[cache_key] = res
+                _chart_cache_put(cache_key, res)
                 return res
     except Exception:
         pass
@@ -815,27 +873,28 @@ def fetch_nautical_chart(bbox, width=512, height=512):
         with urllib.request.urlopen(req, timeout=4) as resp:
             res = resp.read()
             if res.startswith(b"\x89PNG") and len(res) > 1024:
-                CHART_CACHE[cache_key] = res
+                _chart_cache_put(cache_key, res)
                 return res
     except Exception:
         pass
 
-    # Tier 4: Procedural Marine PNG Chart (Offline fallback guarantee)
-    res = make_solid_png(int(width), int(height), 216, 235, 245)
-    CHART_CACHE[cache_key] = res
-    return res
+    # Tier 4: Procedural Marine PNG Chart (not cached so network recovery retries live charts)
+    return make_solid_png(int(width), int(height), 216, 235, 245)
 
 
 class AisDecoder:
     """NMEA-0183 & AIS Stream Decoder (AIVDM, AIVDO, GPRMC)."""
-    def __init__(self, callback):
+    def __init__(self, callback, own_resolver=None):
         self.callback = callback
+        self.own_resolver = own_resolver
         self.fragments = {}
         self.names = {}
 
     def parse_nmea(self, line):
         line = line.strip()
         if not line or not (line.startswith("!") or line.startswith("$")):
+            return
+        if not verify_checksum(line):
             return
 
         body = line[1:].split("*")[0]
@@ -848,9 +907,12 @@ class AisDecoder:
                 try:
                     lat = self._parse_coord(fields[3], fields[4])
                     lon = self._parse_coord(fields[5], fields[6])
-                    sog = float(fields[7]) if fields[7] else 0.0
-                    cog = float(fields[8]) if fields[8] else 0.0
-                    self.callback(mmsi=368000001, name="Kahala", lat=lat, lon=lon, sog=sog, cog=cog, heading=cog)
+                    if lat is None or lon is None:
+                        return
+                    sog = float(fields[7]) if fields[7] else None
+                    cog = float(fields[8]) if fields[8] else None
+                    own_mmsi, own_name = self.own_resolver() if self.own_resolver else (368000001, "Own Ship")
+                    self.callback(mmsi=own_mmsi, name=own_name, lat=lat, lon=lon, sog=sog, cog=cog, heading=cog)
                 except Exception:
                     pass
             return
@@ -878,8 +940,8 @@ class AisDecoder:
                 pass
 
     def _parse_coord(self, raw, hemi):
-        if "." not in raw:
-            return 0.0
+        if "." not in raw or hemi not in ("N", "S", "E", "W"):
+            return None
         val = float(raw)
         deg = int(val / 100)
         minutes = val - (deg * 100)
@@ -892,6 +954,8 @@ class AisDecoder:
             v = ord(ch) - 48
             if v > 40:
                 v -= 8
+            if v < 0 or v > 63:
+                return []
             for i in range(5, -1, -1):
                 bits.append((v >> i) & 1)
         return bits
@@ -929,28 +993,30 @@ class AisDecoder:
 
         # Type 1, 2, 3: Class A Position Report
         if msg_type in (1, 2, 3) and len(bits) >= 137:
-            sog = self._get_u(bits, 50, 10) / 10.0
+            raw_sog = self._get_u(bits, 50, 10)
+            sog = (raw_sog / 10.0) if raw_sog < 1023 else None
             lon = self._get_s(bits, 61, 28) / 600000.0
             lat = self._get_s(bits, 89, 27) / 600000.0
-            cog = self._get_u(bits, 116, 12) / 10.0
+            raw_cog = self._get_u(bits, 116, 12)
+            cog = (raw_cog / 10.0) if raw_cog < 3600 else None
             hdg = self._get_u(bits, 128, 9)
-            if hdg == 511:
-                hdg = cog
+            hdg = hdg if hdg < 360 else cog
             name = self.names.get(mmsi, None)
-            if -90 <= lat <= 90 and -180 <= lon <= 180:
+            if -90 <= lat <= 90 and -180 <= lon <= 180 and not (lat == 0.0 and lon == 0.0):
                 self.callback(mmsi=mmsi, name=name, lat=lat, lon=lon, sog=sog, cog=cog, heading=hdg)
 
         # Type 18: Class B Position Report
         elif msg_type == 18 and len(bits) >= 133:
-            sog = self._get_u(bits, 46, 10) / 10.0
+            raw_sog = self._get_u(bits, 46, 10)
+            sog = (raw_sog / 10.0) if raw_sog < 1023 else None
             lon = self._get_s(bits, 57, 28) / 600000.0
             lat = self._get_s(bits, 85, 27) / 600000.0
-            cog = self._get_u(bits, 112, 12) / 10.0
+            raw_cog = self._get_u(bits, 112, 12)
+            cog = (raw_cog / 10.0) if raw_cog < 3600 else None
             hdg = self._get_u(bits, 124, 9)
-            if hdg == 511:
-                hdg = cog
+            hdg = hdg if hdg < 360 else cog
             name = self.names.get(mmsi, None)
-            if -90 <= lat <= 90 and -180 <= lon <= 180:
+            if -90 <= lat <= 90 and -180 <= lon <= 180 and not (lat == 0.0 and lon == 0.0):
                 self.callback(mmsi=mmsi, name=name, lat=lat, lon=lon, sog=sog, cog=cog, heading=hdg)
 
         # Type 5: Class A Static Data (Vessel Name)
@@ -970,30 +1036,72 @@ class AisDecoder:
                     self.callback(mmsi=mmsi, name=vessel_name, lat=None, lon=None, sog=None, cog=None, heading=None)
 
 
+CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "race_config.json")
+CONFIG_LOCK = threading.Lock()
+
 SERVER_CONFIG = {
     "flags": {
-        "laylines": True,
+        "laylines": False,
         "tidal_current": False,
         "cpa_warnings": False,
         "wind_shift": False,
         "polars": False,
         "voice_coach": False,
         "start_pinger": False,
-        "calculator": False
+        "calculator": False,
     },
-    "display": {
-        "theme": "dark",
-        "ribbon_format": 1,
-        "wake_lock": True
-    },
-    "telemetry": {
-        "source": "demo",
-        "venue": "manchester"
-    }
+    "theme": "dark",
+    "ribbon_format": 1,
+    "wake_lock": True,
+    "source": "demo",
+    "venue": "manchester",
+    "custom_fleet": {},
 }
 
 
+def load_server_config():
+    with CONFIG_LOCK:
+        if os.path.exists(CONFIG_FILE):
+            try:
+                with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    if isinstance(data.get("flags"), dict):
+                        SERVER_CONFIG["flags"].update(data["flags"])
+                    for k in ("theme", "ribbon_format", "wake_lock", "source", "venue", "custom_fleet"):
+                        if k in data:
+                            SERVER_CONFIG[k] = data[k]
+            except Exception:
+                pass
+
+
+def save_server_config():
+    try:
+        tmp = CONFIG_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(SERVER_CONFIG, f, indent=2)
+        os.replace(tmp, CONFIG_FILE)
+    except Exception:
+        pass
+
+
 class WebHandler(http.server.BaseHTTPRequestHandler):
+    def _send_bytes(self, status, ctype, data, head_only=False, extra_headers=None):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
+        self.end_headers()
+        if not head_only and data is not None:
+            self.wfile.write(data)
+
+    def _send_json(self, status, obj, head_only=False):
+        data = json.dumps(obj).encode("utf-8")
+        self._send_bytes(status, "application/json", data, head_only=head_only,
+                         extra_headers={"Cache-Control": "no-store"})
+
     def do_OPTIONS(self):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -1001,188 +1109,205 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
 
-    def do_GET(self):
+    def do_GET(self, head_only=False):
         parsed = urllib.parse.urlparse(self.path)
         clean_path = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
 
         if clean_path == "/api/config":
-            data = json.dumps(SERVER_CONFIG).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            self.wfile.write(data)
+            with CONFIG_LOCK:
+                cfg_copy = json.loads(json.dumps(SERVER_CONFIG))
+            self._send_json(200, cfg_copy, head_only=head_only)
             return
 
         if clean_path == "/api/race":
-            if "venue" in qs:
+            if "venue" in qs and sim_instance:
                 sim_instance.set_venue(qs["venue"][0])
-            data = json.dumps(sim_instance.get_state_json()).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            self.wfile.write(data)
+            self._send_json(200, sim_instance.get_state_json(), head_only=head_only)
             return
 
-        if clean_path == "/api/venue":
-            if "set" in qs:
+        if clean_path in ("/api/venue", "/api/venues"):
+            if "set" in qs and sim_instance:
                 sim_instance.set_venue(qs["set"][0])
-            venues_list = [{"id": k, "name": v["name"], "subtitle": v["subtitle"]} for k, v in VENUES.items()]
-            data = json.dumps({"current": sim_instance.venue_id, "venues": venues_list}).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            self.wfile.write(data)
+            venues_list = [
+                {
+                    "id": k,
+                    "name": v["name"],
+                    "subtitle": v["subtitle"],
+                    "twd": v["twd"],
+                    "tws": v["tws"],
+                    "center": [v["center_lat"], v["center_lon"]],
+                    "marks": v["marks"],
+                    "boats": v["boats"],
+                }
+                for k, v in VENUES.items()
+            ]
+            self._send_json(200, {"current": sim_instance.venue_id, "venues": venues_list}, head_only=head_only)
+            return
+
+        if clean_path == "/api/replay":
+            self._send_json(200, sim_instance.get_replay_status(), head_only=head_only)
             return
 
         if clean_path == "/api/chart_wms":
             bbox = qs.get("bbox", ["-7880136,5242310,-7876247,5246199"])[0]
-            width = int(qs.get("width", ["512"])[0])
-            height = int(qs.get("height", ["512"])[0])
+            try:
+                width = max(64, min(1024, int(qs.get("width", ["512"])[0])))
+                height = max(64, min(1024, int(qs.get("height", ["512"])[0])))
+            except ValueError:
+                self._send_json(400, {"error": "invalid image dimensions"}, head_only=head_only)
+                return
             png_data = fetch_nautical_chart(bbox, width, height)
-            self.send_response(200)
-            self.send_header("Content-Type", "image/png")
-            self.send_header("Cache-Control", "public, max-age=86400")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            self.wfile.write(png_data)
+            self._send_bytes(200, "image/png", png_data, head_only=head_only,
+                             extra_headers={"Cache-Control": "public, max-age=86400"})
             return
 
         if clean_path == "/api/gps":
-            lat = float(qs.get("lat", [0.0])[0])
-            lon = float(qs.get("lon", [0.0])[0])
-            sog = float(qs.get("sog", [0.0])[0]) if "sog" in qs else None
-            cog = float(qs.get("cog", [0.0])[0]) if "cog" in qs else None
-            hdg = float(qs.get("heading", [0.0])[0]) if "heading" in qs else None
-            if sim_instance and lat != 0.0:
+            try:
+                if "lat" not in qs or "lon" not in qs:
+                    raise ValueError("lat and lon query params required")
+                lat = float(qs["lat"][0])
+                lon = float(qs["lon"][0])
+                if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                    raise ValueError("lat/lon out of bounds")
+                sog = float(qs["sog"][0]) if "sog" in qs else None
+                cog = float(qs["cog"][0]) if "cog" in qs else None
+                hdg = float(qs["heading"][0]) if "heading" in qs else None
+            except ValueError as e:
+                self._send_json(400, {"error": str(e)}, head_only=head_only)
+                return
+            if sim_instance:
                 sim_instance.set_user_gps(lat, lon, sog, cog, hdg)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            self.wfile.write(json.dumps({"status": "ok", "lat": lat, "lon": lon}).encode("utf-8"))
+            self._send_json(200, {"status": "ok", "lat": lat, "lon": lon}, head_only=head_only)
             return
 
         if clean_path == "/api/ping_line":
-            end = qs.get("end", ["pin"])[0]
-            lat = float(qs.get("lat")[0]) if "lat" in qs else None
-            lon = float(qs.get("lon")[0]) if "lon" in qs else None
-            res = {}
-            if sim_instance:
-                res = sim_instance.ping_line(end, lat, lon)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            self.wfile.write(json.dumps({"status": "ok", "end": end, "course": res}).encode("utf-8"))
+            try:
+                end = qs.get("end", ["pin"])[0]
+                lat = float(qs["lat"][0]) if "lat" in qs else None
+                lon = float(qs["lon"][0]) if "lon" in qs else None
+            except ValueError as e:
+                self._send_json(400, {"error": str(e)}, head_only=head_only)
+                return
+            res = sim_instance.ping_line(end, lat, lon) if sim_instance else {}
+            self._send_json(200, {"status": "ok", "end": end, "course": res}, head_only=head_only)
             return
 
-        # Serve PWA Offline Assets
-        if clean_path in ("/sw.js", "/service-worker.js"):
-            sw_file = os.path.join(os.path.dirname(__file__), "web_preview", "sw.js")
-            if os.path.exists(sw_file):
-                with open(sw_file, "rb") as f:
+        # Serve PWA Offline Assets and Shared Frontend Module
+        static_map = {
+            "/sw.js": ("web_preview/sw.js", "application/javascript",
+                       {"Service-Worker-Allowed": "/", "Cache-Control": "no-cache, no-store, must-revalidate"}),
+            "/service-worker.js": ("web_preview/sw.js", "application/javascript",
+                                   {"Service-Worker-Allowed": "/", "Cache-Control": "no-cache, no-store, must-revalidate"}),
+            "/shared.js": ("web_preview/shared.js", "application/javascript", None),
+            "/manifest.json": ("web_preview/manifest.json", "application/manifest+json", None),
+            "/icon.svg": ("web_preview/icon.svg", "image/svg+xml", None),
+            "/favicon.ico": ("web_preview/icon.svg", "image/svg+xml", None),
+            "/phone": ("web_preview/phone.html", "text/html; charset=utf-8", None),
+            "/phone.html": ("web_preview/phone.html", "text/html; charset=utf-8", None),
+            "/mobile": ("web_preview/phone.html", "text/html; charset=utf-8", None),
+            "/": ("web_preview/index.html", "text/html; charset=utf-8", None),
+            "/index.html": ("web_preview/index.html", "text/html; charset=utf-8", None),
+        }
+        if clean_path in static_map:
+            rel_path, ctype, extra = static_map[clean_path]
+            full_path = os.path.join(os.path.dirname(__file__), rel_path)
+            if os.path.exists(full_path):
+                with open(full_path, "rb") as f:
                     content = f.read()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/javascript")
-                self.send_header("Service-Worker-Allowed", "/")
-                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(content)
+                self._send_bytes(200, ctype, content, head_only=head_only, extra_headers=extra)
                 return
 
-        if clean_path == "/manifest.json":
-            mf_file = os.path.join(os.path.dirname(__file__), "web_preview", "manifest.json")
-            if os.path.exists(mf_file):
-                with open(mf_file, "rb") as f:
-                    content = f.read()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/manifest+json")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(content)
-                return
-
-        if clean_path in ("/icon.svg", "/favicon.ico"):
-            icon_file = os.path.join(os.path.dirname(__file__), "web_preview", "icon.svg")
-            if os.path.exists(icon_file):
-                with open(icon_file, "rb") as f:
-                    content = f.read()
-                self.send_response(200)
-                self.send_header("Content-Type", "image/svg+xml")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(content)
-                return
-
-        # Serve mobile / phone companion
-        if clean_path in ("/phone", "/phone.html", "/mobile"):
-            phone_file = os.path.join(os.path.dirname(__file__), "web_preview", "phone.html")
-            if os.path.exists(phone_file):
-                with open(phone_file, "rb") as f:
-                    content = f.read()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(content)
-                return
-
-        # Serve static web dashboard
-        html_file = os.path.join(os.path.dirname(__file__), "web_preview", "index.html")
-        if os.path.exists(html_file):
-            with open(html_file, "rb") as f:
-                content = f.read()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(content)
-        else:
-            self.send_response(404)
-            self.end_headers()
+        self.send_response(404)
+        self.end_headers()
 
     def do_HEAD(self):
         try:
-            self.do_GET()
+            self.do_GET(head_only=True)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         clean_path = parsed.path
+        length = int(self.headers.get("Content-Length", 0))
+        body = self.rfile.read(length).decode("utf-8", errors="replace") if length > 0 else ""
 
         if clean_path == "/api/config":
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length).decode("utf-8", errors="replace")
             try:
                 updates = json.loads(body) if body else {}
-                if "flags" in updates and isinstance(updates["flags"], dict):
-                    SERVER_CONFIG["flags"].update(updates["flags"])
-                if "display" in updates and isinstance(updates["display"], dict):
-                    SERVER_CONFIG["display"].update(updates["display"])
-                if "telemetry" in updates and isinstance(updates["telemetry"], dict):
-                    SERVER_CONFIG["telemetry"].update(updates["telemetry"])
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(json.dumps({"status": "ok", "config": SERVER_CONFIG}).encode("utf-8"))
+                with CONFIG_LOCK:
+                    if isinstance(updates.get("flags"), dict):
+                        SERVER_CONFIG["flags"].update(updates["flags"])
+                    # Accept both canonical flat keys and nested keys
+                    if isinstance(updates.get("display"), dict):
+                        for k in ("theme", "ribbon_format", "wake_lock"):
+                            if k in updates["display"]:
+                                SERVER_CONFIG[k] = updates["display"][k]
+                    if isinstance(updates.get("telemetry"), dict):
+                        for k in ("source", "venue"):
+                            if k in updates["telemetry"]:
+                                SERVER_CONFIG[k] = updates["telemetry"][k]
+                    for k in ("theme", "ribbon_format", "wake_lock", "source", "venue"):
+                        if k in updates:
+                            SERVER_CONFIG[k] = updates[k]
+                    if isinstance(updates.get("custom_fleet"), dict):
+                        SERVER_CONFIG["custom_fleet"].update(updates["custom_fleet"])
+                    save_server_config()
+                    if "venue" in updates and sim_instance:
+                        sim_instance.set_venue(SERVER_CONFIG["venue"])
+                    cfg_copy = json.loads(json.dumps(SERVER_CONFIG))
+                self._send_json(200, {"status": "ok", "config": cfg_copy})
                 return
             except Exception as e:
-                self.send_response(400)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8"))
+                self._send_json(400, {"error": str(e)})
+                return
+
+        if clean_path == "/api/replay":
+            try:
+                data = json.loads(body) if body else {}
+                action = data.get("action", "status")
+                if action == "record_start":
+                    sim_instance.start_recording()
+                elif action == "record_stop":
+                    sim_instance.stop_recording()
+                elif action == "play_start":
+                    ok, msg = sim_instance.start_replay(data.get("speed", 1))
+                    if not ok:
+                        self._send_json(400, {"error": msg})
+                        return
+                elif action == "play_stop":
+                    sim_instance.stop_replay()
+                elif action == "speed":
+                    sim_instance.set_replay_speed(data.get("speed", 1))
+                st = sim_instance.get_replay_status()
+                st["status"] = "ok"
+                self._send_json(200, st)
+                return
+            except Exception as e:
+                self._send_json(400, {"error": str(e)})
+                return
+
+        if clean_path == "/api/countdown":
+            try:
+                data = json.loads(body) if body else {}
+                action = data.get("action", "sync")
+                with sim_instance.lock:
+                    if action == "reset":
+                        sim_instance.countdown_rem = max(0, int(data.get("seconds", 300)))
+                    elif action == "sync":
+                        rem = sim_instance.countdown_rem
+                        sim_instance.countdown_rem = max(60, round(rem / 60.0) * 60)
+                    elif action == "toggle":
+                        sim_instance.countdown_active = not sim_instance.countdown_active
+                    rem_out = sim_instance.countdown_rem
+                self._send_json(200, {"status": "ok", "countdown": rem_out})
+                return
+            except Exception as e:
+                self._send_json(400, {"error": str(e)})
                 return
 
         if clean_path == "/api/ingest_nmea":
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length).decode("utf-8", errors="replace")
             count = 0
             if sim_decoder:
                 for line in body.splitlines():
@@ -1190,62 +1315,38 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                     if line:
                         sim_decoder.parse_nmea(line)
                         count += 1
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            self.wfile.write(json.dumps({"status": "ok", "ingested": count}).encode("utf-8"))
+            self._send_json(200, {"status": "ok", "ingested": count})
             return
 
         if clean_path == "/api/gps":
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length).decode("utf-8", errors="replace")
             try:
                 data = json.loads(body)
                 lat = float(data["lat"])
                 lon = float(data["lon"])
-                sog = float(data.get("sog", 0.0))
-                cog = float(data.get("cog", 0.0))
-                hdg = float(data.get("heading", cog))
+                if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                    raise ValueError("lat/lon out of bounds")
+                sog = float(data["sog"]) if data.get("sog") is not None else None
+                cog = float(data["cog"]) if data.get("cog") is not None else None
+                hdg = float(data["heading"]) if data.get("heading") is not None else cog
                 if sim_instance:
                     sim_instance.set_user_gps(lat, lon, sog, cog, hdg)
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(json.dumps({"status": "ok", "lat": lat, "lon": lon}).encode("utf-8"))
+                self._send_json(200, {"status": "ok", "lat": lat, "lon": lon})
                 return
             except Exception as e:
-                self.send_response(400)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8"))
+                self._send_json(400, {"error": str(e)})
                 return
 
         if clean_path == "/api/ping_line":
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length).decode("utf-8", errors="replace")
             try:
                 data = json.loads(body) if body else {}
                 end = data.get("end", "pin")
-                lat = float(data["lat"]) if "lat" in data else None
-                lon = float(data["lon"]) if "lon" in data else None
-                res = {}
-                if sim_instance:
-                    res = sim_instance.ping_line(end, lat, lon)
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(json.dumps({"status": "ok", "end": end, "course": res}).encode("utf-8"))
+                lat = float(data["lat"]) if data.get("lat") is not None else None
+                lon = float(data["lon"]) if data.get("lon") is not None else None
+                res = sim_instance.ping_line(end, lat, lon) if sim_instance else {}
+                self._send_json(200, {"status": "ok", "end": end, "course": res})
                 return
             except Exception as e:
-                self.send_response(400)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8"))
+                self._send_json(400, {"error": str(e)})
                 return
 
         self.send_response(404)
@@ -1308,8 +1409,9 @@ def run_tcp_server(sim, port):
 
 def main():
     global sim_instance, sim_decoder
+    load_server_config()
     parser = argparse.ArgumentParser(description="Sailing Race & Handicap Simulator")
-    parser.add_argument("--venue", default="manchester", choices=["manchester", "newport"], help="Venue / regatta mode")
+    parser.add_argument("--venue", default=None, choices=["manchester", "newport"], help="Venue / regatta mode")
     parser.add_argument("--lat", type=float, default=None, help="Centre latitude")
     parser.add_argument("--lon", type=float, default=None, help="Centre longitude")
     parser.add_argument("--port", type=int, default=10110, help="TCP NMEA port (default 10110)")
@@ -1319,10 +1421,12 @@ def main():
     parser.add_argument("--ais-in-udp", type=int, default=None, help="Listen for incoming AIS NMEA UDP datagrams on PORT")
     args = parser.parse_args()
 
-    sim_instance = RaceSim(venue=args.venue, center_lat=args.lat, center_lon=args.lon)
+    initial_venue = args.venue or SERVER_CONFIG.get("venue", "manchester")
+    sim_instance = RaceSim(venue=initial_venue, center_lat=args.lat, center_lon=args.lon)
     if args.lat is not None and args.lon is not None:
         sim_instance.set_user_gps(args.lat, args.lon)
-    sim_decoder = AisDecoder(lambda **kw: sim_instance.ingest_live_target(**kw))
+    sim_decoder = AisDecoder(lambda **kw: sim_instance.ingest_live_target(**kw),
+                             own_resolver=lambda: sim_instance.get_own_identity())
 
     # Optional Live AIS Ingestion threads
     if args.ais_in_udp:
@@ -1353,21 +1457,11 @@ def main():
     step_count = 0
     try:
         while True:
-            sim_instance.step(dt=1.0)
+            sim_instance.step(dt=1.0, decoder=sim_decoder)
             step_count += 1
 
-            sentences = []
-            # Broadcast Windward mark every 10s
-            if step_count % 10 == 1:
-                sentences.extend(sim_instance.encode_aton_mark())
-
-            # Broadcast boats
-            for b in sim_instance.fleet:
-                sentences.extend(b.encode_ais_position())
-                if step_count % 30 == 1:
-                    sentences.extend(b.encode_ais_static())
-                if b.is_own_ship:
-                    sentences.append(make_rmc_sentence(b.lat, b.lon, b.sog, b.cog))
+            sentences = sim_instance.build_tick_sentences(step_count)
+            sim_instance.record_frame(sentences)
 
             # Send to TCP clients
             data_str = "\r\n".join(sentences) + "\r\n"
@@ -1389,7 +1483,7 @@ def main():
             except Exception:
                 pass
 
-            if step_count % 2 == 0:
+            if step_count % 2 == 0 and sys.stdout.isatty():
                 sim_instance.print_leaderboard()
 
             time.sleep(1.0)

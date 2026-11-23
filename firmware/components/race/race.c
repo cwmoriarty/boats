@@ -14,13 +14,29 @@
 #define DEG2RAD(d)       ((double)(d) * M_PI / 180.0)
 #define RAD2DEG(r)       ((double)(r) * 180.0 / M_PI)
 
+static float norm_deg_f(float deg)
+{
+    if (!isfinite(deg)) return 0.0f;
+    float d = fmodf(deg, 360.0f);
+    if (d < 0.0f) d += 360.0f;
+    return d;
+}
+
+static double wrap_dlon(double dlon_deg)
+{
+    double d = fmod(dlon_deg + 540.0, 360.0) - 180.0;
+    return d;
+}
+
 // Spherical distance between two points in nautical miles
 static double dist_nm(double lat1, double lon1, double lat2, double lon2)
 {
     double dlat = DEG2RAD(lat2 - lat1);
-    double dlon = DEG2RAD(lon2 - lon1);
+    double dlon = DEG2RAD(wrap_dlon(lon2 - lon1));
     double a = sin(dlat / 2.0) * sin(dlat / 2.0) +
                cos(DEG2RAD(lat1)) * cos(DEG2RAD(lat2)) * sin(dlon / 2.0) * sin(dlon / 2.0);
+    if (a < 0.0) a = 0.0;
+    if (a > 1.0) a = 1.0;
     return 2.0 * EARTH_RADIUS_NM * atan2(sqrt(a), sqrt(1.0 - a));
 }
 
@@ -28,11 +44,13 @@ static double dist_nm(double lat1, double lon1, double lat2, double lon2)
 static double brg_deg(double lat1, double lon1, double lat2, double lon2)
 {
     double p1 = DEG2RAD(lat1), p2 = DEG2RAD(lat2);
-    double dlon = DEG2RAD(lon2 - lon1);
+    double dlon = DEG2RAD(wrap_dlon(lon2 - lon1));
     double y = sin(dlon) * cos(p2);
     double x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dlon);
     double b = RAD2DEG(atan2(y, x));
-    return fmod(b + 360.0, 360.0);
+    b = fmod(b, 360.0);
+    if (b < 0.0) b += 360.0;
+    return b;
 }
 
 void race_init(race_session_t *r)
@@ -41,7 +59,7 @@ void race_init(race_session_t *r)
     memset(r, 0, sizeof(*r));
     r->state = RACE_STATE_IDLE;
     r->scoring = RACE_SCORING_PHRF_TOD;
-    strcpy(r->division, "PHRF Fleet");
+    snprintf(r->division, sizeof(r->division), "%s", "PHRF Fleet");
 }
 
 void race_set_scoring(race_session_t *r, race_scoring_t scoring)
@@ -53,6 +71,7 @@ void race_set_scoring(race_session_t *r, race_scoring_t scoring)
 void race_start_countdown(race_session_t *r, int duration_s, int64_t now_us)
 {
     if (!r) return;
+    if (duration_s < 0) duration_s = 0;
     r->state = RACE_STATE_PRESTART;
     r->countdown_total_s = duration_s;
     r->countdown_rem_s = duration_s;
@@ -62,34 +81,43 @@ void race_start_countdown(race_session_t *r, int duration_s, int64_t now_us)
 void race_sync_countdown(race_session_t *r, int round_to_min, int64_t now_us)
 {
     if (!r || r->state != RACE_STATE_PRESTART) return;
-    (void)now_us;
     if (round_to_min <= 0) round_to_min = 1;
     int step_s = round_to_min * 60;
-    // Round to nearest minute boundary
-    int rem = ((r->countdown_rem_s + (step_s / 2)) / step_s) * step_s;
+    // Recompute current remaining time at now_us first before rounding
+    int elapsed_s = (now_us >= r->countdown_start_us)
+                        ? (int)((now_us - r->countdown_start_us) / 1000000LL)
+                        : 0;
+    int cur_rem = r->countdown_total_s - elapsed_s;
+    if (cur_rem < 0) cur_rem = 0;
+    // Round to nearest minute boundary and reset anchor so recompute stays synced
+    int rem = ((cur_rem + (step_s / 2)) / step_s) * step_s;
     if (rem <= 0) rem = step_s;
+    r->countdown_total_s = rem;
     r->countdown_rem_s = rem;
+    r->countdown_start_us = now_us;
 }
 
 void race_cancel_countdown(race_session_t *r)
 {
     if (!r) return;
     r->state = RACE_STATE_IDLE;
+    r->countdown_total_s = 0;
     r->countdown_rem_s = 0;
 }
 
 void race_set_start_line(race_session_t *r, double pin_lat, double pin_lon, double boat_lat, double boat_lon)
 {
     if (!r) return;
-    strcpy(r->course.start_pin.name, "PIN");
+    snprintf(r->course.start_pin.name, sizeof(r->course.start_pin.name), "%s", "PIN");
     r->course.start_pin.lat = pin_lat;
     r->course.start_pin.lon = pin_lon;
     r->course.start_pin.rounding = RACE_ROUNDING_STARBOARD;
 
-    strcpy(r->course.start_boat.name, "RC");
+    snprintf(r->course.start_boat.name, sizeof(r->course.start_boat.name), "%s", "RC");
     r->course.start_boat.lat = boat_lat;
     r->course.start_boat.lon = boat_lon;
     r->course.start_boat.rounding = RACE_ROUNDING_PORT;
+    r->course.has_start_line = true;
 }
 
 bool race_add_mark(race_session_t *r, const char *name, double lat, double lon, race_rounding_t rounding, uint32_t aton_mmsi)
@@ -97,7 +125,7 @@ bool race_add_mark(race_session_t *r, const char *name, double lat, double lon, 
     if (!r || r->course.mark_count >= RACE_MAX_MARKS) return false;
     race_mark_t *m = &r->course.marks[r->course.mark_count++];
     memset(m, 0, sizeof(*m));
-    if (name) strncpy(m->name, name, sizeof(m->name) - 1);
+    if (name) snprintf(m->name, sizeof(m->name), "%s", name);
     m->lat = lat;
     m->lon = lon;
     m->rounding = rounding;
@@ -121,27 +149,45 @@ bool race_set_active_mark(race_session_t *r, int mark_idx)
 
 bool race_advance_mark(race_session_t *r)
 {
-    if (!r || r->course.active_mark_idx + 1 >= r->course.mark_count) return false;
+    if (!r || r->course.mark_count <= 0) return false;
+    if (r->course.active_mark_idx + 1 >= r->course.mark_count) {
+        if (r->state == RACE_STATE_RACING) {
+            r->state = RACE_STATE_FINISHED;
+        }
+        return false;
+    }
     r->course.active_mark_idx++;
     return true;
 }
 
 bool race_add_boat(race_session_t *r, uint32_t mmsi, const char *sail_no, const char *name, const char *boat_model, int16_t phrf)
 {
-    if (!r || r->fleet_count >= RACE_MAX_FLEET) return false;
+    if (!r || mmsi == 0) return false;
     race_boat_t *b = race_find_boat(r, mmsi);
     if (!b) {
+        if (r->fleet_count >= RACE_MAX_FLEET) return false;
         b = &r->fleet[r->fleet_count++];
         memset(b, 0, sizeof(*b));
         b->mmsi = mmsi;
+        b->tcf = race_calc_phrf_tot_factor(phrf, 650.0f, 550.0f);
+    } else if (b->phrf != phrf && b->tcf <= 0.01f) {
+        b->tcf = race_calc_phrf_tot_factor(phrf, 650.0f, 550.0f);
+    } else if (b->phrf != phrf) {
+        b->tcf = race_calc_phrf_tot_factor(phrf, 650.0f, 550.0f);
     }
-    if (sail_no) strncpy(b->sail_no, sail_no, sizeof(b->sail_no) - 1);
-    if (name) strncpy(b->name, name, sizeof(b->name) - 1);
-    if (boat_model) strncpy(b->boat_model, boat_model, sizeof(b->boat_model) - 1);
+    if (sail_no) snprintf(b->sail_no, sizeof(b->sail_no), "%s", sail_no);
+    if (name) snprintf(b->name, sizeof(b->name), "%s", name);
+    if (boat_model) snprintf(b->boat_model, sizeof(b->boat_model), "%s", boat_model);
     b->phrf = phrf;
-    b->tcf = race_calc_phrf_tot_factor(phrf, 650.0f, 550.0f);
     b->is_own_ship = (mmsi == r->own_mmsi && mmsi != 0);
     return true;
+}
+
+void race_set_boat_tcf(race_session_t *r, uint32_t mmsi, float tcf)
+{
+    if (!r || mmsi == 0 || !isfinite(tcf) || tcf <= 0.0f) return;
+    race_boat_t *b = race_find_boat(r, mmsi);
+    if (b) b->tcf = tcf;
 }
 
 void race_set_own_mmsi(race_session_t *r, uint32_t mmsi)
@@ -174,32 +220,72 @@ const race_boat_t *race_get_own_boat(const race_session_t *r)
 void race_update_boat_telemetry(race_session_t *r, uint32_t mmsi, double lat, double lon, float sog_kn, float cog_deg, uint16_t heading, int64_t now_us)
 {
     if (!r || mmsi == 0) return;
+    if (!isfinite(lat) || !isfinite(lon) || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return;
+
+    // Update AtoN mark positions if any mark tracks this MMSI
+    for (int i = 0; i < r->course.mark_count; i++) {
+        if (r->course.marks[i].aton_mmsi == mmsi) {
+            r->course.marks[i].lat = lat;
+            r->course.marks[i].lon = lon;
+        }
+    }
+
     race_boat_t *b = race_find_boat(r, mmsi);
     if (!b) {
-        // Automatically add unknown boats heard nearby
-        if (!race_add_boat(r, mmsi, "", "", "", 100)) return;
-        b = race_find_boat(r, mmsi);
-        if (!b) return;
+        // Automatically add unknown boats heard nearby (evict oldest stale non-own boat if full)
+        if (!race_add_boat(r, mmsi, "", "", "", 100)) {
+            int oldest_idx = -1;
+            int64_t oldest_us = INT64_MAX;
+            for (int i = 0; i < r->fleet_count; i++) {
+                if (!r->fleet[i].is_own_ship && r->fleet[i].last_heard_us < oldest_us) {
+                    oldest_us = r->fleet[i].last_heard_us;
+                    oldest_idx = i;
+                }
+            }
+            if (oldest_idx < 0) return;
+            b = &r->fleet[oldest_idx];
+            memset(b, 0, sizeof(*b));
+            b->mmsi = mmsi;
+            b->phrf = 100;
+            b->tcf = race_calc_phrf_tot_factor(100, 650.0f, 550.0f);
+        } else {
+            b = race_find_boat(r, mmsi);
+            if (!b) return;
+        }
     }
     b->lat = lat;
     b->lon = lon;
-    b->sog_kn = sog_kn;
-    b->cog_deg = cog_deg;
-    b->heading = heading;
+    b->sog_kn = isfinite(sog_kn) && sog_kn >= 0.0f ? sog_kn : 0.0f;
+    b->cog_deg = norm_deg_f(cog_deg);
+    b->has_heading = (heading < 360);
+    b->heading = b->has_heading ? heading : 511;
     b->has_pos = true;
     b->last_heard_us = now_us;
+}
+
+void race_update_own_stw(race_session_t *r, float stw_kn)
+{
+    if (!r || !isfinite(stw_kn) || stw_kn < 0.0f) return;
+    for (int i = 0; i < r->fleet_count; i++) {
+        if (r->fleet[i].is_own_ship) {
+            r->fleet[i].stw_kn = stw_kn;
+            r->fleet[i].has_stw = true;
+            break;
+        }
+    }
 }
 
 void race_set_wind(race_session_t *r, float twd_deg, float tws_kn)
 {
     if (!r) return;
-    r->twd_deg = fmodf(twd_deg + 360.0f, 360.0f);
-    r->tws_kn = tws_kn;
+    r->twd_deg = norm_deg_f(twd_deg);
+    r->tws_kn = (isfinite(tws_kn) && tws_kn >= 0.0f) ? tws_kn : 0.0f;
 }
 
-float race_calc_vmc(float sog_kn, float cog_deg, float brg_deg)
+float race_calc_vmc(float sog_kn, float cog_deg, float brg_deg_val)
 {
-    float diff_rad = (float)DEG2RAD(cog_deg - brg_deg);
+    if (!isfinite(sog_kn) || !isfinite(cog_deg) || !isfinite(brg_deg_val)) return 0.0f;
+    float diff_rad = (float)DEG2RAD(cog_deg - brg_deg_val);
     return sog_kn * cosf(diff_rad);
 }
 
@@ -207,10 +293,9 @@ float race_calc_vmc(float sog_kn, float cog_deg, float brg_deg)
 // False = Port tack
 bool race_calc_starboard_tack(float cog_deg, float twd_deg)
 {
-    float rel = fmodf(cog_deg - twd_deg + 360.0f, 360.0f);
-    // When sailing roughly upwind or across the wind:
+    float rel = norm_deg_f(cog_deg - twd_deg);
     // rel in (0, 180) means heading is right of wind origin -> wind hits port side -> Port tack!
-    // rel in (180, 360) means heading is left of wind origin -> wind hits starboard side -> Starboard tack!
+    // rel in [180, 360) means heading is left of wind origin -> wind hits starboard side -> Starboard tack!
     return (rel >= 180.0f && rel < 360.0f);
 }
 
@@ -230,6 +315,11 @@ float race_calc_phrf_tot_factor(int16_t phrf, float a, float b)
 float race_calc_phrf_tod_delta(int16_t own_phrf, int16_t comp_phrf, float dist_rem_nm,
                               float own_sog_kn, float comp_sog_kn, float own_dtm_nm, float comp_dtm_nm)
 {
+    if (!isfinite(own_sog_kn) || !isfinite(comp_sog_kn) || !isfinite(own_dtm_nm) ||
+        !isfinite(comp_dtm_nm) || !isfinite(dist_rem_nm)) {
+        return 0.0f;
+    }
+    if (own_dtm_nm <= 0.0f && comp_dtm_nm <= 0.0f) return 0.0f;
     if (own_sog_kn < 0.2f) own_sog_kn = 0.2f;
     if (comp_sog_kn < 0.2f) comp_sog_kn = 0.2f;
     if (dist_rem_nm < 0.01f) dist_rem_nm = (own_dtm_nm + comp_dtm_nm) / 2.0f;
@@ -250,32 +340,42 @@ float race_calc_phrf_tod_delta(int16_t own_phrf, int16_t comp_phrf, float dist_r
     return water_lead_s - time_allowance_s;
 }
 
-// Start line bias and advantage calculations
+// Start line bias and advantage calculations (ping-order invariant via dot product with TWD vector)
 void race_calc_line_bias(double pin_lat, double pin_lon, double boat_lat, double boat_lon, float twd_deg,
                         float *line_len_m, float *bias_deg, float *bias_m, bool *pin_favored)
 {
     if (!line_len_m || !bias_deg || !bias_m) return;
-    double len_nm = dist_nm(boat_lat, boat_lon, pin_lat, pin_lon);
-    *line_len_m = (float)(len_nm * METERS_PER_NM);
+    double mid_lat = (boat_lat + pin_lat) * 0.5;
+    double cos_lat = cos(DEG2RAD(mid_lat));
+    double m_per_deg = DEG2RAD(1.0) * EARTH_RADIUS_NM * METERS_PER_NM;
+    double dx = wrap_dlon(pin_lon - boat_lon) * m_per_deg * cos_lat; // East (RC -> Pin)
+    double dy = (pin_lat - boat_lat) * m_per_deg;                    // North (RC -> Pin)
+    double len_m = sqrt(dx * dx + dy * dy);
+    *line_len_m = (float)len_m;
 
-    if (*line_len_m < 1.0f) {
+    if (len_m < 1.0) {
         *bias_deg = 0.0f;
         *bias_m = 0.0f;
         if (pin_favored) *pin_favored = false;
         return;
     }
 
-    // Line bearing: RC boat to Pin
-    double line_brg = brg_deg(boat_lat, boat_lon, pin_lat, pin_lon);
-    // Square angle perpendicular to line pointing upwind (90 deg to right of RC->Pin)
-    double square_angle = fmod(line_brg + 90.0 + 360.0, 360.0);
+    // Unit vector pointing INTO the wind (upwind)
+    double twd_rad = DEG2RAD(twd_deg);
+    double wx = sin(twd_rad);
+    double wy = cos(twd_rad);
 
-    // Wind shift relative to perpendicular:
-    double diff = fmod((double)twd_deg - square_angle + 540.0, 360.0) - 180.0;
-    *bias_deg = (float)fabs(diff);
-    *bias_m = *line_len_m * sinf((float)fabs(DEG2RAD(diff)));
+    // Projection of (Pin - RC) onto upwind vector:
+    // Positive => Pin is farther upwind (Pin favored)
+    // Negative => RC Boat is farther upwind (Boat favored)
+    double pin_adv_m = dx * wx + dy * wy;
+    double ratio = fabs(pin_adv_m) / len_m;
+    if (ratio > 1.0) ratio = 1.0;
+
+    *bias_m = (float)fabs(pin_adv_m);
+    *bias_deg = (float)RAD2DEG(asin(ratio));
     if (pin_favored) {
-        *pin_favored = (diff > 0.0);
+        *pin_favored = (pin_adv_m > 0.0);
     }
 }
 
@@ -285,11 +385,12 @@ float race_calc_dist_to_line(double pin_lat, double pin_lon, double boat_lat, do
 {
     double mid_lat = (boat_lat + pin_lat) / 2.0;
     double cos_lat = cos(DEG2RAD(mid_lat));
+    double m_per_deg = DEG2RAD(1.0) * EARTH_RADIUS_NM * METERS_PER_NM;
 
     // Convert to local tangent plane (meters) with RC boat as origin (0,0)
     // x = East, y = North
-    double lx = (pin_lon - boat_lon) * DEG2RAD(1.0) * EARTH_RADIUS_NM * METERS_PER_NM * cos_lat;
-    double ly = (pin_lat - boat_lat) * DEG2RAD(1.0) * EARTH_RADIUS_NM * METERS_PER_NM;
+    double lx = wrap_dlon(pin_lon - boat_lon) * m_per_deg * cos_lat;
+    double ly = (pin_lat - boat_lat) * m_per_deg;
     double line_len = sqrt(lx * lx + ly * ly);
 
     if (line_len < 1.0) {
@@ -305,8 +406,8 @@ float race_calc_dist_to_line(double pin_lat, double pin_lon, double boat_lat, do
     double ny = -tx;
 
     // Boat relative to RC
-    double bx = (own_lon - boat_lon) * DEG2RAD(1.0) * EARTH_RADIUS_NM * METERS_PER_NM * cos_lat;
-    double by = (own_lat - boat_lat) * DEG2RAD(1.0) * EARTH_RADIUS_NM * METERS_PER_NM;
+    double bx = wrap_dlon(own_lon - boat_lon) * m_per_deg * cos_lat;
+    double by = (own_lat - boat_lat) * m_per_deg;
 
     // Position along line tangent (0 = RC, line_len = Pin)
     double s = bx * tx + by * ty;
@@ -320,21 +421,27 @@ float race_calc_dist_to_line(double pin_lat, double pin_lon, double boat_lat, do
     if (s >= 0.0 && s <= line_len) {
         return (float)fabs(d_perp);
     } else if (s < 0.0) {
-        // Outside RC boat end
         return (float)sqrt(s * s + d_perp * d_perp);
     } else {
-        // Outside Pin end
         double ds = s - line_len;
         return (float)sqrt(ds * ds + d_perp * d_perp);
     }
 }
 
 // Computes Time to Burn in seconds (+ early/burn time, - late/accelerate)
+// Positive dist_to_line_m = pre-start side; Negative dist_to_line_m = OCS
 float race_calc_time_to_burn(float dist_to_line_m, float sog_kn, int countdown_rem_s)
 {
+    if (!isfinite(dist_to_line_m) || !isfinite(sog_kn)) return 0.0f;
     float sog_ms = sog_kn * 0.514444f;
+    if (dist_to_line_m < 0.0f) {
+        // Already OCS: must return at least |dist| / speed plus countdown remaining
+        if (sog_ms < 0.2f) return (float)countdown_rem_s;
+        return (float)countdown_rem_s + (fabsf(dist_to_line_m) / sog_ms);
+    }
     if (sog_ms < 0.2f) {
-        return (float)countdown_rem_s;
+        // Essentially stationary: if right on line burn full countdown, otherwise signal cannot make line
+        return (dist_to_line_m < 5.0f) ? (float)countdown_rem_s : -999.0f;
     }
     float time_to_line_s = dist_to_line_m / sog_ms;
     return (float)countdown_rem_s - time_to_line_s;
@@ -343,19 +450,21 @@ float race_calc_time_to_burn(float dist_to_line_m, float sog_kn, int countdown_r
 void race_ping_start_pin(race_session_t *r, double lat, double lon)
 {
     if (!r) return;
-    strcpy(r->course.start_pin.name, "PIN");
+    snprintf(r->course.start_pin.name, sizeof(r->course.start_pin.name), "%s", "PIN");
     r->course.start_pin.lat = lat;
     r->course.start_pin.lon = lon;
     r->course.start_pin.rounding = RACE_ROUNDING_STARBOARD;
+    r->course.has_start_line = true;
 }
 
 void race_ping_start_boat(race_session_t *r, double lat, double lon)
 {
     if (!r) return;
-    strcpy(r->course.start_boat.name, "RC");
+    snprintf(r->course.start_boat.name, sizeof(r->course.start_boat.name), "%s", "RC");
     r->course.start_boat.lat = lat;
     r->course.start_boat.lon = lon;
     r->course.start_boat.rounding = RACE_ROUNDING_PORT;
+    r->course.has_start_line = true;
 }
 
 // 2D Polar Performance Matrix (7 TWS columns x 12 TWA rows)
@@ -409,21 +518,26 @@ void race_calc_laylines(double mark_lat, double mark_lon, float twd_deg, float o
                         float *port_layline_brg, float *stbd_layline_brg)
 {
     (void)mark_lat; (void)mark_lon;
-    if (opt_twa_deg < 25.0f) opt_twa_deg = 42.0f;
-    // Approach bearing from open water towards mark:
-    // Starboard tack boat approaches heading (TWD + 180 + opt_twa)
-    // Port tack boat approaches heading (TWD + 180 - opt_twa)
-    if (port_layline_brg) {
-        *port_layline_brg = fmodf(twd_deg + 180.0f - opt_twa_deg + 720.0f, 360.0f);
-    }
+    if (!isfinite(opt_twa_deg) || opt_twa_deg < 25.0f) opt_twa_deg = 42.0f;
+    // Radial bearings FROM the windward mark out into open water where boats approach:
+    // - A Starboard tack boat sails heading (TWD - opt_twa) toward the mark, so it approaches from (TWD + 180 - opt_twa)
+    // - A Port tack boat sails heading (TWD + opt_twa) toward the mark, so it approaches from (TWD + 180 + opt_twa)
     if (stbd_layline_brg) {
-        *stbd_layline_brg = fmodf(twd_deg + 180.0f + opt_twa_deg + 720.0f, 360.0f);
+        *stbd_layline_brg = norm_deg_f(twd_deg + 180.0f - opt_twa_deg);
+    }
+    if (port_layline_brg) {
+        *port_layline_brg = norm_deg_f(twd_deg + 180.0f + opt_twa_deg);
     }
 }
 
 void race_calc_current(float sog_kn, float cog_deg, float stw_kn, float hdg_deg,
                        float *set_deg, float *drift_kn)
 {
+    if (!isfinite(sog_kn) || !isfinite(cog_deg) || !isfinite(stw_kn) || !isfinite(hdg_deg)) {
+        if (drift_kn) *drift_kn = 0.0f;
+        if (set_deg) *set_deg = 0.0f;
+        return;
+    }
     double cog_rad = DEG2RAD(cog_deg);
     double hdg_rad = DEG2RAD(hdg_deg);
 
@@ -438,7 +552,8 @@ void race_calc_current(float sog_kn, float cog_deg, float stw_kn, float hdg_deg,
 
     double drift = sqrt(cx * cx + cy * cy);
     double set = atan2(cx, cy) * (180.0 / M_PI);
-    set = fmod(set + 360.0, 360.0);
+    set = fmod(set, 360.0);
+    if (set < 0.0) set += 360.0;
 
     if (drift_kn) *drift_kn = (float)drift;
     if (set_deg) *set_deg = (float)set;
@@ -448,10 +563,15 @@ void race_calc_cpa(double own_lat, double own_lon, float own_sog_kn, float own_c
                    double tgt_lat, double tgt_lon, float tgt_sog_kn, float tgt_cog_deg,
                    float *cpa_nm, float *tcpa_s)
 {
+    if (!isfinite(own_lat) || !isfinite(own_lon) || !isfinite(tgt_lat) || !isfinite(tgt_lon)) {
+        if (cpa_nm) *cpa_nm = 999.0f;
+        if (tcpa_s) *tcpa_s = 0.0f;
+        return;
+    }
     double mid_lat = (own_lat + tgt_lat) * 0.5;
     double cos_lat = cos(DEG2RAD(mid_lat));
 
-    double dx = (tgt_lon - own_lon) * 60.0 * cos_lat;
+    double dx = wrap_dlon(tgt_lon - own_lon) * 60.0 * cos_lat;
     double dy = (tgt_lat - own_lat) * 60.0;
     double dist = sqrt(dx * dx + dy * dy);
 
@@ -485,27 +605,28 @@ void race_calc_cpa(double own_lat, double own_lon, float own_sog_kn, float own_c
 
 float race_calc_irc_factor(float irc_rating)
 {
-    if (irc_rating < 0.5f || irc_rating > 2.0f) return 1.0f;
+    if (!isfinite(irc_rating) || irc_rating < 0.5f || irc_rating > 2.0f) return 1.0f;
     return irc_rating;
 }
 
 float race_calc_orc_factor(float gph_rating, float tws_kn)
 {
-    if (gph_rating < 300.0f || gph_rating > 1200.0f) return 1.0f;
+    if (!isfinite(gph_rating) || gph_rating < 300.0f || gph_rating > 1200.0f) return 1.0f;
     float base_tcf = 600.0f / gph_rating;
     if (tws_kn < 9.0f) base_tcf *= 0.98f;
     else if (tws_kn > 15.0f) base_tcf *= 1.02f;
     return base_tcf;
 }
 
-static int compare_rank(const void *a, const void *b)
+static float calc_tot_delta(float own_dtm_nm, float comp_dtm_nm, float own_sog_kn, float comp_sog_kn,
+                            float own_tcf, float comp_tcf)
 {
-    const race_boat_t *ba = (const race_boat_t *)a;
-    const race_boat_t *bb = (const race_boat_t *)b;
-    // Higher corrected_delta_s means doing better relative to baseline
-    if (ba->corrected_delta_s > bb->corrected_delta_s) return -1;
-    if (ba->corrected_delta_s < bb->corrected_delta_s) return 1;
-    return 0;
+    if (own_dtm_nm <= 0.0f && comp_dtm_nm <= 0.0f) return 0.0f;
+    float own_sog = own_sog_kn > 0.2f ? own_sog_kn : 0.2f;
+    float comp_sog = comp_sog_kn > 0.2f ? comp_sog_kn : 0.2f;
+    float own_proj_s = (own_dtm_nm / own_sog) * 3600.0f * own_tcf;
+    float comp_proj_s = (comp_dtm_nm / comp_sog) * 3600.0f * comp_tcf;
+    return comp_proj_s - own_proj_s;
 }
 
 void race_recompute(race_session_t *r, int64_t now_us)
@@ -514,7 +635,9 @@ void race_recompute(race_session_t *r, int64_t now_us)
 
     // Update countdown
     if (r->state == RACE_STATE_PRESTART) {
-        int elapsed_s = (int)((now_us - r->countdown_start_us) / 1000000LL);
+        int elapsed_s = (now_us >= r->countdown_start_us)
+                            ? (int)((now_us - r->countdown_start_us) / 1000000LL)
+                            : 0;
         int rem = r->countdown_total_s - elapsed_s;
         if (rem <= 0) {
             r->countdown_rem_s = 0;
@@ -525,28 +648,36 @@ void race_recompute(race_session_t *r, int64_t now_us)
         }
     }
 
-    // Start line calculations
-    if (fabs(r->course.start_pin.lat) > 0.001 && fabs(r->course.start_boat.lat) > 0.001) {
+    // Start line calculations (signed bias: + = Pin favored, - = Boat favored)
+    if (r->course.has_start_line) {
         bool pin_fav = false;
+        float bias_mag = 0.0f;
         race_calc_line_bias(r->course.start_pin.lat, r->course.start_pin.lon,
                            r->course.start_boat.lat, r->course.start_boat.lon,
                            r->twd_deg,
-                           &r->start_line_len_m, &r->start_line_bias_deg, &r->start_line_bias_m, &pin_fav);
+                           &r->start_line_len_m, &bias_mag, &r->start_line_bias_m, &pin_fav);
+        r->start_line_bias_deg = pin_fav ? bias_mag : -bias_mag;
+    } else {
+        r->start_line_len_m = 0.0f;
+        r->start_line_bias_deg = 0.0f;
+        r->start_line_bias_m = 0.0f;
     }
 
-    // Wind trend / median tracking
-    if (r->twd_median_deg < 0.1f) {
+    // Wind trend / median tracking (uses explicit flag so 000 deg North works)
+    if (!r->has_twd_median) {
         r->twd_median_deg = r->twd_deg;
+        r->has_twd_median = true;
     } else {
         float wdiff = fmodf(r->twd_deg - r->twd_median_deg + 540.0f, 360.0f) - 180.0f;
-        r->twd_median_deg = fmodf(r->twd_median_deg + (wdiff * 0.02f) + 360.0f, 360.0f);
+        r->twd_median_deg = norm_deg_f(r->twd_median_deg + (wdiff * 0.02f));
     }
     r->twd_shift_deg = fmodf(r->twd_deg - r->twd_median_deg + 540.0f, 360.0f) - 180.0f;
 
     // Target mark
     double mark_lat = 0, mark_lon = 0;
     bool has_mark = false;
-    if (r->course.mark_count > 0 && r->course.active_mark_idx < r->course.mark_count) {
+    if (r->course.mark_count > 0 && r->course.active_mark_idx >= 0 &&
+        r->course.active_mark_idx < r->course.mark_count) {
         mark_lat = r->course.marks[r->course.active_mark_idx].lat;
         mark_lon = r->course.marks[r->course.active_mark_idx].lon;
         has_mark = true;
@@ -565,8 +696,7 @@ void race_recompute(race_session_t *r, int64_t now_us)
     if (own && own->has_pos && has_mark && r->state == RACE_STATE_RACING) {
         float d_mark = (float)dist_nm(own->lat, own->lon, mark_lat, mark_lon);
         if (d_mark < 0.025f) {
-            race_advance_mark(r);
-            if (r->course.active_mark_idx < r->course.mark_count) {
+            if (race_advance_mark(r)) {
                 mark_lat = r->course.marks[r->course.active_mark_idx].lat;
                 mark_lon = r->course.marks[r->course.active_mark_idx].lon;
             }
@@ -583,8 +713,8 @@ void race_recompute(race_session_t *r, int64_t now_us)
             b->brg_deg = (float)brg_deg(b->lat, b->lon, mark_lat, mark_lon);
             b->vmc_kn = race_calc_vmc(b->sog_kn, b->cog_deg, b->brg_deg);
         } else {
-            b->dtm_nm = 0;
-            b->brg_deg = 0;
+            b->dtm_nm = 0.0f;
+            b->brg_deg = 0.0f;
             b->vmc_kn = b->sog_kn;
         }
 
@@ -602,10 +732,15 @@ void race_recompute(race_session_t *r, int64_t now_us)
             r->polar_perf_pct = 100.0f;
         }
 
-        float hdg = (own->heading > 0 && own->heading <= 360) ? (float)own->heading : own->cog_deg;
-        race_calc_current(own->sog_kn, own->cog_deg, own->sog_kn * 0.98f, hdg, &r->set_deg, &r->drift_kn);
+        // Only compute real Set & Drift when true STW and true heading are available (do not fabricate drift)
+        if (own->has_stw && own->has_heading) {
+            race_calc_current(own->sog_kn, own->cog_deg, own->stw_kn, (float)own->heading, &r->set_deg, &r->drift_kn);
+        } else {
+            r->set_deg = 0.0f;
+            r->drift_kn = 0.0f;
+        }
 
-        if (r->start_line_len_m > 5.0f) {
+        if (r->course.has_start_line && r->start_line_len_m > 5.0f) {
             bool is_ocs = false;
             float d_line = race_calc_dist_to_line(r->course.start_pin.lat, r->course.start_pin.lon,
                                                  r->course.start_boat.lat, r->course.start_boat.lon,
@@ -613,10 +748,13 @@ void race_recompute(race_session_t *r, int64_t now_us)
             r->own_dist_to_line_m = is_ocs ? -d_line : d_line;
 
             if (r->state == RACE_STATE_PRESTART) {
-                r->own_time_to_burn_s = race_calc_time_to_burn(d_line, own->sog_kn, r->countdown_rem_s);
+                r->own_time_to_burn_s = race_calc_time_to_burn(r->own_dist_to_line_m, own->sog_kn, r->countdown_rem_s);
             } else {
                 r->own_time_to_burn_s = 0.0f;
             }
+        } else {
+            r->own_dist_to_line_m = 0.0f;
+            r->own_time_to_burn_s = 0.0f;
         }
 
         // Safety CPA / TCPA against all vessels
@@ -646,7 +784,7 @@ void race_recompute(race_session_t *r, int64_t now_us)
             b->dist_delta_m = (b->dtm_nm - own->dtm_nm) * METERS_PER_NM;
 
             // Time owed: positive = own boat owes competitor time
-            float dist_rem_nm = (own->dtm_nm + b->dtm_nm) / 2.0f;
+            float dist_rem_nm = (own->dtm_nm + b->dtm_nm) * 0.5f;
             b->time_owed_s = (float)(b->phrf - own->phrf) * dist_rem_nm;
 
             if (r->scoring == RACE_SCORING_PHRF_TOD) {
@@ -657,29 +795,22 @@ void race_recompute(race_session_t *r, int64_t now_us)
             } else if (r->scoring == RACE_SCORING_IRC) {
                 float own_tcf = race_calc_irc_factor(own->tcf);
                 float comp_tcf = race_calc_irc_factor(b->tcf);
-                float own_sog = own->sog_kn > 0.2f ? own->sog_kn : 0.2f;
-                float comp_sog = b->sog_kn > 0.2f ? b->sog_kn : 0.2f;
-                float own_proj_s = (own->dtm_nm / own_sog) * 3600.0f * own_tcf;
-                float comp_proj_s = (b->dtm_nm / comp_sog) * 3600.0f * comp_tcf;
-                b->corrected_delta_s = comp_proj_s - own_proj_s;
+                b->corrected_delta_s = calc_tot_delta(own->dtm_nm, b->dtm_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf);
             } else if (r->scoring == RACE_SCORING_ORC_TRIPLE) {
                 float own_tcf = race_calc_orc_factor((float)own->phrf * 4.0f + 250.0f, r->tws_kn);
                 float comp_tcf = race_calc_orc_factor((float)b->phrf * 4.0f + 250.0f, r->tws_kn);
-                float own_sog = own->sog_kn > 0.2f ? own->sog_kn : 0.2f;
-                float comp_sog = b->sog_kn > 0.2f ? b->sog_kn : 0.2f;
-                float own_proj_s = (own->dtm_nm / own_sog) * 3600.0f * own_tcf;
-                float comp_proj_s = (b->dtm_nm / comp_sog) * 3600.0f * comp_tcf;
-                b->corrected_delta_s = comp_proj_s - own_proj_s;
+                b->corrected_delta_s = calc_tot_delta(own->dtm_nm, b->dtm_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf);
+            } else if (r->scoring == RACE_SCORING_PORTSMOUTH) {
+                // Portsmouth Yardstick stored in phrf field (typical PY ~ 800-1300; fallback 1000)
+                float own_py = (own->phrf >= 400 && own->phrf <= 2000) ? (float)own->phrf : 1000.0f;
+                float comp_py = (b->phrf >= 400 && b->phrf <= 2000) ? (float)b->phrf : 1000.0f;
+                b->corrected_delta_s = calc_tot_delta(own->dtm_nm, b->dtm_nm, own->sog_kn, b->sog_kn,
+                                                      1000.0f / own_py, 1000.0f / comp_py);
             } else {
                 // Time-on-Time calculation
                 float own_tcf = own->tcf > 0.01f ? own->tcf : 1.0f;
                 float comp_tcf = b->tcf > 0.01f ? b->tcf : 1.0f;
-                float own_sog = own->sog_kn > 0.2f ? own->sog_kn : 0.2f;
-                float comp_sog = b->sog_kn > 0.2f ? b->sog_kn : 0.2f;
-
-                float own_proj_s = (own->dtm_nm / own_sog) * 3600.0f * own_tcf;
-                float comp_proj_s = (b->dtm_nm / comp_sog) * 3600.0f * comp_tcf;
-                b->corrected_delta_s = comp_proj_s - own_proj_s;
+                b->corrected_delta_s = calc_tot_delta(own->dtm_nm, b->dtm_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf);
             }
 
             if (b->corrected_delta_s > 15.0f) {
@@ -691,18 +822,30 @@ void race_recompute(race_session_t *r, int64_t now_us)
             }
         }
 
-        // Rank the fleet based on corrected delta
-        race_boat_t sorted[RACE_MAX_FLEET];
+        // Rank fleet directly via small index array (avoids 5.1 KB stack spike):
+        // corrected_delta_s is own minus competitor (+ = own beats comp, - = comp beats own),
+        // so SMALLER corrected_delta_s means better standing (1st = lowest delta / leading).
+        int idx[RACE_MAX_FLEET];
         int count = 0;
         for (int i = 0; i < r->fleet_count; i++) {
             if (r->fleet[i].has_pos) {
-                sorted[count++] = r->fleet[i];
+                idx[count++] = i;
+            } else {
+                r->fleet[i].rank = 0;
             }
         }
-        qsort(sorted, count, sizeof(sorted[0]), compare_rank);
+        for (int i = 1; i < count; i++) {
+            int key = idx[i];
+            float kd = r->fleet[key].corrected_delta_s;
+            int j = i - 1;
+            while (j >= 0 && r->fleet[idx[j]].corrected_delta_s > kd) {
+                idx[j + 1] = idx[j];
+                j--;
+            }
+            idx[j + 1] = key;
+        }
         for (int rank = 1; rank <= count; rank++) {
-            race_boat_t *orig = race_find_boat(r, sorted[rank - 1].mmsi);
-            if (orig) orig->rank = rank;
+            r->fleet[idx[rank - 1]].rank = rank;
         }
     }
 }

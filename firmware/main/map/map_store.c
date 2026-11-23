@@ -63,7 +63,6 @@ static void adopt_new_chart(void)
     cfg.map_created = m.created;
     cfg.center_lat = m.center_lat;
     cfg.center_lon = m.center_lon;
-    cfg.map_created = m.created;
     if (cfg.zoom_index >= m.nlevels) cfg.zoom_index = m.nlevels - 1;
     settings_set(&cfg);
 }
@@ -135,7 +134,12 @@ static void remove_dir(const char *path)
         // Everything but . and .., including the "._name" files macOS leaves on FAT cards.
         if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
         snprintf(p, sizeof(p), "%s/%s", path, e->d_name);
-        if (unlink(p) != 0) ESP_LOGW(TAG, "could not delete %s: %s", p, strerror(errno));
+        struct stat st;
+        if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) {
+            remove_dir(p);
+        } else if (unlink(p) != 0) {
+            ESP_LOGW(TAG, "could not delete %s: %s", p, strerror(errno));
+        }
     }
     closedir(d);
     rmdir(path);
@@ -162,6 +166,11 @@ static bool parse_manifest(const char *dir, map_manifest_t *m, char *err, size_t
         return false;
     }
     char *buf = malloc(8192);
+    if (!buf) {
+        fclose(f);
+        snprintf(err, errlen, "out of memory");
+        return false;
+    }
     size_t n = fread(buf, 1, 8191, f);
     fclose(f);
     buf[n] = '\0';

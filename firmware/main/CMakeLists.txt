@@ -19,6 +19,7 @@ idf_component_register(
         "tide/tide.c"
         "weather/weatherlink.c"
         "weather/weather.c"
+        "race/race_mgr.c"
         "geo/geo.c"
         "map/map_store.c"
         "map/map_pack.c"
@@ -39,7 +40,7 @@ idf_component_register(
         "ui/map_tile_decode.c"
         "ui/wx_icon_render.c"
         "ui/ui_weather.c"
-    INCLUDE_DIRS "." "config" "net" "ais" "tide" "geo" "map" "ui" "sdr" "weather" "adsb"
+    INCLUDE_DIRS "." "config" "net" "ais" "tide" "geo" "map" "ui" "sdr" "weather" "adsb" "race"
     EMBED_TXTFILES "web/index.html"
-    REQUIRES adsb_parse ais ais_demod vessel_cache weather_parse esp_ringbuf app_update esp_http_server esp_http_client esp-tls json nvs_flash esp_wifi esp_netif esp_timer lwip usb esp_hosted bootloader_support espcoredump esp_partition
+    REQUIRES adsb_parse ais ais_demod race vessel_cache weather_parse esp_ringbuf app_update esp_http_server esp_http_client esp-tls json nvs_flash esp_wifi esp_netif esp_timer lwip usb esp_hosted bootloader_support espcoredump esp_partition
 )

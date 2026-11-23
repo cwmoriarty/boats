@@ -16,6 +16,7 @@
 #include "map_tiles.h"
 #include "map_store.h"
 #include "nmea_client.h"
+#include "race_mgr.h"
 #include "sdr_probe.h"
 #include "settings.h"
 #include "tide.h"
@@ -57,6 +58,7 @@ void app_main(void)
     https_lock_init(); // before the weather and tide tasks fetch
     map_store_init();
     vessel_db_init();
+    race_mgr_init();
 
     // Upside down, the adapter rotates the picture as it goes to the panel but
     // LVGL still works upright, so the touch points need the same 180 degree

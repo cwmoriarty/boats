@@ -65,6 +65,9 @@ typedef struct {
     bool adsb_enabled;
     char adsb_url[128];      // its aircraft.json, e.g. "http://192.168.1.60:8080/data/aircraft.json"
     uint8_t adsb_range_nm;   // shown within this distance of the position
+    // Sailing race monitor
+    uint32_t own_mmsi;       // own vessel MMSI for !AIVDO / RMC own-ship tracking (0 = auto)
+    int16_t own_phrf;        // own boat PHRF rating in sec/nm (default 108)
 } settings_t;
 
 #define SDR_GAIN_AUTO       (-1)  // the tuner's own AGC

@@ -188,6 +188,9 @@ static void ctrl_cb(usb_transfer_t *t)
 // Synchronous vendor control transfer. Returns bytes moved, or -1.
 static int ctrl(bool in, uint16_t value, uint16_t index, uint8_t *data, uint16_t len)
 {
+    if (!s_ctrl || !s_ctrl_done || len > 64) return -1;
+    // Drain any late semaphore signal from an earlier timed-out transfer
+    xSemaphoreTake(s_ctrl_done, 0);
     usb_setup_packet_t *setup = (usb_setup_packet_t *)s_ctrl->data_buffer;
     setup->bmRequestType = (in ? USB_BM_REQUEST_TYPE_DIR_IN : USB_BM_REQUEST_TYPE_DIR_OUT) |
                            USB_BM_REQUEST_TYPE_TYPE_VENDOR | USB_BM_REQUEST_TYPE_RECIP_DEVICE;
@@ -220,20 +223,32 @@ static int write_reg(uint8_t block, uint16_t addr, uint16_t val, uint8_t len)
     return ctrl(false, addr, (block << 8) | 0x10, d, len);
 }
 
-static uint16_t read_reg(uint8_t block, uint16_t addr, uint8_t len)
+static int read_reg_checked(uint8_t block, uint16_t addr, uint8_t len, uint16_t *out)
 {
     uint8_t d[2] = {0};
-    ctrl(true, addr, block << 8, d, len);
-    return d[0] | (d[1] << 8);
+    int r = ctrl(true, addr, block << 8, d, len);
+    if (r < 0) return -1;
+    *out = (uint16_t)(d[0] | (d[1] << 8));
+    return 0;
+}
+
+static uint16_t read_reg(uint8_t block, uint16_t addr, uint8_t len)
+{
+    uint16_t v = 0;
+    read_reg_checked(block, addr, len, &v);
+    return v;
 }
 
 static void set_gpio(int gpio, bool on)
 {
     uint8_t bit = 1 << gpio;
-    write_reg(SYSB, GPD, read_reg(SYSB, GPD, 1) & ~bit, 1);   // output
-    write_reg(SYSB, GPOE, read_reg(SYSB, GPOE, 1) | bit, 1);
-    uint8_t v = read_reg(SYSB, GPO, 1);
-    write_reg(SYSB, GPO, on ? v | bit : v & ~bit, 1);
+    uint16_t gpd = 0, gpoe = 0, gpo = 0;
+    if (read_reg_checked(SYSB, GPD, 1, &gpd) < 0) return;
+    write_reg(SYSB, GPD, gpd & ~bit, 1);   // output
+    if (read_reg_checked(SYSB, GPOE, 1, &gpoe) < 0) return;
+    write_reg(SYSB, GPOE, gpoe | bit, 1);
+    if (read_reg_checked(SYSB, GPO, 1, &gpo) < 0) return;
+    write_reg(SYSB, GPO, on ? ((uint8_t)gpo | bit) : ((uint8_t)gpo & ~bit), 1);
 }
 
 static uint16_t demod_read_reg(uint8_t page, uint16_t addr, uint8_t len)
@@ -959,8 +974,21 @@ static void probe_task(void *arg)
         .async = {.client_event_callback = client_event_cb},
     };
     ESP_ERROR_CHECK(usb_host_client_register(&cfg, &s_client));
-    usb_host_transfer_alloc(sizeof(usb_setup_packet_t) + 64, 0, &s_ctrl);
+    if (usb_host_transfer_alloc(sizeof(usb_setup_packet_t) + 64, 0, &s_ctrl) != ESP_OK || !s_ctrl) {
+        ESP_LOGE(TAG, "USB control transfer alloc failed");
+        s_state = SDR_FAILED;
+        vTaskDelete(NULL);
+        return;
+    }
     s_ctrl_done = xSemaphoreCreateBinary();
+    if (!s_ctrl_done) {
+        ESP_LOGE(TAG, "USB control semaphore alloc failed");
+        usb_host_transfer_free(s_ctrl);
+        s_ctrl = NULL;
+        s_state = SDR_FAILED;
+        vTaskDelete(NULL);
+        return;
+    }
     xTaskCreatePinnedToCore(event_task, "sdr_usb_ev", 4096, NULL, 6, NULL, 1);
 
     // A dongle plugged in at boot was enumerated before this client registered,

@@ -67,10 +67,11 @@ def main():
         flat.paste(img, mask=img.split()[3])
         flat.save(os.path.join(out, iso + ".png"), optimize=True)
     # Uncompressed: the display unpacks the upload as it arrives (PNGs don't shrink anyway).
+    valid_names = {f"{iso}.png" for iso in codes}
     zip_path = os.path.join(args.out, "flags.zip")
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as z:
         for name in sorted(os.listdir(out)):
-            if name.endswith(".png"):
+            if name in valid_names:
                 z.write(os.path.join(out, name), name)
     print(f"\r{len(codes) - len(failed)} flags written to {out} and {zip_path}")
     if failed:

@@ -80,6 +80,7 @@ static void dns_task(void *arg)
     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(53), .sin_addr.s_addr = htonl(INADDR_ANY)};
     if (sock < 0 || bind(sock, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
         ESP_LOGE(TAG, "DNS socket failed");
+        if (sock >= 0) close(sock);
         vTaskDelete(NULL);
         return;
     }
@@ -573,7 +574,9 @@ void wifi_mgr_set_credentials(const char *ssid, const char *pass)
     strlcpy(cmd.ssid, ssid, sizeof(cmd.ssid));
     strlcpy(cmd.pass, pass, sizeof(cmd.pass));
     LOCKED(s_status.test = WIFI_TEST_RUNNING);
-    xQueueSend(s_cmds, &cmd, 0);
+    if (xQueueSend(s_cmds, &cmd, 0) != pdTRUE) {
+        LOCKED(s_status.test = WIFI_TEST_FAILED);
+    }
 }
 
 void wifi_mgr_ap(bool on)

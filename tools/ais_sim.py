@@ -23,66 +23,7 @@ import sys
 import threading
 import time
 
-# ---------------------------------------------------------------------------
-# AIVDM encoding
-# ---------------------------------------------------------------------------
-
-
-class Bits:
-    def __init__(self):
-        self.bits = []
-
-    def u(self, value, width):
-        value = int(value) & ((1 << width) - 1)
-        self.bits.extend((value >> (width - 1 - i)) & 1 for i in range(width))
-        return self
-
-    def s(self, value, width):
-        return self.u(int(value) & ((1 << width) - 1), width)
-
-    def text(self, value, chars):
-        value = value.upper()[:chars].ljust(chars, "@")
-        for ch in value:
-            c = ord(ch)
-            self.u(c - 64 if c >= 64 else c, 6)
-        return self
-
-    def armour(self):
-        fill = (6 - len(self.bits) % 6) % 6
-        bits = self.bits + [0] * fill
-        out = []
-        for i in range(0, len(bits), 6):
-            v = 0
-            for b in bits[i:i + 6]:
-                v = (v << 1) | b
-            out.append(chr(v + 48 if v < 40 else v + 56))
-        return "".join(out), fill
-
-
-def checksum(body):
-    c = 0
-    for ch in body:
-        c ^= ord(ch)
-    return f"{c:02X}"
-
-
-_seq = 0
-
-
-def sentences(payload, fill, channel="A"):
-    """Split an armoured payload into !AIVDM sentences."""
-    global _seq
-    parts = [payload[i:i + 60] for i in range(0, len(payload), 60)] or [""]
-    seq = ""
-    if len(parts) > 1:
-        _seq = (_seq + 1) % 10
-        seq = str(_seq)
-    out = []
-    for i, part in enumerate(parts):
-        f = fill if i == len(parts) - 1 else 0
-        body = f"AIVDM,{len(parts)},{i + 1},{seq},{channel},{part},{f}"
-        out.append(f"!{body}*{checksum(body)}")
-    return out
+from ais_codec import Bits, checksum, sentences
 
 
 def msg_position_a(v):

@@ -24,10 +24,14 @@ bool map_pack_open(map_pack_t *p, const char *path, char *err, size_t errlen)
     p->cols = rd16(h + 8);
     p->rows = rd16(h + 10);
     p->tile_px = rd16(h + 12);
+    if (p->cols == 0 || p->rows == 0 || p->cols > 4096 || p->rows > 4096) {
+        snprintf(err, errlen, "%s: bad dimensions %ux%u", path, p->cols, p->rows);
+        goto fail;
+    }
     size_t n = (size_t)p->cols * p->rows;
     uint8_t *raw = malloc(n * 8);
     p->index = malloc(n * sizeof(map_pack_entry_t));
-    if (!n || !raw || !p->index || fread(raw, 8, n, p->f) != n) {
+    if (!raw || !p->index || fread(raw, 8, n, p->f) != n) {
         free(raw);
         snprintf(err, errlen, "%s: bad tile index", path);
         goto fail;
@@ -79,6 +83,10 @@ bool map_pack_check(const char *path, int cols, int rows, int tile_px, char *err
     }
     fseek(p.f, 0, SEEK_END);
     long size = ftell(p.f);
+    if (size < 0) {
+        snprintf(err, errlen, "%s: cannot determine file size", path);
+        goto out;
+    }
     for (size_t i = 0; i < (size_t)cols * rows; i++) {
         const map_pack_entry_t *e = &p.index[i];
         if (e->length && (uint64_t)e->offset + e->length > (uint64_t)size) {

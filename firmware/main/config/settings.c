@@ -54,6 +54,7 @@ static void defaults(settings_t *s)
     s->sdr_enabled = true;
     s->sdr_gain = SDR_GAIN_BEST;
     s->adsb_range_nm = ADSB_RANGE_DEFAULT_NM;
+    s->own_phrf = 108;
 }
 
 static void fwd_key(char *key, size_t cap, int i, const char *name)
@@ -151,6 +152,8 @@ static esp_err_t nvs_save(const settings_t *in)
     nvs_set_u8(h, "adsb_on", in->adsb_enabled);
     nvs_set_str(h, "adsb_url", in->adsb_url);
     nvs_set_u8(h, "adsb_range", in->adsb_range_nm);
+    nvs_set_u32(h, "own_mmsi", in->own_mmsi);
+    nvs_set_i16(h, "own_phrf", in->own_phrf);
     err = nvs_commit(h);
     nvs_close(h);
     return err;
@@ -342,7 +345,11 @@ esp_err_t settings_init(void)
         nvs_get_u8(h, "wl_tx", &s_settings.wl_tx);
         if (nvs_get_u8(h, "adsb_on", &u8) == ESP_OK) s_settings.adsb_enabled = u8;
         get_str(h, "adsb_url", s_settings.adsb_url, sizeof(s_settings.adsb_url));
-        if (nvs_get_u8(h, "adsb_range", &u8) == ESP_OK && u8) s_settings.adsb_range_nm = u8;
+        if (nvs_get_u8(h, "adsb_range", &u8) == ESP_OK && u8) {
+            s_settings.adsb_range_nm = u8 > ADSB_RANGE_MAX_NM ? ADSB_RANGE_MAX_NM : u8;
+        }
+        nvs_get_u32(h, "own_mmsi", &s_settings.own_mmsi);
+        nvs_get_i16(h, "own_phrf", &s_settings.own_phrf);
         nvs_close(h);
     }
     card_load();
@@ -371,10 +378,9 @@ esp_err_t settings_set(const settings_t *in)
     xSemaphoreTake(s_lock, portMAX_DELAY);
     settings_t old = s_settings;
     s_settings = *in;
-    xSemaphoreGive(s_lock);
-
     esp_err_t err = nvs_save(in);
     card_save(in);
+    xSemaphoreGive(s_lock);
 
     EventBits_t bits = 0;
     if (strcmp(old.ais_host, in->ais_host) || old.ais_port != in->ais_port || old.net_enabled != in->net_enabled) {

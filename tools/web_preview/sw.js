@@ -1,18 +1,20 @@
-// Tactical Sailing Instrument Service Worker (PWA Offline Cache)
-const CACHE_NAME = 'marine-hud-v2';
+// Tactical Sailing Instrument Service Worker (PWA Offline & Chart Tile Cache)
+const CACHE_NAME = 'marine-hud-v3';
+const CHART_CACHE = 'marine-charts-v1';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/phone.html',
   '/phone',
+  '/shared.js',
   '/manifest.json',
   '/icon.svg'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(APP_SHELL);
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await Promise.allSettled(APP_SHELL.map((url) => cache.add(url)));
     }).then(() => self.skipWaiting())
   );
 });
@@ -21,7 +23,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+        keys.filter((key) => key !== CACHE_NAME && key !== CHART_CACHE).map((key) => caches.delete(key))
       );
     }).then(() => self.clients.claim())
   );
@@ -30,7 +32,25 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Network-first for dynamic API routes (/api/race, /api/venue)
+  // Cache-first with background refresh for NOAA / Ocean WMS nautical chart tiles
+  if (url.pathname === '/api/chart_wms' && event.request.method === 'GET') {
+    event.respondWith(
+      caches.open(CHART_CACHE).then((cache) => {
+        return cache.match(event.request).then((cached) => {
+          if (cached) return cached;
+          return fetch(event.request).then((resp) => {
+            if (resp && resp.status === 200) {
+              cache.put(event.request, resp.clone());
+            }
+            return resp;
+          }).catch(() => cached || new Response('', { status: 504 }));
+        });
+      })
+    );
+    return;
+  }
+
+  // Network-only for live race/config telemetry APIs
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(
       fetch(event.request).catch(() => {
@@ -43,11 +63,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first with network fallback for static PWA shell assets
+  // Cache-first with background update for static PWA shell assets
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
-        // Fetch in background to update cache
         fetch(event.request).then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200 && event.request.method === 'GET') {
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse.clone()));
@@ -63,7 +82,6 @@ self.addEventListener('fetch', (event) => {
         }
         return networkResponse;
       }).catch(() => {
-        // Fallback for navigation requests
         if (event.request.mode === 'navigate') {
           return caches.match('/phone.html');
         }

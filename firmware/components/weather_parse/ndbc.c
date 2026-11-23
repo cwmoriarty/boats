@@ -34,7 +34,9 @@ static float c_to_f(float c) { return c * 9.0f / 5.0f + 32.0f; }
 
 bool buoy_parse(const char *text, buoy_t *out)
 {
+    if (!out) return false;
     memset(out, 0, sizeof(*out));
+    if (!text) return false;
     // Which output each column fills, and how to convert it.
     static const struct { const char *name; size_t off; float scale; bool temp; } fields[] = {
         {"WVHT", offsetof(buoy_t, wave_ft), 3.28084f, false},
@@ -76,7 +78,14 @@ bool buoy_parse(const char *text, buoy_t *out)
             continue;
         }
         if (tok[0][0] == '#' || n < 5 || n > ncols) continue; // the units line
-        time_t when = row_time(atoi(tok[0]), atoi(tok[1]), atoi(tok[2]), atoi(tok[3]), atoi(tok[4]));
+        char *e0 = NULL, *e1 = NULL, *e2 = NULL, *e3 = NULL, *e4 = NULL;
+        int y  = (int)strtol(tok[0], &e0, 10);
+        int mo = (int)strtol(tok[1], &e1, 10);
+        int d  = (int)strtol(tok[2], &e2, 10);
+        int h  = (int)strtol(tok[3], &e3, 10);
+        int mi = (int)strtol(tok[4], &e4, 10);
+        if (!e0 || *e0 || !e1 || *e1 || !e2 || *e2 || !e3 || *e3 || !e4 || *e4) continue;
+        time_t when = row_time(y, mo, d, h, mi);
         if (!rows++) out->latest = when;
         for (int c = 5; c < n; c++) {
             if (col_field[c] < 0 || !strcmp(tok[c], "MM")) continue;

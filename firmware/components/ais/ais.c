@@ -157,10 +157,11 @@ ais_result_t ais_parse_line(ais_parser_t *p, const char *line, uint32_t now_ms, 
 
     if (r == AIS_RESULT_REPORT) {
         p->stats.reports++;
+        if (out->msg_type <= 27) p->stats.by_type[out->msg_type]++;
     } else {
         p->stats.unsupported++;
+        if (r == AIS_RESULT_UNSUPPORTED && out->msg_type <= 27) p->stats.by_type[out->msg_type]++;
     }
-    p->stats.by_type[out->msg_type <= 27 ? out->msg_type : 0]++;
     return r;
 }
 
@@ -175,12 +176,15 @@ typedef struct {
 
 static bool unarmour(const char *payload, int fill_bits, bitbuf_t *b)
 {
+    if (!payload || !b || fill_bits < 0 || fill_bits > 5) return false;
     memset(b, 0, sizeof(*b));
     int pos = 0;
+    const int max_bits = (int)sizeof(b->bits) * 8;
     for (const char *c = payload; *c; c++) {
         int v = *c - 48;
         if (v > 40) v -= 8;
         if (v < 0 || v > 63) return false;
+        if (pos + 6 > max_bits) return false;
         for (int i = 5; i >= 0; i--) {
             if (v & (1 << i)) {
                 b->bits[pos >> 3] |= (uint8_t)(0x80 >> (pos & 7));
@@ -206,8 +210,9 @@ static uint32_t get_u(const bitbuf_t *b, int start, int len)
 
 static int32_t get_s(const bitbuf_t *b, int start, int len)
 {
+    if (len <= 0 || len > 32) return 0;
     uint32_t v = get_u(b, start, len);
-    if (v & (1u << (len - 1))) {
+    if (len < 32 && (v & (1u << (len - 1)))) {
         v |= ~((1u << len) - 1);
     }
     return (int32_t)v;
@@ -1047,8 +1052,11 @@ bool nmea_parse_rmc(const char *line, ais_report_t *out)
 {
     if (!line || !out) return false;
     const char *s = strchr(line, '$');
+    while (s) {
+        if (strlen(s) >= 7 && strncmp(s + 3, "RMC,", 4) == 0) break;
+        s = strchr(s + 1, '$');
+    }
     if (!s) return false;
-    if (strncmp(s + 3, "RMC,", 4) != 0) return false;
 
     // Checksum verification
     const char *star = strchr(s, '*');
@@ -1080,34 +1088,60 @@ bool nmea_parse_rmc(const char *line, ais_report_t *out)
     if (fields[2][0] != 'A') return false;
 
     // Field 3, 4: Lat ddmm.mmmm, N/S
-    double raw_lat = atof(fields[3]);
-    if (raw_lat <= 0.0) return false;
+    if (fields[3][0] == '\0' || (fields[4][0] != 'N' && fields[4][0] != 'n' &&
+                                  fields[4][0] != 'S' && fields[4][0] != 's')) {
+        return false;
+    }
+    double raw_lat = strtod(fields[3], NULL);
     int lat_deg = (int)(raw_lat / 100.0);
     double lat_min = raw_lat - (lat_deg * 100.0);
+    if (lat_deg < 0 || lat_deg > 90 || lat_min < 0.0 || lat_min >= 60.0) return false;
     double lat = lat_deg + (lat_min / 60.0);
     if (fields[4][0] == 'S' || fields[4][0] == 's') lat = -lat;
+    if (lat < -90.0 || lat > 90.0) return false;
 
     // Field 5, 6: Lon dddmm.mmmm, E/W
-    double raw_lon = atof(fields[5]);
-    if (raw_lon <= 0.0) return false;
+    if (fields[5][0] == '\0' || (fields[6][0] != 'E' && fields[6][0] != 'e' &&
+                                  fields[6][0] != 'W' && fields[6][0] != 'w')) {
+        return false;
+    }
+    double raw_lon = strtod(fields[5], NULL);
     int lon_deg = (int)(raw_lon / 100.0);
     double lon_min = raw_lon - (lon_deg * 100.0);
+    if (lon_deg < 0 || lon_deg > 180 || lon_min < 0.0 || lon_min >= 60.0) return false;
     double lon = lon_deg + (lon_min / 60.0);
     if (fields[6][0] == 'W' || fields[6][0] == 'w') lon = -lon;
-
-    // Field 7: SOG in knots
-    float sog = (float)atof(fields[7]);
-
-    // Field 8: COG in degrees
-    float cog = (float)atof(fields[8]);
+    if (lon < -180.0 || lon > 180.0) return false;
 
     memset(out, 0, sizeof(*out));
     out->lat = lat;
     out->lon = lon;
-    out->sog_kn = sog;
-    out->cog_deg = cog;
-    out->heading = (uint16_t)roundf(cog);
-    out->fields = AIS_F_POS | AIS_F_SOG | AIS_F_COG | AIS_F_HEADING;
+    out->fields = AIS_F_POS;
+
+    // Field 7: SOG in knots (optional if empty)
+    if (fields[7][0] != '\0') {
+        char *endp = NULL;
+        float sog = strtof(fields[7], &endp);
+        if (endp != fields[7] && sog >= 0.0f && sog < 200.0f) {
+            out->sog_kn = sog;
+            out->fields |= AIS_F_SOG;
+        }
+    }
+
+    // Field 8: COG in degrees (optional if empty)
+    if (fields[8][0] != '\0') {
+        char *endp = NULL;
+        float cog = strtof(fields[8], &endp);
+        if (endp != fields[8] && cog >= 0.0f && cog <= 360.0f) {
+            if (cog >= 360.0f) cog = fmodf(cog, 360.0f);
+            out->cog_deg = cog;
+            int h = (int)roundf(cog) % 360;
+            if (h < 0) h += 360;
+            out->heading = (uint16_t)h;
+            out->fields |= (AIS_F_COG | AIS_F_HEADING);
+        }
+    }
+
     out->cls = AIS_CLASS_B;
     out->is_own_ship = true;
     return true;

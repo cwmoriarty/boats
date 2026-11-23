@@ -153,25 +153,32 @@ static void poll_timer_cb(lv_timer_t *t)
 // Receivers: local RTL-SDR against the network feed
 // ---------------------------------------------------------------------------
 
+#define APPEND_RX(...) do { \
+    if ((size_t)n < sizeof(buf)) { \
+        int _w = snprintf(buf + n, sizeof(buf) - (size_t)n, __VA_ARGS__); \
+        n = (_w < 0 || (size_t)_w >= sizeof(buf) - (size_t)n) ? (int)(sizeof(buf) - 1) : n + _w; \
+    } \
+} while (0)
+
 static void refresh_rx(void)
 {
     sdr_status_t r;
     sdr_get_status(&r);
     char buf[256];
     int n = snprintf(buf, sizeof(buf), "RTL-SDR: %s%s%s", r.tuner, r.tuner[0] ? ", " : "", sdr_state_str(r.state));
+    if (n < 0 || (size_t)n >= sizeof(buf)) n = (int)(sizeof(buf) - 1);
     if (r.state == SDR_READY || r.state == SDR_CAPTURING) {
-        n += snprintf(buf + n, sizeof(buf) - n, "\nDecoder: %.0f%% of one CPU core", r.cpu_pct);
-        if (r.dropped_bytes) n += snprintf(buf + n, sizeof(buf) - n, ", %.1f s of samples dropped", r.dropped_bytes / (2.0 * r.rate));
+        APPEND_RX("\nDecoder: %.0f%% of one CPU core", r.cpu_pct);
+        if (r.dropped_bytes) APPEND_RX(", %.1f s of samples dropped", r.dropped_bytes / (2.0 * r.rate));
         if (r.sweep_step) {
-            n += snprintf(buf + n, sizeof(buf) - n, "\nChoosing the gain (%d/%d)...", r.sweep_step, r.sweep_steps);
+            APPEND_RX("\nChoosing the gain (%d/%d)...", r.sweep_step, r.sweep_steps);
         } else if (r.gain == SDR_GAIN_AUTO) {
-            n += snprintf(buf + n, sizeof(buf) - n, "\nGain: tuner AGC");
+            APPEND_RX("\nGain: tuner AGC");
         } else {
-            n += snprintf(buf + n, sizeof(buf) - n, "\nGain: %.1f dB%s", r.gain / 10.0, r.gain_best ? " (auto)" : "");
-            if (r.gain_steps_down) n += snprintf(buf + n, sizeof(buf) - n, ", lowered for a strong signal");
+            APPEND_RX("\nGain: %.1f dB%s", r.gain / 10.0, r.gain_best ? " (auto)" : "");
+            if (r.gain_steps_down) APPEND_RX(", lowered for a strong signal");
         }
-        snprintf(buf + n, sizeof(buf) - n, "\nNoise %.1f dBFS, tuning %+.1f ppm", (r.demod.noise_dbfs[0] + r.demod.noise_dbfs[1]) / 2,
-                 r.demod.ppm);
+        APPEND_RX("\nNoise %.1f dBFS, tuning %+.1f ppm", (r.demod.noise_dbfs[0] + r.demod.noise_dbfs[1]) / 2, r.demod.ppm);
     }
     lv_label_set_text(s_rx_status, buf);
 
@@ -507,6 +514,10 @@ lv_obj_t *ui_vessels_create(lv_obj_t *parent)
 {
     s_vessels = heap_caps_malloc(VESSEL_MAX * sizeof(vessel_t), MALLOC_CAP_SPIRAM);
     s_rows = heap_caps_malloc(VESSEL_MAX * sizeof(row_t), MALLOC_CAP_SPIRAM);
+    if (!s_vessels || !s_rows) {
+        free(s_vessels); free(s_rows);
+        s_vessels = NULL; s_rows = NULL;
+    }
 
     s_root = ui_overlay_create(parent, close_cb);
 

@@ -125,7 +125,11 @@ bool cp_update_finish(cp_update_t *u, char *err, size_t errlen)
         esp_err_t e = eh_host_cp_ota_activate();
         if (e != ESP_OK) ESP_LOGW(TAG, "activate: %s (fine on older co-processor firmware)", esp_err_to_name(e));
         ESP_LOGI(TAG, "Wi-Fi co-processor firmware written (%u bytes); restarting", (unsigned)u->total);
-        xTaskCreate(restart_task, "cp_restart", 3072, NULL, 5, NULL);
+        if (xTaskCreate(restart_task, "cp_restart", 4096, NULL, 5, NULL) != pdPASS) {
+            vessel_db_save();
+            eh_host_deinit();
+            esp_restart();
+        }
     }
     if (!ok) snprintf(err, errlen, "%s", u->err);
     free(u);

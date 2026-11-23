@@ -10,6 +10,7 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="apple-touch-icon" href="/icon.svg">
+  <script src="/shared.js"></script>
   <style>
     /* ==============================================================
        TIMELESS MARINE INSTRUMENT STYLING (B&G / RAYMARINE / SAILMON)
@@ -837,6 +838,97 @@
     body.nvis-mode .marine-switch input:checked + .marine-slider:before {
       background-color: #ff3b30 !important;
     }
+
+    /* Stale Telemetry Warning Banner */
+    .stale-banner {
+      display: none;
+      width: 100%;
+      background: #451a03;
+      color: #fde68a;
+      border: 1px solid #d97706;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-align: center;
+      margin-bottom: 8px;
+    }
+    .stale-banner.visible { display: block; }
+
+    /* Wet-Glove Minimum Tap Targets */
+    .ctrl-btn { min-height: 44px; font-size: 0.78rem; }
+    .marine-btn { min-height: 44px; }
+    .marine-pill { min-height: 36px; display: inline-flex; align-items: center; }
+    .nav-tab { min-height: 48px; }
+
+    /* Inline Form & Calc Cards (Theme-Aware) */
+    .calc-result-card {
+      background: #0f151e;
+    }
+    .inline-editor-card {
+      background: #0f151e;
+      border: 1px solid #1e2632;
+      border-radius: 6px;
+      padding: 10px;
+      margin-bottom: 10px;
+      display: none;
+    }
+    .inline-editor-card.open { display: block; }
+    .val-white { color: #ffffff; }
+    .val-shift-tip { font-size: 0.75rem; font-weight: 700; color: #cbd5e1; text-align: right; }
+
+    /* High-Contrast Fixes in Sunlight Mode */
+    body.sunlight-mode .val-white,
+    body.sunlight-mode .grid-val,
+    body.sunlight-mode .hero-side-val:not(.green):not(.amber):not(.red) {
+      color: #0f172a !important;
+    }
+    body.sunlight-mode .val-shift-tip {
+      color: #334155 !important;
+    }
+    body.sunlight-mode .calc-result-card,
+    body.sunlight-mode .inline-editor-card,
+    body.sunlight-mode #cfg-gps-status-box {
+      background: #f8fafc !important;
+      border-color: #cbd5e1 !important;
+    }
+    body.sunlight-mode .ctrl-btn {
+      background: #f1f5f9 !important;
+      border-color: #cbd5e1 !important;
+      color: #0f172a !important;
+    }
+    body.sunlight-mode .ctrl-btn.active {
+      background: #0284c7 !important;
+      border-color: #0369a1 !important;
+      color: #ffffff !important;
+    }
+    body.sunlight-mode .marine-pill {
+      background: #f1f5f9 !important;
+      border-color: #cbd5e1 !important;
+      color: #0f172a !important;
+    }
+    body.sunlight-mode .tile-badge.badge-gray {
+      background: #e2e8f0 !important;
+      color: #0f172a !important;
+    }
+
+    /* Monochrome NVIS Mode Additional Contrast */
+    body.nvis-mode .val-white,
+    body.nvis-mode .grid-val,
+    body.nvis-mode .hero-side-val,
+    body.nvis-mode .val-shift-tip,
+    body.nvis-mode .start-digits {
+      color: #ff2828 !important;
+    }
+    body.nvis-mode .calc-result-card,
+    body.nvis-mode .inline-editor-card,
+    body.nvis-mode #cfg-gps-status-box,
+    body.nvis-mode .ctrl-btn,
+    body.nvis-mode .marine-pill {
+      background: #150202 !important;
+      border-color: #450a0a !important;
+      color: #ff3333 !important;
+    }
   </style>
 </head>
 <body>
@@ -862,6 +954,8 @@
       </button>
     </div>
   </header>
+
+  <div id="stale-banner" class="stale-banner">Telemetry feed disconnected — showing last known fleet positions</div>
 
   <!-- ==============================================================
        TAB 0: RAIL HUD (BIG NUMBERS)
@@ -921,7 +1015,7 @@
       </div>
       <div class="hero-number-row">
         <div id="rail-shift-val" style="font-size:1.8rem; font-weight:800; font-family:monospace; color:#10b981;">▲ LIFT +5°</div>
-        <div id="rail-shift-tip" style="font-size:0.75rem; font-weight:700; color:#cbd5e1; text-align:right;">RIDE THE LIFT • STARBOARD HIGH</div>
+        <div id="rail-shift-tip" class="val-shift-tip">RIDE THE LIFT • STARBOARD HIGH</div>
       </div>
       <div class="shift-track">
         <div class="shift-center-mark"></div>
@@ -929,7 +1023,7 @@
       </div>
       <div class="shift-labels">
         <span>-15° HEAD</span>
-        <span>TARGET 327°</span>
+        <span id="rail-shift-target">TARGET 327°</span>
         <span>+15° LIFT</span>
       </div>
     </div>
@@ -937,16 +1031,16 @@
     <!-- VMC to Mark Tile -->
     <div class="tile">
       <div class="tile-header">
-        <span class="tile-lbl">Velocity Made Good (VMC)</span>
+        <span class="tile-lbl">Velocity Made Good to Mark (VMC)</span>
         <span id="rail-val-mark" class="tile-badge badge-blue">House Island</span>
       </div>
       <div class="hero-number-row">
         <div>
-          <span id="rail-val-vmc" class="hero-num" style="color:#10b981;">5.9</span>
+          <span id="rail-val-vmc" class="hero-num saving">5.9</span>
           <span class="hero-unit">KTS</span>
         </div>
         <div class="hero-side">
-          <div id="rail-val-dtm" class="hero-side-val" style="color:#ffffff;">0.69 NM</div>
+          <div id="rail-val-dtm" class="hero-side-val val-white">0.69 NM</div>
           <div id="rail-val-brg" class="hero-side-sub">BRG 358°</div>
         </div>
       </div>
@@ -1047,6 +1141,8 @@
       <div class="canvas-ctrls">
         <button id="btn-chart-orient" class="ctrl-btn active" onclick="toggleOrient()">Course-Up</button>
         <button id="btn-chart-zoom" class="ctrl-btn active" onclick="toggleAutoZoom()">Auto-Zoom</button>
+        <button class="ctrl-btn" style="flex:0 0 44px;" onclick="zoomChart(0.8)" aria-label="Zoom In">+</button>
+        <button class="ctrl-btn" style="flex:0 0 44px;" onclick="zoomChart(1.25)" aria-label="Zoom Out">-</button>
         <button class="ctrl-btn" onclick="resetChart()">Reset</button>
       </div>
     </div>
@@ -1106,7 +1202,7 @@
       </div>
 
       <!-- Time Allowance Result -->
-      <div class="tile" style="margin-top:8px; border-color:#0284c7; background:#0f151e;">
+      <div class="tile calc-result-card" style="margin-top:8px; border-color:#0284c7;">
         <div class="tile-lbl">Required Time Allowance</div>
         <div id="calc-allowance-val" style="font-size:1.8rem; font-weight:800; font-family:monospace; color:#10b981; margin-top:2px;">+3m 07s</div>
         <div id="calc-allowance-desc" style="font-size:0.75rem; color:#94a3b8; margin-top:4px; line-height:1.4;">
@@ -1121,7 +1217,7 @@
           <input id="calc-comp-time" type="text" class="form-input" value="00:52:00" placeholder="HH:MM:SS" oninput="runCalculator()">
           <button class="marine-btn" style="padding:0 12px;" onclick="setCompTimeNow()">Now</button>
         </div>
-        <div id="calc-deadline-box" class="tile" style="margin-top:6px; border-color:#10b981; background:#0f151e;">
+        <div id="calc-deadline-box" class="tile calc-result-card" style="margin-top:6px; border-color:#10b981;">
           <div class="tile-lbl">Your Deadline to Beat Them</div>
           <div id="calc-deadline-val" style="font-size:1.8rem; font-weight:800; font-family:monospace; color:#38bdf8; margin-top:2px;">00:55:07</div>
           <div id="calc-deadline-desc" style="font-size:0.75rem; color:#94a3b8; margin-top:4px;">
@@ -1184,7 +1280,7 @@
         </div>
         <div class="grid-cell" style="text-align:left;">
           <div class="grid-lbl">Distance to Line</div>
-          <div id="line-dist" style="font-size:1.1rem; font-weight:800; color:#ffffff; margin-top:2px;">145 m</div>
+          <div id="line-dist" class="val-white" style="font-size:1.1rem; font-weight:800; margin-top:2px;">145 m</div>
           <div id="line-burn" class="grid-sub" style="color:#10b981;">Burn: +8s</div>
         </div>
       </div>
@@ -1362,7 +1458,7 @@
       <div id="cfg-gps-status-box" style="display:flex; justify-content:space-between; align-items:center; background:#11161d; border:1px solid #1e2632; border-radius:5px; padding:10px 12px; margin-bottom:8px;">
         <div>
           <div style="font-weight:700; font-size:0.82rem;">Phone Device GPS Sensor</div>
-          <div id="gps-sensor-status" style="font-size:0.72rem; color:#7c8ba1;">GPS Idle (Off)</div>
+          <div id="gps-sensor-status" style="font-size:0.72rem; color:#7c8ba1;">GPS Idle (Off) • Requires HTTPS on mobile</div>
         </div>
         <button id="btn-toggle-gps" class="marine-pill active" onclick="toggleGPS()">Enable GPS</button>
       </div>
@@ -1372,6 +1468,20 @@
         <input id="inp-server-url" type="text" class="form-input" placeholder="http://192.168.4.1 or :8088">
         <button class="marine-btn primary" style="width:100%; justify-content:center; margin-top:6px; padding:9px;" onclick="saveServerUrl()">Connect</button>
       </div>
+    </div>
+
+    <!-- Section 3B: Track Replay & Offline Charts -->
+    <div class="tile">
+      <div class="tile-header">
+        <span class="tile-lbl">Track Replay &amp; Offline Charts</span>
+        <span id="phone-replay-badge" class="tile-badge badge-gray">Idle</span>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-bottom:8px;">
+        <button id="phone-rec-btn" class="marine-btn" style="justify-content:center;" onclick="togglePhoneRecording()">Record NMEA</button>
+        <button id="phone-play-btn" class="marine-btn" style="justify-content:center;" onclick="togglePhoneReplay()">Play Track</button>
+        <button id="phone-speed-btn" class="marine-btn" style="justify-content:center;" onclick="cyclePhoneReplaySpeed()">1x Speed</button>
+      </div>
+      <button class="marine-btn" style="width:100%; justify-content:center;" onclick="downloadPhoneOfflineCharts()">Download Venue Charts Offline</button>
     </div>
 
     <!-- Section 4: Regatta Venue -->
@@ -1403,10 +1513,28 @@
       <div class="tile-header">
         <span class="tile-lbl">Manage Regatta Fleet</span>
         <div style="display:flex; gap:6px;">
-          <button class="marine-pill" onclick="resetFleetDefaults()" title="Reset to Manchester YC defaults">Reset Defaults</button>
-          <button class="marine-pill" onclick="openAddBoatModal()">+ Add Boat</button>
+          <button class="marine-pill" onclick="resetFleetDefaults()" title="Reset to current venue defaults">Reset Defaults</button>
+          <button class="marine-pill" onclick="toggleAddBoatForm()">+ Add Boat</button>
         </div>
       </div>
+
+      <div id="add-boat-form" class="inline-editor-card">
+        <div class="form-lbl" id="boat-editor-title">Add Competitor Boat</div>
+        <input type="hidden" id="edit-boat-idx" value="-1">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:6px;">
+          <input id="inp-boat-name" type="text" class="form-input" placeholder="Boat Name">
+          <input id="inp-boat-sail" type="text" class="form-input" placeholder="Sail # (e.g. USA 450)">
+        </div>
+        <div style="display:grid; grid-template-columns:1.3fr 0.7fr; gap:6px; margin-bottom:8px;">
+          <input id="inp-boat-model" type="text" class="form-input" placeholder="Model (e.g. J/105)">
+          <input id="inp-boat-phrf" type="number" class="form-input" placeholder="PHRF" value="100">
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button class="marine-btn primary" style="flex:1; justify-content:center;" onclick="saveBoatForm()">Save Boat</button>
+          <button class="marine-btn" style="flex:0 0 84px; justify-content:center;" onclick="closeBoatForm()">Cancel</button>
+        </div>
+      </div>
+
       <div id="manage-fleet-list"></div>
     </div>
 
@@ -1459,36 +1587,18 @@
 
   <!-- Real-time Navigation Engine Script -->
   <script>
+    const MS = window.MarineShared;
+    const chartMgr = MS.createChartManager('');
+    const showToast = MS.showToast;
 
     /* Register PWA Offline Service Worker */
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js').then((reg) => {
-          console.log('[PWA] Service Worker registered:', reg.scope);
-        }).catch((err) => {
-          console.warn('[PWA] Service Worker registration failed:', err);
-        });
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
       });
     }
 
-    /* Marine Toast Feedback */
-    function showToast(msg) {
-      let toast = document.getElementById('marine-phone-toast');
-      if (!toast) {
-        toast = document.createElement('div');
-        toast.id = 'marine-phone-toast';
-        toast.style.cssText = 'position:fixed; top:16px; left:50%; transform:translateX(-50%); background:#0284c7; color:#fff; font-size:0.8rem; font-weight:800; padding:8px 16px; border-radius:20px; z-index:9999; box-shadow:0 4px 16px rgba(0,0,0,0.6); pointer-events:none; transition:opacity 0.25s; text-align:center; max-width:90%;';
-        document.body.appendChild(toast);
-      }
-      toast.innerText = msg;
-      toast.style.opacity = '1';
-      clearTimeout(toast._timer);
-      toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2200);
-    }
-
     let activeTab = 'rail';
-    let sunlightMode = false;
-    let nvisMode = false;
     let wakeLock = null;
     let wakeLockActive = false;
     let voiceEnabled = false;
@@ -1496,20 +1606,24 @@
     let lastSpokenShiftType = null;
     let lastSpokenShiftDeg = 0;
     let lastSpokenTack = null;
-    let lastHandicapSpokenMin = -1;
+    let lastTimerAudioSec = -1;
     let currentMode = 'demo'; // 'demo', 'gps', 'http'
-    let serverBase = '';
-    let isLiveConnected = false;
+    let serverBase = localStorage.getItem('marine_server_base') || '';
+    chartMgr.setApiBase(serverBase);
+
     let courseUp = true;
     let autoZoom = true;
     let currentRadiusNm = 0.55;
+    let panOffsetX = 0, panOffsetY = 0;
+    let chartRafId = null;
     let countdownSec = 272;
     let soundEnabled = true;
     let audioCtx = null;
     let gpsWatchId = null;
     let gpsActive = false;
+    let lastLiveOkMs = Date.now();
+    let replayState = { recording: false, replaying: false, speed: 1, frame: 0, total_frames: 0, has_track: false };
 
-    // Feature Flags & Configuration State
     const DEFAULT_CONFIG = {
       flags: {
         laylines: true,
@@ -1538,14 +1652,16 @@
           cfg = Object.assign({}, DEFAULT_CONFIG, parsed, {
             flags: Object.assign({}, DEFAULT_CONFIG.flags, parsed.flags || {})
           });
-        } catch(e) {}
+        } catch (e) {}
       }
       return cfg;
     }
 
     function saveAppConfig() {
-      localStorage.setItem('marine_config', JSON.stringify(appConfig));
-      fetch('/api/config', {
+      try {
+        localStorage.setItem('marine_config', JSON.stringify(appConfig));
+      } catch (e) {}
+      fetch(`${serverBase}/api/config`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(appConfig)
@@ -1584,18 +1700,15 @@
     function applyConfig() {
       const flags = appConfig.flags;
 
-      // Update checkboxes in config UI
       for (const [k, v] of Object.entries(flags)) {
         const chk = document.getElementById(`flag-${k}`);
         if (chk) chk.checked = !!v;
       }
 
-      // Update Active Flags count badge
       const activeCount = Object.values(flags).filter(Boolean).length;
       const cntEl = document.getElementById('flags-active-count');
       if (cntEl) cntEl.textContent = `${activeCount} Active`;
 
-      // 1. Polar target elements
       const polarWrap = document.getElementById('rail-polar-wrap');
       const polarGauge = document.getElementById('rail-polar-gauge');
       const speedLbl = document.getElementById('rail-speed-lbl');
@@ -1603,44 +1716,37 @@
       if (polarGauge) polarGauge.style.display = flags.polars ? 'block' : 'none';
       if (speedLbl) speedLbl.textContent = flags.polars ? 'Boat Speed & Polar Target' : 'Boat Speed';
 
-      // 2. Wind Shift card
       const shiftCard = document.getElementById('rail-shift-card');
       if (shiftCard) shiftCard.style.display = flags.wind_shift ? 'block' : 'none';
 
-      // 3. Voice Coach elements
       const voiceBtn = document.getElementById('btn-rail-voice');
       const syncBtn = document.getElementById('btn-rail-sync');
       if (voiceBtn) voiceBtn.style.display = flags.voice_coach ? 'flex' : 'none';
       if (syncBtn) syncBtn.style.width = flags.voice_coach ? 'auto' : '100%';
       voiceEnabled = !!flags.voice_coach;
+      updateRailVoiceUI();
 
-      // 4. Start Line Pinger card
       const pingerCard = document.getElementById('start-pinger-card');
       if (pingerCard) pingerCard.style.display = flags.start_pinger ? 'block' : 'none';
 
-      // 5. Calculator Tab in nav
       const calcNav = document.getElementById('nav-tab-calc');
       if (calcNav) calcNav.style.display = flags.calculator ? 'flex' : 'none';
       if (!flags.calculator && activeTab === 'calc') {
         switchTab('rail');
       }
 
-      // 6. Theme classes
       document.body.classList.remove('sunlight-mode', 'nvis-mode');
       if (appConfig.theme === 'sunlight') document.body.classList.add('sunlight-mode');
       if (appConfig.theme === 'nvis') document.body.classList.add('nvis-mode');
 
-      // Theme buttons in config
       ['dark', 'sunlight', 'nvis'].forEach(t => {
         const btn = document.getElementById(`btn-theme-${t}`);
         if (btn) btn.classList.toggle('primary', appConfig.theme === t);
       });
 
-      // WakeLock switch in config
       const wlChk = document.getElementById('cfg-wakelock');
       if (wlChk) wlChk.checked = !!appConfig.wake_lock;
 
-      // Source buttons in config
       ['demo', 'gps', 'http'].forEach(s => {
         const btn = document.getElementById(`btn-src-${s}`);
         if (btn) btn.classList.toggle('primary', currentMode === s);
@@ -1651,100 +1757,100 @@
         badge.textContent = currentMode === 'gps' ? 'Phone GPS' : currentMode === 'http' ? 'ESP32 HTTP' : 'Simulated Fleet';
       }
 
-      // Redraw canvas if tactics is open
-      if (activeTab === 'tactics') {
-        drawChart();
+      const srvInp = document.getElementById('inp-server-url');
+      if (srvInp && serverBase && !srvInp.value) srvInp.value = serverBase;
+
+      updatePhoneReplayButtons();
+    }
+
+    function ptLat(m) {
+      return Array.isArray(m) ? Number(m[0]) : Number(m && m.lat != null ? m.lat : 0);
+    }
+    function ptLon(m) {
+      return Array.isArray(m) ? Number(m[1]) : Number(m && m.lon != null ? m.lon : 0);
+    }
+    function courseTargetMark() {
+      return (state.course && (state.course.active_target || state.course.windward)) || { lat: 42.5695, lon: -70.7720, name: 'Mark' };
+    }
+
+    let currentVenue = localStorage.getItem('myc_venue') || appConfig.venue || 'manchester';
+    if (!MS.REGATTA_VENUES[currentVenue]) currentVenue = 'manchester';
+
+    let state = {
+      twd: MS.REGATTA_VENUES[currentVenue].twd,
+      tws: MS.REGATTA_VENUES[currentVenue].tws,
+      course: JSON.parse(JSON.stringify(MS.REGATTA_VENUES[currentVenue].marks)),
+      fleet: JSON.parse(localStorage.getItem(`myc_fleet_${currentVenue}`)) || JSON.parse(JSON.stringify(MS.REGATTA_VENUES[currentVenue].fleet))
+    };
+
+    function updatePhoneReplayButtons() {
+      const recBtn = document.getElementById('phone-rec-btn');
+      const playBtn = document.getElementById('phone-play-btn');
+      const spdBtn = document.getElementById('phone-speed-btn');
+      const badge = document.getElementById('phone-replay-badge');
+      if (recBtn) {
+        recBtn.classList.toggle('primary', !!replayState.recording);
+        recBtn.innerText = replayState.recording ? 'Stop Rec' : 'Record NMEA';
+      }
+      if (playBtn) {
+        playBtn.classList.toggle('primary', !!replayState.replaying);
+        playBtn.innerText = replayState.replaying
+          ? `${replayState.frame}/${replayState.total_frames}`
+          : 'Play Track';
+      }
+      if (spdBtn) spdBtn.innerText = `${replayState.speed || 1}x Speed`;
+      if (badge) {
+        badge.innerText = replayState.recording ? 'Recording' : replayState.replaying ? 'Replaying' : (replayState.has_track ? 'Track Ready' : 'Idle');
       }
     }
 
-    // Multi-Venue Regatta Fleet State (Manchester, MA & Newport, RI)
-    const REGATTA_VENUES = {
-      manchester: {
-        id: "manchester",
-        name: "Manchester YC Patton Bowl",
-        shortName: "Manchester YC",
-        boatName: "KAHALA",
-        sailNo: "USA 228",
-        subtitle: "Sabre 36-2 • PHRF 108 • Manchester, MA",
-        twd: 10.0,
-        tws: 14.0,
-        center: [42.5535, -70.7710],
-        course: {
-          pin: [42.5535, -70.7745],
-          rc: [42.5535, -70.7685],
-          windward: [42.5695, -70.7720],
-          leeward: [42.5450, -70.7720]
-        },
-        fleet: [
-          { mmsi: 368000001, sail_no: "USA 228", name: "Kahala", model: "Sabre 36-2", phrf: 108,
-            lat: 42.5585, lon: -70.7715, sog: 6.5, cog: 328.0, heading: 332.0, is_own_ship: true,
-            starboard_tack: true, dtm: 0.69, vmc: 5.9, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 1 },
-          { mmsi: 368000002, sail_no: "USA 32767", name: "Osprey", model: "C&C 44", phrf: 69,
-            lat: 42.5608, lon: -70.7735, sog: 7.2, cog: 330.0, heading: 334.0, is_own_ship: false,
-            starboard_tack: true, dtm: 0.58, vmc: 6.6, dist_delta_m: 200, corrected_delta_s: 18, status: "SAVING TIME", rank: 2 },
-          { mmsi: 368000003, sail_no: "USA 73335", name: "Mischief", model: "Frers 38", phrf: 81,
-            lat: 42.5592, lon: -70.7695, sog: 6.9, cog: 48.0, heading: 44.0, is_own_ship: false,
-            starboard_tack: false, dtm: 0.66, vmc: 6.1, dist_delta_m: 55, corrected_delta_s: -26, status: "LOSING TIME", rank: 3 },
-          { mmsi: 368000004, sail_no: "USA 30493", name: "Incentive", model: "Peterson 34", phrf: 120,
-            lat: 42.5570, lon: -70.7705, sog: 6.1, cog: 329.0, heading: 333.0, is_own_ship: false,
-            starboard_tack: true, dtm: 0.78, vmc: 5.5, dist_delta_m: -165, corrected_delta_s: 34, status: "SAVING TIME", rank: 4 },
-          { mmsi: 368000005, sail_no: "USA 227", name: "Puffin", model: "Pearson 10M", phrf: 150,
-            lat: 42.5552, lon: -70.7725, sog: 5.4, cog: 46.0, heading: 42.0, is_own_ship: false,
-            starboard_tack: false, dtm: 0.89, vmc: 4.7, dist_delta_m: -370, corrected_delta_s: -14, status: "TIE", rank: 5 },
-        ]
-      },
-      newport: {
-        id: "newport",
-        name: "Newport Grand Prix",
-        shortName: "Newport GP",
-        boatName: "INTERLODGE IV",
-        sailNo: "USA 4401",
-        subtitle: "Botin 44 IRC • PHRF -18 • Newport, RI",
-        twd: 200.0,
-        tws: 16.0,
-        center: [41.4720, -71.3550],
-        course: {
-          pin: [41.4680, -71.3650],
-          rc: [41.4680, -71.3580],
-          windward: [41.4920, -71.3520],
-          leeward: [41.4580, -71.3550]
-        },
-        fleet: [
-          { mmsi: 368154000, sail_no: "USA 4401", name: "Interlodge IV", model: "Botin 44 IRC", phrf: -18,
-            lat: 41.4720, lon: -71.3580, sog: 7.8, cog: 202.0, heading: 204.0, is_own_ship: true,
-            starboard_tack: true, dtm: 1.25, vmc: 7.6, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 1 },
-          { mmsi: 368214000, sail_no: "USA 52001", name: "Vesper", model: "TP52", phrf: -66,
-            lat: 41.4760, lon: -71.3550, sog: 8.5, cog: 200.0, heading: 202.0, is_own_ship: false,
-            starboard_tack: true, dtm: 1.02, vmc: 8.4, dist_delta_m: 350, corrected_delta_s: -42, status: "LOSING TIME", rank: 2 },
-          { mmsi: 367741230, sail_no: "USA 4210", name: "Spackler", model: "Swan 42 Club", phrf: 30,
-            lat: 41.4705, lon: -71.3610, sog: 7.3, cog: 198.0, heading: 200.0, is_own_ship: false,
-            starboard_tack: true, dtm: 1.38, vmc: 7.1, dist_delta_m: -180, corrected_delta_s: 38, status: "SAVING TIME", rank: 3 },
-          { mmsi: 367469000, sail_no: "USA 7201", name: "Bella Mente", model: "Maxi 72", phrf: -90,
-            lat: 41.4810, lon: -71.3520, sog: 9.4, cog: 201.0, heading: 203.0, is_own_ship: false,
-            starboard_tack: true, dtm: 0.72, vmc: 9.2, dist_delta_m: 780, corrected_delta_s: -15, status: "TIE", rank: 4 },
-          { mmsi: 368001200, sail_no: "US 26", name: "Courageous", model: "12-Metre", phrf: 12,
-            lat: 41.4680, lon: -71.3590, sog: 7.5, cog: 204.0, heading: 206.0, is_own_ship: false,
-            starboard_tack: true, dtm: 1.45, vmc: 7.3, dist_delta_m: -290, corrected_delta_s: 24, status: "SAVING TIME", rank: 5 },
-        ]
+    async function postPhoneReplay(payload) {
+      try {
+        const res = await fetch(`${serverBase}/api/replay`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          replayState = await res.json();
+          updatePhoneReplayButtons();
+        }
+      } catch (e) {
+        showToast('Replay endpoint unavailable');
       }
-    };
+    }
 
-    let currentVenue = localStorage.getItem('myc_venue') || 'manchester';
-    if (!REGATTA_VENUES[currentVenue]) currentVenue = 'manchester';
+    function togglePhoneRecording() {
+      postPhoneReplay({ action: replayState.recording ? 'record_stop' : 'record_start' });
+    }
 
-    const DEFAULT_FLEET = REGATTA_VENUES[currentVenue].fleet;
+    function togglePhoneReplay() {
+      if (!replayState.replaying && currentMode !== 'http') {
+        setSourceMode('http');
+      }
+      postPhoneReplay({ action: replayState.replaying ? 'play_stop' : 'play_start' });
+    }
 
-    let state = {
-      twd: REGATTA_VENUES[currentVenue].twd,
-      tws: REGATTA_VENUES[currentVenue].tws,
-      course: JSON.parse(JSON.stringify(REGATTA_VENUES[currentVenue].course)),
-      fleet: JSON.parse(localStorage.getItem(`myc_fleet_${currentVenue}`)) || JSON.parse(JSON.stringify(DEFAULT_FLEET))
-    };
+    function cyclePhoneReplaySpeed() {
+      const cur = replayState.speed || 1;
+      const next = cur === 1 ? 4 : cur === 4 ? 10 : 1;
+      postPhoneReplay({ action: 'speed', speed: next });
+    }
 
-    // Mode Switching
+    async function downloadPhoneOfflineCharts() {
+      showToast('Caching NOAA venue charts offline...');
+      const count = await MS.precacheVenueCharts(currentVenue, serverBase);
+      showToast(count > 0 ? `Cached ${count} zoom tiles for offline use` : 'Offline chart cache updated');
+    }
+
     function setMode(mode) {
+      if (mode === 'live') mode = 'http';
       currentMode = mode;
       appConfig.source = mode;
+      lastLiveOkMs = Date.now();
+      const banner = document.getElementById('stale-banner');
+      if (banner && mode !== 'http') banner.classList.remove('visible');
+
       ['demo', 'gps', 'http'].forEach(s => {
         const btn = document.getElementById(`btn-src-${s}`);
         if (btn) btn.classList.toggle('primary', mode === s);
@@ -1773,17 +1879,16 @@
       }
     }
 
-    // Phone GPS implementation
     function enablePhoneGPS() {
       const btn = document.getElementById('btn-toggle-gps');
       const st = document.getElementById('gps-sensor-status');
-      if (btn) btn.innerText = 'Acquiring GPS...';
+      if (btn) btn.innerText = 'Acquiring...';
       if (st) st.innerText = 'Acquiring satellite fix...';
 
       if (!navigator.geolocation) {
-        showToast("Geolocation not supported on this device/network.");
+        showToast('Geolocation not supported (requires HTTPS on mobile)');
         if (btn) btn.innerText = 'Enable GPS';
-        if (st) st.innerText = 'GPS Unavailable';
+        if (st) st.innerText = 'GPS Unsupported in browser context';
         setMode('demo');
         return;
       }
@@ -1794,15 +1899,14 @@
         own.lat = coords.latitude;
         own.lon = coords.longitude;
         if (coords.speed !== null && !isNaN(coords.speed)) {
-          own.sog = coords.speed * 1.94384; // m/s to kn
+          own.sog = coords.speed * 1.94384;
         }
         if (coords.heading !== null && !isNaN(coords.heading)) {
           own.cog = coords.heading;
           own.heading = coords.heading;
         }
 
-        // Transmit live GPS coordinates to race simulator backend
-        fetch('/api/gps', {
+        fetch(`${serverBase}/api/gps`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1814,28 +1918,29 @@
           })
         }).catch(() => {});
 
-        // Fetch nautical chart tile centered on user's GPS position
-        loadWmsTile(coords.latitude, coords.longitude, currentRadiusNm);
+        const tgt = courseTargetMark();
+        const tLat = ptLat(tgt), tLon = ptLon(tgt);
+        own.dtm = MS.geoDistNm(own.lat, own.lon, tLat, tLon);
+        const brgToMark = MS.geoBearingDeg(own.lat, own.lon, tLat, tLon);
+        own.vmc = own.sog * Math.cos(((own.cog - brgToMark) * Math.PI) / 180);
 
-        // Compute DTM & VMC live to windward mark
-        own.dtm = geoDistNm(own.lat, own.lon, state.course.windward[0], state.course.windward[1]);
-        const brgToMark = (Math.atan2(
-          state.course.windward[1] - own.lon,
-          state.course.windward[0] - own.lat
-        ) * 180 / Math.PI + 360) % 360;
-        const diffRad = ((own.cog - brgToMark) * Math.PI) / 180;
-        own.vmc = own.sog * Math.cos(diffRad);
-
-        document.getElementById('gps-sensor-status').innerText = `Active (±${Math.round(coords.accuracy)}m)`;
+        if (st) st.innerText = `Active (±${Math.round(coords.accuracy)}m)`;
         if (btn) {
           btn.innerText = 'Disable GPS';
           btn.classList.add('active');
         }
         updateHUD();
       }, (err) => {
-        document.getElementById('gps-sensor-status').innerText = `GPS Error: ${err.message}`;
-        if (btn) btn.classList.remove('active');
-      }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 5000 });
+        const msg = err.code === 1
+          ? 'Permission denied (HTTPS required on mobile)'
+          : `GPS Error: ${err.message}`;
+        if (st) st.innerText = msg;
+        if (btn) {
+          btn.innerText = 'Retry GPS';
+          btn.classList.remove('active');
+        }
+        showToast(msg);
+      }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 7000 });
     }
 
     function disablePhoneGPS() {
@@ -1846,7 +1951,7 @@
       gpsActive = false;
       const st = document.getElementById('gps-sensor-status');
       const btn = document.getElementById('btn-toggle-gps');
-      if (st) st.innerText = 'GPS Idle (Off)';
+      if (st) st.innerText = 'GPS Idle (Off) • Requires HTTPS on mobile';
       if (btn) {
         btn.innerText = 'Enable GPS';
         btn.classList.remove('active');
@@ -1855,13 +1960,12 @@
 
     function toggleGPS() {
       if (gpsActive) {
-        setMode('demo');
+        setSourceMode('demo');
       } else {
-        setMode('gps');
+        setSourceMode('gps');
       }
     }
 
-    // Audio tone generator for start gun sequence
     function playBeep(freq = 880, duration = 0.25, type = "sine") {
       if (!soundEnabled) return;
       try {
@@ -1871,7 +1975,7 @@
         const gain = audioCtx.createGain();
         osc.type = type;
         osc.frequency.value = freq;
-        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.28, audioCtx.currentTime);
         gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
         osc.connect(gain);
         gain.connect(audioCtx.destination);
@@ -1883,17 +1987,34 @@
     function toggleSound() {
       soundEnabled = !soundEnabled;
       const btn = document.getElementById('btn-sound');
-      btn.innerHTML = soundEnabled ? '<svg class="icon-svg" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg><span>Sound ON</span>' : '<svg class="icon-svg" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg><span>Sound OFF</span>';
-      btn.classList.toggle('active', soundEnabled);
+      if (btn) {
+        btn.innerHTML = soundEnabled
+          ? '<svg class="icon-svg" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg><span>Sound ON</span>'
+          : '<svg class="icon-svg" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg><span>Sound OFF</span>';
+        btn.classList.toggle('active', soundEnabled);
+      }
       if (soundEnabled) playBeep(660, 0.2);
       showToast(soundEnabled ? '[AUDIO] Sound: ON' : '[AUDIO] Sound: OFF');
     }
 
-    // Navigation Tabs
+    function startChartLoop() {
+      if (chartRafId === null && activeTab === 'tactics') {
+        resizeChart();
+        chartRafId = requestAnimationFrame(drawChart);
+      }
+    }
+
+    function stopChartLoop() {
+      if (chartRafId !== null) {
+        cancelAnimationFrame(chartRafId);
+        chartRafId = null;
+      }
+    }
+
     function switchTab(name) {
       if (name === 'settings') name = 'config';
       activeTab = name;
-      document.querySelectorAll('.tab-pane').forEach(el => el.style.display = 'none');
+      document.querySelectorAll('.tab-pane').forEach(el => { el.style.display = 'none'; });
       const target = document.getElementById(`tab-${name}`);
       if (target) target.style.display = 'block';
 
@@ -1902,127 +2023,62 @@
         if (btn) btn.classList.toggle('active', tabId === name);
       });
 
+      if (name === 'tactics') {
+        startChartLoop();
+      } else {
+        stopChartLoop();
+      }
       if (name === 'rail') updateRailHUD();
-      if (name === 'tactics') resizeChart();
       if (name === 'leaderboard') renderFleetList();
       if (name === 'calc') initCalcTab();
       if (name === 'start') {
-        updateTimerDisplay();
+        updateTimerDisplay(false);
         computeLineBias();
       }
       if (name === 'config') {
         applyConfig();
         renderFleetManager();
       }
-      playBeep(520, 0.08);
+      playBeep(520, 0.06);
     }
 
-    /* Screen Wake Lock API */
     async function requestWakeLock() {
-      if ('wakeLock' in navigator) {
-        try {
-          wakeLock = await navigator.wakeLock.request('screen');
-          wakeLockActive = true;
-          updateWakeLockUI();
-          showToast("[DISPLAY] Screen Stay-Awake: ON");
-          wakeLock.addEventListener('release', () => {
-            wakeLockActive = false;
-            updateWakeLockUI();
-          });
-          return;
-        } catch (err) {
-          // If browser rejects or policy blocks
-        }
+      if (!('wakeLock' in navigator)) {
+        wakeLockActive = false;
+        showToast('Wake Lock requires HTTPS browser context');
+        return;
       }
-      // Fallback for browsers or desktop environments without WakeLock API
-      wakeLockActive = true;
-      updateWakeLockUI();
-      showToast("[DISPLAY] Screen Stay-Awake: ON (Simulated)");
+      try {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLockActive = true;
+        showToast('[DISPLAY] Screen Stay-Awake: ON');
+        wakeLock.addEventListener('release', () => { wakeLockActive = false; });
+      } catch (err) {
+        wakeLockActive = false;
+        showToast('Wake Lock blocked by browser/HTTP');
+      }
     }
 
     async function releaseWakeLock() {
       if (wakeLock !== null) {
-        try { await wakeLock.release(); } catch(e) {}
+        try { await wakeLock.release(); } catch (e) {}
         wakeLock = null;
       }
       wakeLockActive = false;
-      updateWakeLockUI();
-      showToast("[DISPLAY] Screen Sleep: Allowed");
-    }
-
-    function toggleWakeLock() {
-      if (wakeLockActive) {
-        releaseWakeLock();
-      } else {
-        requestWakeLock();
-      }
-    }
-
-    function updateWakeLockUI() {
-      const btn = document.getElementById('btn-wakelock');
-      const dot = document.getElementById('wakelock-dot');
-      const lbl = document.getElementById('wakelock-label');
-      if (dot && lbl) {
-        dot.className = wakeLockActive ? 'status-dot dot-live' : 'status-dot dot-off';
-        lbl.innerText = wakeLockActive ? 'Awake: ON' : 'Sleep: OFF';
-      }
-      if (btn) btn.classList.toggle('active', wakeLockActive);
+      showToast('[DISPLAY] Screen Sleep: Allowed');
     }
 
     document.addEventListener('visibilitychange', async () => {
-      if (wakeLockActive && document.visibilityState === 'visible') {
+      if (appConfig.wake_lock && document.visibilityState === 'visible') {
         await requestWakeLock();
       }
     });
 
-    document.addEventListener('click', () => {
-      if (!wakeLockActive && 'wakeLock' in navigator) {
-        requestWakeLock();
-      }
-    }, { once: true });
-
-    /* Marine Lighting 3-Mode Cycle: Dark -> Sunlight -> Red NVIS -> Dark */
-    function toggleSunlightMode() {
-      const btn = document.getElementById('btn-sunlight');
-      if (document.body.classList.contains('sunlight-mode')) {
-        // Switch to Red NVIS
-        document.body.classList.remove('sunlight-mode');
-        document.body.classList.add('nvis-mode');
-        sunlightMode = false;
-        nvisMode = true;
-        if (btn) {
-          btn.innerHTML = '<svg class="icon-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 0 20z"/></svg><span>NVIS Red</span>';
-          btn.classList.add('active');
-        }
-        showToast('[NVIS] Red Cockpit Night Vision Active');
-      } else if (document.body.classList.contains('nvis-mode')) {
-        // Switch to Dark Cockpit
-        document.body.classList.remove('nvis-mode');
-        sunlightMode = false;
-        nvisMode = false;
-        if (btn) {
-          btn.innerHTML = '<svg class="icon-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg><span>Day Mode</span>';
-          btn.classList.remove('active');
-        }
-        showToast('[NIGHT] Dark Cockpit Mode');
-      } else {
-        // Switch to Sunlight Day Mode
-        document.body.classList.add('sunlight-mode');
-        sunlightMode = true;
-        nvisMode = false;
-        if (btn) {
-          btn.innerHTML = '<svg class="icon-svg" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>Night Mode</span>';
-          btn.classList.add('active');
-        }
-        showToast('[DAY] High-Vis Sunlight Mode');
-      }
-    }
-
-    /* Hands-Free Tactical Voice Coach (Web Speech API) */
     function speakTactical(text, interrupt = false) {
       if (!voiceEnabled || !('speechSynthesis' in window)) return;
       try {
         if (interrupt) window.speechSynthesis.cancel();
+        else if (window.speechSynthesis.speaking) return;
         const utt = new SpeechSynthesisUtterance(text);
         utt.rate = 1.15;
         utt.pitch = 1.0;
@@ -2031,23 +2087,7 @@
       } catch (e) {}
     }
 
-    function toggleVoiceCoach() {
-      voiceEnabled = !voiceEnabled;
-      updateVoiceUI();
-      if (voiceEnabled) {
-        speakTactical('Voice coach on.', true);
-      } else {
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-      }
-    }
-
-    function updateVoiceUI() {
-      const btnHdr = document.getElementById('btn-voice-hdr');
-      if (btnHdr) {
-        btnHdr.classList.toggle('active', voiceEnabled);
-        btnHdr.innerHTML = voiceEnabled ? '<svg class="icon-svg" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg><span>Voice: ON</span>' : '<svg class="icon-svg" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg><span>Voice: OFF</span>';
-      }
-
+    function updateRailVoiceUI() {
       const btnRail = document.getElementById('btn-rail-voice');
       const txtRail = document.getElementById('rail-voice-txt');
       const subRail = document.getElementById('rail-voice-sub');
@@ -2056,13 +2096,19 @@
         txtRail.innerText = voiceEnabled ? 'VOICE: ACTIVE' : 'VOICE COACH';
         subRail.innerText = voiceEnabled ? 'Hands-free audio ON' : 'Tap to Enable';
       }
-      showToast(voiceEnabled ? '[VOICE] Tactical Voice Coach: ENABLED' : '[VOICE] Tactical Voice Coach: DISABLED');
     }
 
-    function testVoiceCoach() {
-      voiceEnabled = true;
-      updateVoiceUI();
-      speakTactical('Testing tactical voice coach. Speed 6.5 knots. Starboard tack lifted five degrees. Five minutes to start gun.', true);
+    function toggleVoiceCoach() {
+      voiceEnabled = !voiceEnabled;
+      appConfig.flags.voice_coach = voiceEnabled;
+      saveAppConfig();
+      updateRailVoiceUI();
+      if (voiceEnabled) {
+        speakTactical('Voice coach on.', true);
+      } else if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      showToast(voiceEnabled ? '[VOICE] Tactical Voice Coach: ENABLED' : '[VOICE] Tactical Voice Coach: DISABLED');
     }
 
     function toggleOrient() {
@@ -2072,84 +2118,99 @@
         btn.innerText = courseUp ? "Course-Up" : "North-Up";
         btn.classList.toggle('active', courseUp);
       }
-      playBeep(650, 0.15);
+      playBeep(650, 0.12);
       showToast(courseUp ? '[CHART] Course-Up' : '[CHART] North-Up');
+    }
+
+    function setAutoZoomUI(on) {
+      const btn = document.getElementById('btn-chart-zoom');
+      if (btn) {
+        btn.innerText = on ? "Auto-Zoom" : "Manual";
+        btn.classList.toggle('active', on);
+      }
     }
 
     function toggleAutoZoom() {
       autoZoom = !autoZoom;
-      const btn = document.getElementById('btn-chart-zoom');
-      if (btn) {
-        btn.innerText = autoZoom ? "Auto-Zoom" : "Manual";
-        btn.classList.toggle('active', autoZoom);
-      }
-      playBeep(650, 0.15);
+      setAutoZoomUI(autoZoom);
+      playBeep(650, 0.12);
       showToast(autoZoom ? '[CHART] Auto-Zoom Active' : '[CHART] Manual Zoom');
+    }
+
+    function zoomChart(factor) {
+      autoZoom = false;
+      setAutoZoomUI(false);
+      currentRadiusNm = Math.min(20.0, Math.max(0.15, currentRadiusNm * factor));
     }
 
     function resetChart() {
       autoZoom = true;
       currentRadiusNm = 0.55;
-      const btn = document.getElementById('btn-chart-zoom');
-      if (btn) {
-        btn.innerText = "Auto-Zoom";
-        btn.classList.add('active');
-      }
-      playBeep(700, 0.2);
+      panOffsetX = 0;
+      panOffsetY = 0;
+      setAutoZoomUI(true);
+      playBeep(700, 0.15);
       showToast('[CHART] Tactical Chart Centered');
     }
 
-    // Starting Gun & Timer
     function syncGun() {
       countdownSec = Math.round(countdownSec / 60) * 60;
       if (countdownSec <= 0) countdownSec = 60;
-      updateTimerDisplay();
-      playBeep(880, 0.4, "triangle");
-      const m = Math.floor(countdownSec / 60);
-      showToast(`[SYNC] Start Gun Synced to ${m}:00`);
+      updateTimerDisplay(false);
+      fetch(`${serverBase}/api/countdown`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync' })
+      }).catch(() => {});
+      playBeep(880, 0.35, "triangle");
+      showToast(`[SYNC] Start Gun Synced to ${Math.floor(countdownSec / 60)}:00`);
     }
 
     function resetTimer(s) {
       countdownSec = s;
-      updateTimerDisplay();
-      playBeep(580, 0.3);
-      showToast(`[TIMER] Preset: ${Math.floor(s/60)} Min`);
+      updateTimerDisplay(false);
+      fetch(`${serverBase}/api/countdown`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset', seconds: s })
+      }).catch(() => {});
+      playBeep(580, 0.25);
+      showToast(`[TIMER] Preset: ${Math.floor(s / 60)} Min`);
     }
 
-    function updateTimerDisplay() {
+    function updateTimerDisplay(allowAudio = true) {
       const m = Math.floor(countdownSec / 60);
       const s = countdownSec % 60;
       const txt = `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
-      
-      // Update Start Tab big timer
+
       const el = document.getElementById('phone-timer');
       if (el) el.innerText = txt;
 
-      // Update HUD Tab action button subtitle immediately
       const railSub = document.getElementById('rail-timer-sub');
       if (railSub) railSub.innerText = `${txt} to start`;
 
-      // Audio beeps at key countdown moments
-      if (countdownSec === 300 || countdownSec === 240 || countdownSec === 60) {
-        playBeep(440, 1.2, "sawtooth"); // Horn blast
-      } else if (countdownSec <= 5 && countdownSec > 0) {
-        playBeep(880, 0.15, "sine"); // Final countdown beeps
-      } else if (countdownSec === 0) {
-        playBeep(440, 2.0, "sawtooth"); // Gun blast!
+      if (allowAudio && countdownSec !== lastTimerAudioSec) {
+        lastTimerAudioSec = countdownSec;
+        if (countdownSec === 300 || countdownSec === 240 || countdownSec === 60) {
+          playBeep(440, 1.0, "sawtooth");
+        } else if (countdownSec <= 5 && countdownSec > 0) {
+          playBeep(880, 0.15, "sine");
+        } else if (countdownSec === 0) {
+          playBeep(440, 1.8, "sawtooth");
+        }
       }
     }
 
-    // Start Line Ping Tool
     function pingMark(type) {
       const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
       if (type === 'rc') {
-        state.course.rc = [own.lat, own.lon];
+        state.course.rc = { name: 'RC Boat', lat: own.lat, lon: own.lon };
         showToast(`[MARK] RC Boat GPS Recorded (${own.lat.toFixed(4)}, ${own.lon.toFixed(4)})`);
       } else {
-        state.course.pin = [own.lat, own.lon];
+        state.course.pin = { name: 'Pin End', lat: own.lat, lon: own.lon };
         showToast(`[MARK] Pin End GPS Recorded (${own.lat.toFixed(4)}, ${own.lon.toFixed(4)})`);
       }
-      fetch('/api/ping_line', {
+      fetch(`${serverBase}/api/ping_line`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ end: type, lat: own.lat, lon: own.lon })
@@ -2162,36 +2223,43 @@
     }
 
     function computeLineBias() {
-      const pin = state.course.pin;
-      const rc  = state.course.rc;
-      const lineDistM = geoDistNm(pin[0], pin[1], rc[0], rc[1]) * 1852.0;
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      if (!state.course || !state.course.pin || !state.course.rc) return;
+      const pinLat = ptLat(state.course.pin), pinLon = ptLon(state.course.pin);
+      const rcLat = ptLat(state.course.rc), rcLon = ptLon(state.course.rc);
 
-      // Line angle
-      const dLon = rc[1] - pin[1];
-      const dLat = rc[0] - pin[0];
-      const lineBrg = (Math.atan2(dLon, dLat) * 180 / Math.PI + 360) % 360;
-      const squareAngle = (lineBrg + 90) % 360;
-
-      // Bias angle
-      let diff = (state.twd - squareAngle + 540) % 360 - 180;
-      const favoredPin = diff > 0;
-      const biasDeg = Math.abs(Math.round(diff));
-      const advM = Math.round(lineDistM * Math.abs(Math.sin(diff * Math.PI / 180)));
+      const info = MS.calcStartLineBias(
+        pinLat, pinLon, rcLat, rcLon,
+        state.twd, own ? own.lat : pinLat, own ? own.lon : pinLon, own ? own.sog : 6.0, countdownSec
+      );
+      const biasDeg = Math.abs(Math.round(info.biasDeg));
+      const advM = Math.round(info.biasM);
       const boatLengths = (advM / 10.9).toFixed(1);
 
-      const favName = favoredPin ? `PIN +${biasDeg}°` : `RC +${biasDeg}°`;
-      document.getElementById('bias-name').innerText = favName;
-      document.getElementById('bias-adv').innerText = `${advM}m advantage (~${boatLengths} BL)`;
-
+      const favName = biasDeg <= 1 ? 'SQUARE (0°)' : (info.pinFavored ? `PIN +${biasDeg}°` : `RC +${biasDeg}°`);
+      const nameEl = document.getElementById('bias-name');
+      const advEl = document.getElementById('bias-adv');
+      const distEl = document.getElementById('line-dist');
+      const burnEl = document.getElementById('line-burn');
       const textEl = document.getElementById('bias-tactics-text');
+
+      if (nameEl) nameEl.innerText = favName;
+      if (advEl) advEl.innerText = `${advM}m advantage (~${boatLengths} BL)`;
+      if (distEl) distEl.innerText = `${Math.round(info.distToLineM)} m${info.isOcs ? ' (OCS)' : ''}`;
+      if (burnEl) {
+        const burn = Math.round(info.burnS);
+        const advice = info.isOcs ? 'OCS - Return!' : (burn > 3 ? 'Slow down' : burn < -3 ? 'Sheet in' : 'On schedule');
+        burnEl.innerText = `Burn: ${burn >= 0 ? '+' : ''}${burn}s (${advice})`;
+      }
       if (textEl) {
-        textEl.innerText = `Line is ${Math.round(lineDistM)}m. Wind ${Math.round(state.twd)}° favors the ${favoredPin ? 'PIN' : 'RC'} end by ${advM}m (~${boatLengths} boat lengths). Advantageous approach on ${favoredPin ? 'Port' : 'Starboard'} approach.`;
+        textEl.innerText = `Line is ${Math.round(info.lineLenM)}m. Wind ${Math.round(state.twd)}° favors the ${info.pinFavored ? 'PIN' : 'RC'} end by ${advM}m (~${boatLengths} boat lengths).`;
       }
     }
 
     // Standalone PHRF What-If Calculator
     function initCalcTab() {
       const sel = document.getElementById('calc-comp-select');
+      if (!sel) return;
       sel.innerHTML = '';
       state.fleet.filter(b => !b.is_own_ship).forEach(b => {
         const opt = document.createElement('option');
@@ -2204,7 +2272,7 @@
 
     function loadSelectedComp() {
       const sel = document.getElementById('calc-comp-select');
-      document.getElementById('calc-comp-phrf').value = sel.value;
+      if (sel) document.getElementById('calc-comp-phrf').value = sel.value;
       runCalculator();
     }
 
@@ -2214,424 +2282,209 @@
       const m = String(now.getMinutes()).padStart(2, '0');
       const s = String(now.getSeconds()).padStart(2, '0');
       const timeStr = `${h}:${m}:${s}`;
-      document.getElementById('calc-comp-time').value = timeStr;
+      const el = document.getElementById('calc-comp-time');
+      if (el) el.value = timeStr;
       runCalculator();
       playBeep(650, 0.15);
       showToast(`[CALC] Competitor Time Set: ${timeStr}`);
     }
 
     function parseTimeStr(str) {
-      const parts = str.split(':').map(Number);
+      if (!str) return NaN;
+      const parts = str.trim().split(':').map(p => Number(p));
+      if (parts.some(p => !Number.isFinite(p) || p < 0)) return NaN;
       if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
       if (parts.length === 2) return parts[0] * 60 + parts[1];
-      return 0;
+      return NaN;
     }
 
     function formatSecs(sec) {
-      sec = Math.round(sec);
-      const h = Math.floor(sec / 3600);
-      const m = Math.floor((sec % 3600) / 60);
-      const s = sec % 60;
-      if (h > 0) return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
-      return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+      if (!Number.isFinite(sec)) return '--:--';
+      const neg = sec < 0;
+      const abs = Math.round(Math.abs(sec));
+      const h = Math.floor(abs / 3600);
+      const m = Math.floor((abs % 3600) / 60);
+      const s = abs % 60;
+      const prefix = neg ? '-' : '';
+      if (h > 0) return `${prefix}${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      return `${prefix}${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function readNumInput(id, fallback) {
+      const el = document.getElementById(id);
+      if (!el) return fallback;
+      const v = parseFloat(el.value);
+      return Number.isFinite(v) ? v : fallback;
     }
 
     function runCalculator() {
-      const ownPhrf = parseFloat(document.getElementById('calc-own-phrf').value) || 108;
-      const compPhrf = parseFloat(document.getElementById('calc-comp-phrf').value) || 69;
-      const dist = parseFloat(document.getElementById('calc-dist').value) || 4.8;
-      const formula = document.getElementById('calc-formula').value;
+      const ownPhrf = readNumInput('calc-own-phrf', 108);
+      const compPhrf = readNumInput('calc-comp-phrf', 69);
+      const dist = Math.max(0.1, readNumInput('calc-dist', 4.8));
+      const formulaEl = document.getElementById('calc-formula');
+      const formula = formulaEl ? formulaEl.value : 'tod';
+
+      const compTimeEl = document.getElementById('calc-comp-time');
+      const parsedCompSec = parseTimeStr(compTimeEl ? compTimeEl.value : '');
+      const hasValidCompTime = Number.isFinite(parsedCompSec) && parsedCompSec > 0;
+      const compSec = hasValidCompTime ? parsedCompSec : dist * 600;
 
       let allowanceSec = 0;
       if (formula === 'tod') {
-        allowanceSec = (compPhrf - ownPhrf) * dist; // ToD
+        allowanceSec = (compPhrf - ownPhrf) * dist;
       } else {
-        const tcfOwn = 650 / (550 + ownPhrf);
-        const tcfComp = 650 / (550 + compPhrf);
-        const refElapsed = dist * 600; // estimated elapsed
-        allowanceSec = refElapsed * (1 - tcfComp / tcfOwn);
+        const denomOwn = Math.max(100, 550 + ownPhrf);
+        const denomComp = Math.max(100, 550 + compPhrf);
+        const tcfOwn = 650 / denomOwn;
+        const tcfComp = 650 / denomComp;
+        allowanceSec = compSec * (1 - tcfComp / tcfOwn);
       }
 
-      const owesUs = allowanceSec < 0;
+      const owesUs = allowanceSec <= 0;
       const absSec = Math.abs(Math.round(allowanceSec));
       const m = Math.floor(absSec / 60);
       const s = absSec % 60;
       const allowStr = `${owesUs ? '+' : '-'}${m}m ${s < 10 ? '0' : ''}${s}s`;
 
-      document.getElementById('calc-allowance-val').innerText = allowStr;
-      document.getElementById('calc-allowance-val').style.color = owesUs ? '#4ade80' : '#f87171';
-      document.getElementById('calc-allowance-desc').innerText = owesUs ?
-        `Competitor owes you ${Math.abs(Math.round(ownPhrf - compPhrf))} s/nm. Over ${dist} nm, they must beat you by at least ${m}m ${s}s on water.` :
-        `You owe competitor ${Math.abs(Math.round(ownPhrf - compPhrf))} s/nm. Over ${dist} nm, you must finish at least ${m}m ${s}s ahead on water.`;
+      const valEl = document.getElementById('calc-allowance-val');
+      const descEl = document.getElementById('calc-allowance-desc');
+      if (valEl) {
+        valEl.innerText = allowStr;
+        valEl.style.color = owesUs ? '#4ade80' : '#f87171';
+      }
+      if (descEl) {
+        if (formula === 'tod') {
+          descEl.innerText = owesUs
+            ? `Competitor owes you ${Math.abs(Math.round(ownPhrf - compPhrf))} s/nm. Over ${dist} nm, you receive ${m}m ${s}s.`
+            : `You owe competitor ${Math.abs(Math.round(ownPhrf - compPhrf))} s/nm. Over ${dist} nm, you must lead by ${m}m ${s}s.`;
+        } else {
+          descEl.innerText = owesUs
+            ? `Time-on-Time: competitor must beat you by at least ${m}m ${s}s over a ${formatSecs(compSec)} race.`
+            : `Time-on-Time: you must finish at least ${m}m ${s}s ahead over a ${formatSecs(compSec)} race.`;
+        }
+      }
 
-      // Deadline calculation
-      const compTimeStr = document.getElementById('calc-comp-time').value.trim();
-      const compSec = parseTimeStr(compTimeStr);
-      if (compSec > 0) {
+      const dlValEl = document.getElementById('calc-deadline-val');
+      const dlDescEl = document.getElementById('calc-deadline-desc');
+      if (hasValidCompTime) {
         const deadlineSec = compSec - allowanceSec;
-        document.getElementById('calc-deadline-val').innerText = formatSecs(deadlineSec);
-        const targetSpd = (dist / (deadlineSec / 3600)).toFixed(1);
-        document.getElementById('calc-deadline-desc').innerText = `To beat them on handicap, you must finish in ${formatSecs(deadlineSec)} or faster (Target pace: ${targetSpd} kn).`;
+        if (dlValEl) dlValEl.innerText = formatSecs(deadlineSec);
+        if (dlDescEl) {
+          if (deadlineSec > 0) {
+            const targetSpd = (dist / (deadlineSec / 3600)).toFixed(1);
+            dlDescEl.innerText = `Finish in ${formatSecs(deadlineSec)} or faster to win on handicap (Target pace: ${targetSpd} kn).`;
+          } else {
+            dlDescEl.innerText = `Allowance exceeds competitor elapsed time (${formatSecs(compSec)}).`;
+          }
+        }
+      } else {
+        if (dlValEl) dlValEl.innerText = '--:--';
+        if (dlDescEl) dlDescEl.innerText = 'Enter valid elapsed/finish time (HH:MM:SS or MM:SS).';
       }
     }
 
-    // Great circle distance in nautical miles
-    function geoDistNm(lat1, lon1, lat2, lon2) {
-      const dLat = (lat2 - lat1) * 60.0;
-      const cosLat = Math.cos(((lat1 + lat2) * 0.5 * Math.PI) / 180.0);
-      const dLon = (lon2 - lon1) * 60.0 * cosLat;
-      return Math.hypot(dLat, dLon);
-    }
-
-    function computeAutoZoom(own) {
-      let maxDist = 0.15;
-      for (const b of state.fleet) {
-        if (b.is_own_ship) continue;
-        const d = geoDistNm(own.lat, own.lon, b.lat, b.lon);
-        if (d > maxDist) maxDist = d;
-      }
-      return Math.max(0.35, maxDist * 1.35);
-    }
-
-    // Marine Chart Datasets (Official S-52 ENC Cartography for Manchester, MA & Newport, RI)
-    const VENUE_CHARTS = {
-      manchester: {
-        name: "Manchester Harbor & Salem Sound",
-        center: [42.5535, -70.7710],
-        islands: [
-          {
-            name: "HOUSE ISLAND",
-            coords: [
-              [42.5710, -70.7745], [42.5720, -70.7725], [42.5715, -70.7705],
-              [42.5695, -70.7695], [42.5680, -70.7715], [42.5685, -70.7740]
-            ]
-          },
-          {
-            name: "RAM ISLAND",
-            coords: [
-              [42.5655, -70.7680], [42.5660, -70.7665], [42.5645, -70.7655],
-              [42.5635, -70.7670]
-            ]
-          },
-          {
-            name: "LITTLE MISERY",
-            coords: [
-              [42.5545, -70.7980], [42.5550, -70.7950], [42.5530, -70.7940],
-              [42.5520, -70.7975]
-            ]
-          },
-          {
-            name: "GREAT MISERY",
-            coords: [
-              [42.5535, -70.7925], [42.5540, -70.7875], [42.5505, -70.7865],
-              [42.5480, -70.7895], [42.5495, -70.7935]
-            ]
-          },
-          {
-            name: "BAKERS ISLAND",
-            coords: [
-              [42.5395, -70.7885], [42.5400, -70.7830], [42.5355, -70.7815],
-              [42.5330, -70.7850], [42.5350, -70.7895]
-            ]
-          },
-          {
-            name: "PROCTOR PT / SHORE",
-            coords: [
-              [42.5740, -70.7900], [42.5750, -70.7820], [42.5765, -70.7760],
-              [42.5755, -70.7680], [42.5770, -70.7620], [42.5830, -70.7600],
-              [42.5850, -70.7950]
-            ]
-          }
-        ],
-        shoals: [
-          {
-            coords: [
-              [42.5730, -70.7770], [42.5735, -70.7680], [42.5670, -70.7675],
-              [42.5665, -70.7765]
-            ]
-          },
-          {
-            coords: [
-              [42.5525, -70.7690], [42.5530, -70.7630], [42.5490, -70.7620],
-              [42.5485, -70.7680]
-            ]
-          },
-          {
-            coords: [
-              [42.5560, -70.8010], [42.5565, -70.7840], [42.5470, -70.7840],
-              [42.5465, -70.8010]
-            ]
-          }
-        ],
-        soundings: [
-          { lat: 42.5630, lon: -70.7720, depth: 24 },
-          { lat: 42.5660, lon: -70.7750, depth: 16 },
-          { lat: 42.5580, lon: -70.7730, depth: 36 },
-          { lat: 42.5550, lon: -70.7760, depth: 42 },
-          { lat: 42.5510, lon: -70.7660, depth: 14 },
-          { lat: 42.5500, lon: -70.7750, depth: 52 },
-          { lat: 42.5430, lon: -70.7720, depth: 64 },
-          { lat: 42.5480, lon: -70.7800, depth: 48 },
-          { lat: 42.5380, lon: -70.7760, depth: 72 }
-        ],
-        buoys: [
-          { lat: 42.5620, lon: -70.7700, type: "green", label: 'G "1" Fl G 2.5s' },
-          { lat: 42.5500, lon: -70.7640, type: "red",   label: 'R "2" Fl R 4s Bell' },
-          { lat: 42.5670, lon: -70.7745, type: "can",   label: 'C "3"' },
-          { lat: 42.5520, lon: -70.7705, type: "nun",   label: 'N "4"' },
-          { lat: 42.5360, lon: -70.7860, type: "light", label: 'Bakers I. Light Fl 10s' }
-        ]
-      },
-      newport: {
-        name: "Newport Harbor & Narragansett Bay",
-        center: [41.4720, -71.3550],
-        islands: [
-          {
-            name: "NEWPORT / FORT ADAMS",
-            coords: [
-              [41.4550, -71.3550], [41.4620, -71.3630], [41.4750, -71.3580],
-              [41.4780, -71.3480], [41.4820, -71.3380], [41.4720, -71.3280],
-              [41.4550, -71.3320]
-            ]
-          },
-          {
-            name: "ROSE ISLAND",
-            coords: [
-              [41.4985, -71.3455], [41.4990, -71.3415], [41.4945, -71.3405],
-              [41.4940, -71.3445]
-            ]
-          },
-          {
-            name: "GOAT ISLAND",
-            coords: [
-              [41.4910, -71.3290], [41.4915, -71.3265], [41.4835, -71.3260],
-              [41.4830, -71.3285]
-            ]
-          },
-          {
-            name: "CONANICUT / JAMESTOWN",
-            coords: [
-              [41.4550, -71.3780], [41.4750, -71.3750], [41.5050, -71.3720],
-              [41.5150, -71.3700], [41.5150, -71.3950], [41.4550, -71.3950]
-            ]
-          }
-        ],
-        shoals: [
-          {
-            coords: [
-              [41.4580, -71.3700], [41.4585, -71.3580], [41.4480, -71.3570],
-              [41.4475, -71.3690]
-            ]
-          },
-          {
-            coords: [
-              [41.4650, -71.3680], [41.4660, -71.3600], [41.4600, -71.3590],
-              [41.4590, -71.3670]
-            ]
-          },
-          {
-            coords: [
-              [41.5010, -71.3480], [41.5015, -71.3380], [41.4920, -71.3370],
-              [41.4915, -71.3475]
-            ]
-          }
-        ],
-        soundings: [
-          { lat: 41.4650, lon: -71.3550, depth: 58 },
-          { lat: 41.4680, lon: -71.3620, depth: 34 },
-          { lat: 41.4740, lon: -71.3580, depth: 82 },
-          { lat: 41.4800, lon: -71.3560, depth: 98 },
-          { lat: 41.4850, lon: -71.3520, depth: 114 },
-          { lat: 41.4920, lon: -71.3480, depth: 42 },
-          { lat: 41.4540, lon: -71.3620, depth: 22 },
-          { lat: 41.4600, lon: -71.3650, depth: 28 },
-          { lat: 41.4780, lon: -71.3440, depth: 36 }
-        ],
-        buoys: [
-          { lat: 41.4520, lon: -71.3640, type: "red",   label: 'R "2" Fl R 4s Bell' },
-          { lat: 41.4620, lon: -71.3620, type: "green", label: 'G "3" Fl G 4s' },
-          { lat: 41.4760, lon: -71.3450, type: "can",   label: 'G "5" Gong' },
-          { lat: 41.4860, lon: -71.3350, type: "red",   label: 'R "6" Fl R 2.5s' },
-          { lat: 41.4620, lon: -71.3630, type: "light", label: 'Castle Hill Light' },
-          { lat: 41.4960, lon: -71.3430, type: "light", label: 'Rose Island Light' }
-        ]
-      }
-    };
-
-    let wmsImage = null;
-    let lastWmsKey = "";
-
-    function loadWmsTile(lat, lon, radiusNm) {
-      const spanM = Math.round(radiusNm * 1852 * 1.5);
-      const mercX = 6378137.0 * (lon * Math.PI / 180.0);
-      const mercY = 6378137.0 * Math.log(Math.tan(Math.PI / 4.0 + (lat * Math.PI / 360.0)));
-      const bbox = `${(mercX - spanM).toFixed(0)},${(mercY - spanM).toFixed(0)},${(mercX + spanM).toFixed(0)},${(mercY + spanM).toFixed(0)}`;
-      const key = `${bbox}_512_512`;
-      if (key === lastWmsKey) return;
-      lastWmsKey = key;
-
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.onload = () => { wmsImage = img; };
-      img.src = `/api/chart_wms?bbox=${bbox}&width=512&height=512`;
-    }
-
-    function project(lat, lon, ownLat, ownLon, headingDeg, w, h) {
-      const D = Math.ceil(Math.hypot(w, h));
-      const spanM = currentRadiusNm * 1852.0 * 1.5;
-      const S = (D / 2.0) / spanM;
-
-      const ptX = 6378137.0 * (lon * Math.PI / 180.0);
-      const ptY = 6378137.0 * Math.log(Math.tan(Math.PI / 4.0 + (lat * Math.PI / 360.0)));
-      const ownX = 6378137.0 * (ownLon * Math.PI / 180.0);
-      const ownY = 6378137.0 * Math.log(Math.tan(Math.PI / 4.0 + (ownLat * Math.PI / 360.0)));
-
-      let px = (ptX - ownX) * S;
-      let py = -(ptY - ownY) * S;
-
-      if (courseUp) {
-        const rad = -(headingDeg * Math.PI) / 180.0;
-        const rx = px * Math.cos(rad) - py * Math.sin(rad);
-        const ry = px * Math.sin(rad) + py * Math.cos(rad);
-        px = rx; py = ry;
-      }
-      return { x: (w / 2) + px, y: (h / 2) + py };
-    }
-
-    // Render Canvas
+    // Canvas Chart + Pan & Pinch-to-Zoom
     const canvas = document.getElementById('chartCanvas');
     const ctx = canvas.getContext('2d');
+    let isChartDragging = false;
+    let chartDragStartX = 0, chartDragStartY = 0;
+    let chartPinchDist = 0, chartPinchRadius = 0.55;
 
     function resizeChart() {
-      const c = document.getElementById('chartCanvas');
-      if (c && c.clientWidth) {
-        const dpr = window.devicePixelRatio || 1;
-        c.width = c.clientWidth * dpr;
-        c.height = 340 * dpr;
+      if (!canvas) return;
+      const cssW = canvas.clientWidth || 360;
+      const cssH = 340;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.round(cssW * dpr);
+      const targetH = Math.round(cssH * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
       }
     }
+    window.addEventListener('resize', () => {
+      if (activeTab === 'tactics') resizeChart();
+    });
 
-    function drawNavalChart(ctx, w, h, own, rotAngle) {
-      const isSun = document.body.classList.contains('sunlight-mode');
-      const isNvis = document.body.classList.contains('nvis-mode');
-      const chart = VENUE_CHARTS[currentVenue] || VENUE_CHARTS.manchester;
-      const D = Math.ceil(Math.hypot(w, h));
+    if (canvas) {
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        zoomChart(e.deltaY < 0 ? 0.9 : 1.1);
+      }, { passive: false });
 
-      // 1. Base Nautical Water
-      ctx.fillStyle = isSun ? "#d8ebf5" : (isNvis ? "#080000" : "#060a12");
-      ctx.fillRect(0, 0, w, h);
+      canvas.addEventListener('mousedown', (e) => {
+        isChartDragging = true;
+        chartDragStartX = e.clientX - panOffsetX;
+        chartDragStartY = e.clientY - panOffsetY;
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!isChartDragging) return;
+        panOffsetX = e.clientX - chartDragStartX;
+        panOffsetY = e.clientY - chartDragStartY;
+      });
+      window.addEventListener('mouseup', () => { isChartDragging = false; });
 
-      // 2. NOAA WMS Chart Layer (1:1 Georeferenced & Rotated)
-      if (wmsImage && wmsImage.complete && wmsImage.naturalWidth > 0) {
-        ctx.save();
-        ctx.translate(w / 2, h / 2);
-        if (courseUp) {
-          ctx.rotate(-(rotAngle * Math.PI) / 180.0);
+      canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+          isChartDragging = true;
+          chartDragStartX = e.touches[0].clientX - panOffsetX;
+          chartDragStartY = e.touches[0].clientY - panOffsetY;
+        } else if (e.touches.length === 2) {
+          isChartDragging = false;
+          chartPinchDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          chartPinchRadius = currentRadiusNm;
+          autoZoom = false;
+          setAutoZoomUI(false);
         }
-        ctx.globalAlpha = isSun ? 0.85 : (isNvis ? 0.6 : 0.45);
-        ctx.drawImage(wmsImage, -D / 2, -D / 2, D, D);
-        ctx.restore();
-      }
+      }, { passive: true });
 
-      // 3. Bathymetric Shallow Shoals (< 18-24 ft)
-      ctx.fillStyle = isSun ? "rgba(189, 228, 244, 0.7)" : "#0d2235";
-      ctx.strokeStyle = isSun ? "#72b6d6" : "#174468";
-      ctx.lineWidth = 1.2;
-      for (const s of chart.shoals) {
-        ctx.beginPath();
-        s.coords.forEach((c, idx) => {
-          const p = project(c[0], c[1], own.lat, own.lon, rotAngle, w, h);
-          if (idx === 0) ctx.moveTo(p.x, p.y);
-          else ctx.lineTo(p.x, p.y);
-        });
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      // 4. Landmasses & Islands (S-52 Marine Standard Chart Buff)
-      ctx.fillStyle = isSun ? "#ded3a5" : "#172216";
-      ctx.strokeStyle = isSun ? "#7a6e42" : "#344b32";
-      ctx.lineWidth = 1.6;
-      for (const isl of chart.islands) {
-        ctx.beginPath();
-        isl.coords.forEach((c, idx) => {
-          const p = project(c[0], c[1], own.lat, own.lon, rotAngle, w, h);
-          if (idx === 0) ctx.moveTo(p.x, p.y);
-          else ctx.lineTo(p.x, p.y);
-        });
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        const p0 = project(isl.coords[0][0], isl.coords[0][1], own.lat, own.lon, rotAngle, w, h);
-        if (p0.x > 15 && p0.x < w - 15 && p0.y > 15 && p0.y < h - 15) {
-          ctx.fillStyle = isSun ? "#574a24" : "#6b8b68";
-          ctx.font = "bold 8.5px system-ui, sans-serif";
-          ctx.fillText(isl.name, p0.x - 16, p0.y);
+      canvas.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 1 && isChartDragging) {
+          e.preventDefault();
+          panOffsetX = e.touches[0].clientX - chartDragStartX;
+          panOffsetY = e.touches[0].clientY - chartDragStartY;
+        } else if (e.touches.length === 2 && chartPinchDist > 0) {
+          e.preventDefault();
+          const dist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          if (dist > 0) {
+            currentRadiusNm = Math.min(20.0, Math.max(0.15, chartPinchRadius * (chartPinchDist / dist)));
+          }
         }
-      }
+      }, { passive: false });
 
-      // 5. Nautical Soundings (Depth Numbers)
-      ctx.fillStyle = isSun ? "#3a617c" : "#3b5b7a";
-      ctx.font = "italic 9px monospace";
-      for (const snd of chart.soundings) {
-        const p = project(snd.lat, snd.lon, own.lat, own.lon, rotAngle, w, h);
-        if (p.x > 10 && p.x < w - 10 && p.y > 10 && p.y < h - 10) {
-          ctx.fillText(`${snd.depth}`, p.x - 5, p.y + 3);
-        }
-      }
+      canvas.addEventListener('touchend', () => {
+        isChartDragging = false;
+        chartPinchDist = 0;
+      });
+    }
 
-      // 6. Navigation Buoys & Lighthouses
-      for (const b of chart.buoys) {
-        const p = project(b.lat, b.lon, own.lat, own.lon, rotAngle, w, h);
-        if (p.x < -20 || p.x > w + 20 || p.y < -20 || p.y > h + 20) continue;
-
-        if (b.type === "green" || b.type === "can") {
-          ctx.fillStyle = "#10b981";
-          ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
-          ctx.strokeStyle = "#000";
-          ctx.lineWidth = 1;
-          ctx.strokeRect(p.x - 4, p.y - 4, 8, 8);
-        } else if (b.type === "red" || b.type === "nun") {
-          ctx.fillStyle = "#ef4444";
-          ctx.beginPath();
-          ctx.moveTo(p.x, p.y - 6); ctx.lineTo(p.x + 5, p.y + 4); ctx.lineTo(p.x - 5, p.y + 4);
-          ctx.closePath();
-          ctx.fill();
-          ctx.strokeStyle = "#000";
-          ctx.lineWidth = 1;
-          ctx.stroke();
-        } else if (b.type === "light") {
-          ctx.fillStyle = "rgba(250, 204, 21, 0.35)";
-          ctx.beginPath(); ctx.arc(p.x, p.y, 9, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = "#facc15";
-          ctx.beginPath(); ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2); ctx.fill();
-        }
-
-        ctx.fillStyle = isSun ? "#0f172a" : "#cbd5e1";
-        ctx.font = "bold 8px monospace";
-        ctx.fillText(b.label, p.x + 7, p.y + 3);
-      }
-
-      // 7. Nautical Range Rings
-      ctx.strokeStyle = isSun ? "rgba(100, 116, 139, 0.25)" : "rgba(51, 65, 85, 0.4)";
-      ctx.lineWidth = 1;
-      const cx = w / 2, cy = h / 2;
-      const rStep = (Math.min(w, h) * 0.42) / 2;
-      ctx.beginPath();
-      ctx.arc(cx, cy, rStep, 0, Math.PI * 2);
-      ctx.arc(cx, cy, rStep * 2, 0, Math.PI * 2);
-      ctx.stroke();
+    function projectChart(lat, lon, ownLat, ownLon, rotAngle, w, h) {
+      return chartMgr.project(lat, lon, {
+        w, h,
+        centerLat: ownLat, centerLon: ownLon,
+        rotDeg: rotAngle,
+        radiusNm: currentRadiusNm,
+        panX: panOffsetX, panY: panOffsetY,
+        courseUp
+      });
     }
 
     function drawChart() {
+      if (activeTab !== 'tactics') {
+        chartRafId = null;
+        return;
+      }
+
       const rect = canvas.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const cssW = rect.width || 360;
       const cssH = 340;
-
-      // Razor-sharp Retina canvas buffer scaling (zero bitmap artifacts)
       const targetW = Math.round(cssW * dpr);
       const targetH = Math.round(cssH * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -2640,30 +2493,36 @@
       }
 
       ctx.save();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // Scale 2D context to CSS logical pixels!
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-
       ctx.clearRect(0, 0, cssW, cssH);
 
       const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
       const rotAngle = courseUp ? own.heading : 0;
 
       if (autoZoom) {
-        const target = computeAutoZoom(own);
+        const target = MS.computeAutoZoom(state.fleet, own);
         currentRadiusNm += (target - currentRadiusNm) * 0.08;
       }
 
-      // Request background NOAA WMS chart if online
-      loadWmsTile(own.lat, own.lon, currentRadiusNm);
+      chartMgr.draw(ctx, cssW, cssH, {
+        venueId: currentVenue,
+        centerLat: own.lat,
+        centerLon: own.lon,
+        rotDeg: rotAngle,
+        radiusNm: currentRadiusNm,
+        panX: panOffsetX,
+        panY: panOffsetY,
+        courseUp,
+        theme: appConfig.theme
+      });
 
-      // 1. Draw Naval Chart (Base Layer)
-      drawNavalChart(ctx, cssW, cssH, own, rotAngle);
-
-      // 2. Course Marks
-      const pin = project(state.course.pin[0], state.course.pin[1], own.lat, own.lon, rotAngle, cssW, cssH);
-      const rc  = project(state.course.rc[0], state.course.rc[1], own.lat, own.lon, rotAngle, cssW, cssH);
-      const ww  = project(state.course.windward[0], state.course.windward[1], own.lat, own.lon, rotAngle, cssW, cssH);
+      const isSun = appConfig.theme === 'sunlight';
+      const pin = projectChart(ptLat(state.course.pin), ptLon(state.course.pin), own.lat, own.lon, rotAngle, cssW, cssH);
+      const rc  = projectChart(ptLat(state.course.rc), ptLon(state.course.rc), own.lat, own.lon, rotAngle, cssW, cssH);
+      const wwMark = state.course.windward;
+      const ww  = projectChart(ptLat(wwMark), ptLon(wwMark), own.lat, own.lon, rotAngle, cssW, cssH);
 
       // Start Line
       ctx.strokeStyle = "#f43f5e";
@@ -2685,23 +2544,22 @@
       ctx.lineTo(ww.x, ww.y + 8); ctx.lineTo(ww.x - 7, ww.y);
       ctx.closePath(); ctx.fill();
 
-      ctx.fillStyle = document.body.classList.contains('sunlight-mode') ? "#0f172a" : "#f8fafc";
+      ctx.fillStyle = isSun ? "#0f172a" : "#f8fafc";
       ctx.font = "bold 10px monospace";
       ctx.fillText("PIN", pin.x - 9, pin.y + 16);
       ctx.fillText("RC", rc.x - 7, rc.y + 20);
-      const markName = currentVenue === 'newport' ? "ROSE IS." : "HOUSE IS.";
-      ctx.fillText(markName, ww.x - 24, ww.y - 12);
+      const markLabel = (wwMark && wwMark.name) ? wwMark.name.toUpperCase() : (MS.REGATTA_VENUES[currentVenue].marks.windward.name.toUpperCase());
+      ctx.fillText(markLabel, ww.x - 24, ww.y - 12);
 
-      // Laylines & Tacking Cones (Feature Flag: laylines)
+      // Laylines & Tacking Cones
       if (appConfig.flags.laylines) {
         const twdRel = courseUp ? state.twd - rotAngle : state.twd;
         const optTwa = (state.polars && state.polars.opt_upwind_twa) ? state.polars.opt_upwind_twa : 42;
         const portLay = ((twdRel + 180 + optTwa) * Math.PI) / 180;
         const stbdLay = ((twdRel + 180 - optTwa) * Math.PI) / 180;
 
-        // Translucent tack cone
         ctx.save();
-        ctx.fillStyle = document.body.classList.contains('sunlight-mode') ? "rgba(16, 185, 129, 0.08)" : "rgba(16, 185, 129, 0.12)";
+        ctx.fillStyle = isSun ? "rgba(16, 185, 129, 0.08)" : "rgba(16, 185, 129, 0.12)";
         ctx.beginPath();
         ctx.moveTo(ww.x, ww.y);
         ctx.lineTo(ww.x + Math.sin(portLay) * 450, ww.y - Math.cos(portLay) * 450);
@@ -2709,8 +2567,7 @@
         ctx.closePath();
         ctx.fill();
 
-        // Port layline ray (reddish)
-        ctx.strokeStyle = document.body.classList.contains('sunlight-mode') ? "rgba(239, 68, 68, 0.65)" : "rgba(248, 113, 113, 0.6)";
+        ctx.strokeStyle = isSun ? "rgba(239, 68, 68, 0.65)" : "rgba(248, 113, 113, 0.6)";
         ctx.lineWidth = 1.4;
         ctx.setLineDash([5, 4]);
         ctx.beginPath();
@@ -2718,8 +2575,7 @@
         ctx.lineTo(ww.x + Math.sin(portLay) * 450, ww.y - Math.cos(portLay) * 450);
         ctx.stroke();
 
-        // Starboard layline ray (greenish)
-        ctx.strokeStyle = document.body.classList.contains('sunlight-mode') ? "rgba(16, 185, 129, 0.65)" : "rgba(52, 211, 153, 0.6)";
+        ctx.strokeStyle = isSun ? "rgba(16, 185, 129, 0.65)" : "rgba(52, 211, 153, 0.6)";
         ctx.beginPath();
         ctx.moveTo(ww.x, ww.y);
         ctx.lineTo(ww.x + Math.sin(stbdLay) * 450, ww.y - Math.cos(stbdLay) * 450);
@@ -2728,7 +2584,7 @@
         ctx.restore();
       }
 
-      // Tidal current vector indicator (Feature Flag: tidal_current)
+      // Tidal current vector indicator
       if (appConfig.flags.tidal_current && state.current && state.current.drift > 0.05) {
         ctx.save();
         const curAngle = courseUp ? (state.current.set - rotAngle) : state.current.set;
@@ -2736,8 +2592,8 @@
         ctx.fillStyle = "#38bdf8";
         ctx.strokeStyle = "#38bdf8";
         ctx.font = "bold 9.5px monospace";
-        ctx.fillText(`TIDE ${Math.round(state.current.set)}° @ ${state.current.drift.toFixed(1)}k`, 14, cssH - 14);
-        const ax = 125, ay = cssH - 18;
+        ctx.fillText(`TIDE ${Math.round(state.current.set)}° @ ${state.current.drift.toFixed(1)}k`, 14, cssH - 26);
+        const ax = 128, ay = cssH - 30;
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.moveTo(ax, ay);
@@ -2746,12 +2602,11 @@
         ctx.restore();
       }
 
-      // 3. Fleet Boats
+      // Fleet Boats
       for (const b of state.fleet) {
-        const p = project(b.lat, b.lon, own.lat, own.lon, rotAngle, cssW, cssH);
+        const p = projectChart(b.lat, b.lon, own.lat, own.lon, rotAngle, cssW, cssH);
         if (p.x < -30 || p.x > cssW + 30 || p.y < -30 || p.y > cssH + 30) continue;
 
-        // Collision Hazard Warning Ring (Feature Flag: cpa_warnings)
         if (appConfig.flags.cpa_warnings && b.is_collision_hazard) {
           ctx.save();
           ctx.strokeStyle = "#ef4444";
@@ -2772,11 +2627,11 @@
 
         const effHdg = courseUp ? (b.heading - rotAngle) : b.heading;
         const rad = (effHdg * Math.PI) / 180;
-
         const effCog = courseUp ? (b.cog - rotAngle) : b.cog;
         const cogRad = (effCog * Math.PI) / 180;
         const vLen = b.sog * 10;
-        ctx.strokeStyle = document.body.classList.contains('sunlight-mode') ? "rgba(15, 23, 42, 0.7)" : "rgba(255, 255, 255, 0.7)";
+
+        ctx.strokeStyle = isSun ? "rgba(15, 23, 42, 0.7)" : "rgba(255, 255, 255, 0.7)";
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.moveTo(p.x, p.y);
@@ -2795,32 +2650,30 @@
         ctx.fill(); ctx.stroke();
         ctx.restore();
 
-        ctx.fillStyle = document.body.classList.contains('sunlight-mode') ? "#0f172a" : "#ffffff";
+        ctx.fillStyle = isSun ? "#0f172a" : "#ffffff";
         ctx.font = "bold 10px sans-serif";
         const tag = b.is_own_ship ? `▲ ${b.name.toUpperCase()}` : `${b.name}`;
         ctx.fillText(tag, p.x + 10, p.y - 4);
         ctx.font = "9px monospace";
-        ctx.fillStyle = document.body.classList.contains('sunlight-mode') ? "#475569" : "#cbd5e1";
+        ctx.fillStyle = isSun ? "#475569" : "#cbd5e1";
         const sub = b.is_own_ship ? `${b.sog.toFixed(1)}k` : `${b.sog.toFixed(1)}k | ${b.corrected_delta_s > 0 ? '+' : ''}${Math.round(b.corrected_delta_s)}s`;
         ctx.fillText(sub, p.x + 10, p.y + 8);
       }
 
-      ctx.fillStyle = document.body.classList.contains('sunlight-mode') ? "#64748b" : "#94a3b8";
+      ctx.fillStyle = isSun ? "#475569" : "#94a3b8";
       ctx.font = "10px monospace";
-      ctx.fillText(`Scale: ${currentRadiusNm.toFixed(2)} nm ${autoZoom ? '(Auto)' : ''}`, 12, cssH - 12);
+      ctx.fillText(`Scale: ${currentRadiusNm.toFixed(2)} nm ${autoZoom ? '(Auto)' : '(Manual)'}`, 12, cssH - 12);
 
       ctx.restore();
-
-      requestAnimationFrame(drawChart);
+      chartRafId = requestAnimationFrame(drawChart);
     }
 
-    // Render Fleet Leaderboard
-            function renderFleetList() {
+    function renderFleetList() {
       const container = document.getElementById("fleet-list");
       if (!container) return;
-      
-      const sorted = [...state.fleet].sort((a, b) => b.corrected_delta_s - a.corrected_delta_s);
-      
+
+      const sorted = [...state.fleet].sort((a, b) => a.corrected_delta_s - b.corrected_delta_s);
+
       let html = `<table class="marine-table">
         <thead>
           <tr>
@@ -2833,7 +2686,7 @@
           </tr>
         </thead>
         <tbody>`;
-      
+
       sorted.forEach((b, idx) => {
         const sign = b.corrected_delta_s > 0 ? "+" : "";
         const deltaStr = b.is_own_ship ? "OWN SHIP" : `${sign}${Math.round(b.corrected_delta_s)}s`;
@@ -2842,31 +2695,36 @@
 
         let badgeHtml = '';
         if (appConfig.flags.cpa_warnings && b.is_collision_hazard) {
-          badgeHtml += ` <span style="background:#450a0a; border:1px solid #ef4444; color:#ef4444; border-radius:3px; padding:1px 4px; font-size:0.65rem; font-weight:700;">CPA ${b.cpa_nm}nm</span>`;
+          badgeHtml += ` <span style="background:#450a0a; border:1px solid #ef4444; color:#ef4444; border-radius:3px; padding:1px 4px; font-size:0.65rem; font-weight:700;">CPA ${Number(b.cpa_nm || 0).toFixed(2)}nm</span>`;
         }
         if (b.is_live) {
           badgeHtml += ` <span style="background:#064e3b; border:1px solid #10b981; color:#10b981; border-radius:3px; padding:1px 4px; font-size:0.65rem; font-weight:700;">LIVE</span>`;
         }
-        
+
         html += `<tr ${rowClass}>
           <td><b>${idx + 1}</b></td>
-          <td><b>${b.is_own_ship ? '<span class="own-ship-badge">OWN</span> ' : ''}${b.name}</b>${badgeHtml} <span style="font-size:0.7rem; color:#7c8ba1;">(${b.sail_no})</span><br><span style="font-size:0.7rem; color:#7c8ba1;">${b.model}</span></td>
-          <td><b>${b.phrf}</b></td>
-          <td>${b.sog.toFixed(1)}k</td>
-          <td>${b.vmc ? b.vmc.toFixed(1) : b.sog.toFixed(1)}k</td>
-          <td style="text-align:right; font-weight:800; font-family:monospace; color:${color}; font-size:0.95rem;">${deltaStr}</td>
+          <td><b>${b.is_own_ship ? '<span class="own-ship-badge">OWN</span> ' : ''}${MS.escapeHtml(b.name)}</b>${badgeHtml} <span style="font-size:0.7rem; color:#7c8ba1;">(${MS.escapeHtml(b.sail_no)})</span><br><span style="font-size:0.7rem; color:#7c8ba1;">${MS.escapeHtml(b.model)}</span></td>
+          <td><b>${Number(b.phrf)}</b></td>
+          <td>${Number(b.sog).toFixed(1)}k</td>
+          <td>${Number(b.vmc != null ? b.vmc : b.sog).toFixed(1)}k</td>
+          <td style="text-align:right; font-weight:800; font-family:monospace; color:${color}; font-size:0.95rem;">${MS.escapeHtml(deltaStr)}</td>
         </tr>`;
       });
-      
+
       html += `</tbody></table>`;
       container.innerHTML = html;
     }
 
-    // Fleet Manager Editor
-            function renderFleetManager() {
+    function saveCustomFleetStorage() {
+      try {
+        localStorage.setItem(`myc_fleet_${currentVenue}`, JSON.stringify(state.fleet));
+      } catch (e) {}
+    }
+
+    function renderFleetManager() {
       const container = document.getElementById("manage-fleet-list");
       if (!container) return;
-      
+
       let html = `<table class="marine-table">
         <thead>
           <tr>
@@ -2876,14 +2734,14 @@
           </tr>
         </thead>
         <tbody>`;
-      
+
       state.fleet.forEach((b, idx) => {
         html += `<tr>
-          <td><b>${b.name}</b> <span style="font-size:0.7rem; color:#7c8ba1;">(${b.sail_no})</span><br><span style="font-size:0.7rem; color:#7c8ba1;">${b.model}</span></td>
-          <td><b>${b.phrf}</b></td>
+          <td><b>${MS.escapeHtml(b.name)}</b> <span style="font-size:0.7rem; color:#7c8ba1;">(${MS.escapeHtml(b.sail_no)})</span><br><span style="font-size:0.7rem; color:#7c8ba1;">${MS.escapeHtml(b.model)}</span></td>
+          <td><b>${Number(b.phrf)}</b></td>
           <td style="text-align:right; white-space:nowrap;">
-            <button class="marine-pill" style="padding:3px 8px;" onclick="editBoatPhrf(${idx})">Edit PHRF</button>
-            ${!b.is_own_ship ? `<button class="marine-pill" style="padding:4px 6px; margin-left:4px; color:#f87171; border-color:#ef4444; display:inline-flex; align-items:center;" onclick="deleteBoat(${idx})" title="Remove boat"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>` : ''}
+            <button class="marine-pill" style="padding:4px 10px; min-height:36px;" onclick="openBoatEdit(${idx})">Edit</button>
+            ${!b.is_own_ship ? `<button class="marine-pill" style="padding:4px 10px; min-height:36px; margin-left:4px; color:#f87171; border-color:#ef4444;" onclick="deleteBoat(${idx})" title="Remove boat">Del</button>` : ''}
           </td>
         </tr>`;
       });
@@ -2891,203 +2749,260 @@
       container.innerHTML = html;
     }
 
-    function editBoatPhrf(idx) {
-      const b = state.fleet[idx];
-      const val = prompt(`Enter new PHRF rating for ${b.name}:`, b.phrf);
-      if (val !== null && !isNaN(val) && val.trim() !== "") {
-        b.phrf = parseInt(val, 10);
-        localStorage.setItem('myc_custom_fleet', JSON.stringify(state.fleet));
-        renderFleetManager();
-        initCalcTab();
-        showToast(`[FLEET] ${b.name} PHRF set to ${b.phrf}`);
-        playBeep(750, 0.2);
+    function toggleAddBoatForm() {
+      const card = document.getElementById('add-boat-form');
+      if (!card) return;
+      if (card.classList.contains('open') && document.getElementById('edit-boat-idx').value === '-1') {
+        card.classList.remove('open');
+        return;
       }
+      document.getElementById('boat-editor-title').innerText = 'Add Competitor Boat';
+      document.getElementById('edit-boat-idx').value = '-1';
+      document.getElementById('inp-boat-name').value = '';
+      document.getElementById('inp-boat-sail').value = '';
+      document.getElementById('inp-boat-model').value = '';
+      document.getElementById('inp-boat-phrf').value = '100';
+      card.classList.add('open');
+    }
+
+    function openBoatEdit(idx) {
+      const b = state.fleet[idx];
+      if (!b) return;
+      const card = document.getElementById('add-boat-form');
+      if (!card) return;
+      document.getElementById('boat-editor-title').innerText = `Edit Boat: ${b.name}`;
+      document.getElementById('edit-boat-idx').value = String(idx);
+      document.getElementById('inp-boat-name').value = b.name || '';
+      document.getElementById('inp-boat-sail').value = b.sail_no || '';
+      document.getElementById('inp-boat-model').value = b.model || '';
+      document.getElementById('inp-boat-phrf').value = String(b.phrf);
+      card.classList.add('open');
+    }
+
+    function closeBoatForm() {
+      const card = document.getElementById('add-boat-form');
+      if (card) card.classList.remove('open');
+    }
+
+    function saveBoatForm() {
+      const idx = parseInt(document.getElementById('edit-boat-idx').value, 10);
+      const name = document.getElementById('inp-boat-name').value.trim();
+      const sail = document.getElementById('inp-boat-sail').value.trim() || 'USA';
+      const model = document.getElementById('inp-boat-model').value.trim() || 'Custom Sloop';
+      const parsedPhrf = parseInt(document.getElementById('inp-boat-phrf').value, 10);
+      const phrf = Number.isFinite(parsedPhrf) ? parsedPhrf : 100;
+
+      if (!name) {
+        showToast('Enter a boat name');
+        return;
+      }
+
+      if (idx >= 0 && state.fleet[idx]) {
+        state.fleet[idx].name = name;
+        state.fleet[idx].sail_no = sail;
+        state.fleet[idx].model = model;
+        state.fleet[idx].phrf = phrf;
+        showToast(`[FLEET] Updated ${name} (PHRF ${phrf})`);
+      } else {
+        const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+        state.fleet.push({
+          mmsi: 368000000 + state.fleet.length + 1,
+          sail_no: sail,
+          name: name,
+          model: model,
+          phrf: phrf,
+          lat: own.lat - 0.002,
+          lon: own.lon - 0.001,
+          sog: 6.0,
+          cog: 330.0,
+          heading: 332.0,
+          is_own_ship: false,
+          starboard_tack: true,
+          dtm: 0.8,
+          vmc: 5.4,
+          dist_delta_m: -100,
+          corrected_delta_s: 0,
+          status: "TIE",
+          rank: state.fleet.length + 1
+        });
+        showToast(`[FLEET] Added ${name} (PHRF ${phrf})`);
+      }
+
+      saveCustomFleetStorage();
+      closeBoatForm();
+      renderFleetManager();
+      renderFleetList();
+      initCalcTab();
+      updateHUD();
+      playBeep(750, 0.18);
     }
 
     function deleteBoat(idx) {
       const b = state.fleet[idx];
       if (!b || b.is_own_ship) {
-        showToast("[FLEET] Cannot remove own ship (Kahala)");
+        showToast('[FLEET] Cannot remove own ship');
         return;
       }
       state.fleet.splice(idx, 1);
-      localStorage.setItem('myc_custom_fleet', JSON.stringify(state.fleet));
+      saveCustomFleetStorage();
       renderFleetManager();
+      renderFleetList();
       initCalcTab();
-      showToast(`[FLEET] Removed ${b.name} from fleet`);
-      playBeep(550, 0.2);
+      updateHUD();
+      showToast(`[FLEET] Removed ${b.name}`);
+      playBeep(550, 0.18);
     }
 
     function resetFleetDefaults() {
-      localStorage.removeItem('myc_custom_fleet');
-      state.fleet = JSON.parse(JSON.stringify(DEFAULT_FLEET));
+      localStorage.removeItem(`myc_fleet_${currentVenue}`);
+      const venueDef = MS.REGATTA_VENUES[currentVenue] || MS.REGATTA_VENUES.manchester;
+      state.fleet = JSON.parse(JSON.stringify(venueDef.fleet));
       renderFleetManager();
+      renderFleetList();
       initCalcTab();
+      updateHUD();
       showToast('[FLEET] Fleet Reset to Defaults');
-      playBeep(650, 0.2);
-    }
-
-    function openAddBoatModal() {
-      const name = prompt("Enter Boat Name:");
-      if (!name || !name.trim()) return;
-      const sail = prompt("Enter Sail Number (e.g. USA 450):", "USA") || "USA";
-      const model = prompt("Enter Boat Model (e.g. J/105, C&C 35):", "Custom Sloop") || "Custom Sloop";
-      const phrf = parseInt(prompt("Enter PHRF rating:", "100"), 10) || 100;
-
-      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
-      const newBoat = {
-        mmsi: 368000000 + state.fleet.length + 1,
-        sail_no: sail.trim(),
-        name: name.trim(),
-        model: model.trim(),
-        phrf: phrf,
-        lat: own.lat - 0.002,
-        lon: own.lon - 0.001,
-        sog: 6.0,
-        cog: 330.0,
-        heading: 332.0,
-        is_own_ship: false,
-        starboard_tack: true,
-        dtm: 0.8,
-        vmc: 5.4,
-        dist_delta_m: -100,
-        corrected_delta_s: 0,
-        status: "TIE",
-        rank: state.fleet.length + 1
-      };
-      state.fleet.push(newBoat);
-      localStorage.setItem('myc_custom_fleet', JSON.stringify(state.fleet));
-      renderFleetManager();
-      initCalcTab();
-      showToast(`[FLEET] Added ${name} (PHRF ${phrf}) to fleet`);
-      playBeep(750, 0.2);
+      playBeep(650, 0.18);
     }
 
     function updateRailHUD() {
-      const sorted = [...state.fleet].sort((a, b) => b.corrected_delta_s - a.corrected_delta_s);
+      const sorted = [...state.fleet].sort((a, b) => a.corrected_delta_s - b.corrected_delta_s);
       const ownIdx = sorted.findIndex(b => b.is_own_ship);
-      const own = sorted[ownIdx] || sorted[0];
+      const own = sorted[ownIdx >= 0 ? ownIdx : 0];
       const ownRank = ownIdx >= 0 ? ownIdx + 1 : 1;
 
-      // SOG & Polar Target %
       const sogEl = document.getElementById('rail-val-sog');
       if (sogEl) sogEl.innerText = own.sog.toFixed(1);
 
-      const targetSog = 6.6; // Sabre 36-2 upwind in 14 kn TWS
-      const pct = Math.round((own.sog / targetSog) * 100);
+      const targetSog = (state.polars && (state.polars.target_sog || state.polars.target_speed))
+        ? Number(state.polars.target_sog ?? state.polars.target_speed)
+        : 6.6;
+      const pct = targetSog > 0 ? Math.round((own.sog / targetSog) * 100) : 0;
       const pctEl = document.getElementById('rail-polar-pct');
       const barEl = document.getElementById('rail-polar-bar');
+      const subEl = document.getElementById('rail-polar-sub');
       const deltaBadge = document.getElementById('rail-polar-delta');
-      const sogDelta = (own.sog - targetSog);
+      const sogDelta = own.sog - targetSog;
+
       if (deltaBadge) {
         const sign = sogDelta >= 0 ? '+' : '';
         deltaBadge.innerText = `${sign}${sogDelta.toFixed(1)} KT`;
         deltaBadge.className = `polar-delta-badge ${sogDelta >= 0 ? 'pos' : 'neg'}`;
       }
+      if (subEl) subEl.innerText = `Target ${targetSog.toFixed(1)} KTS`;
       if (pctEl && barEl) {
         pctEl.innerText = `${pct}%`;
-        pctEl.className = `rail-target-pct ${pct >= 95 ? 'green' : pct >= 88 ? 'amber' : 'red'}`;
-        barEl.style.width = `${Math.min(100, pct)}%`;
-        barEl.style.background = pct >= 95 ? '#4ade80' : pct >= 88 ? '#facc15' : '#f87171';
+        pctEl.className = `hero-side-val ${pct >= 95 ? 'green' : pct >= 88 ? 'amber' : 'red'}`;
+        barEl.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+        barEl.style.background = pct >= 95 ? '#10b981' : pct >= 88 ? '#f59e0b' : '#f87171';
       }
 
-      // Tack badge
       const tackBadge = document.getElementById('rail-tack-badge');
       if (tackBadge) {
-        tackBadge.innerText = own.starboard_tack ? 'STARBOARD' : 'PORT TACK';
-        tackBadge.className = `rail-pill ${own.starboard_tack ? 'pill-stbd' : 'pill-port'}`;
+        tackBadge.innerText = own.starboard_tack ? 'Starboard' : 'Port Tack';
+        tackBadge.className = `tile-badge ${own.starboard_tack ? 'badge-stbd' : 'badge-port'}`;
       }
 
-      // Live Lift / Header Shift Tactician
-      // Sabre 36 target upwind angle: 43 deg off wind
-      const tackTargetHdg = own.starboard_tack ? ((state.twd - 43 + 360) % 360) : ((state.twd + 43) % 360);
-      let headingDiff = (own.heading - tackTargetHdg + 540) % 360 - 180;
-      let isLift = own.starboard_tack ? (headingDiff >= 0) : (headingDiff <= 0);
-      let shiftDeg = Math.round(Math.abs(headingDiff));
+      const optTwa = (state.polars && state.polars.opt_upwind_twa) ? state.polars.opt_upwind_twa : 42;
+      const tackTargetHdg = own.starboard_tack ? MS.normDeg(state.twd - optTwa) : MS.normDeg(state.twd + optTwa);
+      const headingDiff = (own.heading - tackTargetHdg + 540) % 360 - 180;
+      const isLift = own.starboard_tack ? (headingDiff >= 0) : (headingDiff <= 0);
+      const shiftDeg = Math.round(Math.abs(headingDiff));
 
       const shiftValEl = document.getElementById('rail-shift-val');
       const shiftTipEl = document.getElementById('rail-shift-tip');
+      const shiftTgtEl = document.getElementById('rail-shift-target');
       const needleEl = document.getElementById('shift-meter-needle');
       const hdgPill = document.getElementById('rail-val-hdg');
 
       if (hdgPill) hdgPill.innerText = `HDG ${Math.round(own.heading)}°`;
+      if (shiftTgtEl) shiftTgtEl.innerText = `TARGET ${Math.round(tackTargetHdg)}°`;
       if (shiftValEl) {
         if (shiftDeg <= 1) {
-          shiftValEl.innerText = `ON TARGET (±1°)`;
-          shiftValEl.className = `rail-shift-num lift`;
+          shiftValEl.innerText = 'ON TARGET (±1°)';
+          shiftValEl.style.color = '#38bdf8';
         } else if (isLift) {
           shiftValEl.innerText = `▲ LIFT +${shiftDeg}°`;
-          shiftValEl.className = `rail-shift-num lift`;
+          shiftValEl.style.color = '#10b981';
         } else {
           shiftValEl.innerText = `▼ HEADER -${shiftDeg}°`;
-          shiftValEl.className = `rail-shift-num header`;
+          shiftValEl.style.color = '#f87171';
         }
       }
-
       if (shiftTipEl) {
         if (shiftDeg <= 1) {
-          shiftTipEl.innerText = `HOLDING SPEED & OPTIMAL VMC`;
+          shiftTipEl.innerText = 'HOLDING SPEED & OPTIMAL VMC';
         } else if (isLift) {
-          shiftTipEl.innerText = `RIDE THE LIFT — ${own.starboard_tack ? 'STARBOARD' : 'PORT'} HIGH`;
+          shiftTipEl.innerText = `RIDE THE LIFT • ${own.starboard_tack ? 'STARBOARD' : 'PORT'} HIGH`;
         } else {
-          shiftTipEl.innerText = `HEADED — CONSIDER TACKING TO ${own.starboard_tack ? 'PORT' : 'STARBOARD'}`;
+          shiftTipEl.innerText = `HEADED • CONSIDER TACKING TO ${own.starboard_tack ? 'PORT' : 'STARBOARD'}`;
         }
       }
-
       if (needleEl) {
-        // -15 deg is 0%, 0 deg is 50%, +15 deg is 100%
         const normShift = isLift ? shiftDeg : -shiftDeg;
         const clamped = Math.max(-15, Math.min(15, normShift));
-        const needlePct = 50 + (clamped / 15) * 50;
-        needleEl.style.left = `${needlePct}%`;
+        needleEl.style.left = `${50 + (clamped / 15) * 50}%`;
       }
 
-      // Handicap Standing Card
+      // Handicap Standing Card (compare against #2 when 1st, or leader #1 when trailing)
       const rankPill = document.getElementById('rail-val-rank');
-      if (rankPill) rankPill.innerText = `P${ownRank} OF ${sorted.length}`;
+      if (rankPill) rankPill.innerText = `P${ownRank} of ${sorted.length}`;
 
       const deltaEl = document.getElementById('rail-val-delta');
       const statusTag = document.getElementById('rail-status-tag');
-      const cardEl = document.getElementById('rail-handicap-card');
       const compNameEl = document.getElementById('rail-comp-name');
       const narrativeEl = document.getElementById('rail-handicap-narrative');
 
-      const rival = ownIdx > 0 ? sorted[ownIdx - 1] : sorted[1];
+      const rival = ownRank === 1 ? sorted[1] : sorted[0];
       const rivalName = rival ? rival.name : 'Fleet';
-      const rivalPhrf = rival ? rival.phrf : 69;
+      const rivalPhrf = rival ? rival.phrf : own.phrf;
       const phrfDiff = rivalPhrf - own.phrf;
-      const sign = own.corrected_delta_s >= 0 ? '+' : '';
+      const marginS = rival ? Math.round(rival.corrected_delta_s - own.corrected_delta_s) : 0;
+      const marginSign = marginS >= 0 ? '+' : '';
 
-      if (deltaEl) deltaEl.innerText = `${sign}${Math.round(own.corrected_delta_s)}s`;
-
-      if (own.corrected_delta_s > 15) {
-        if (statusTag) { statusTag.innerText = 'SAVING TIME'; statusTag.className = 'rail-status-badge saving'; }
-        if (deltaEl) deltaEl.className = 'rail-hero-num saving';
-        if (cardEl) cardEl.className = 'card rail-card rail-saving';
-      } else if (own.corrected_delta_s < -15) {
-        if (statusTag) { statusTag.innerText = 'LOSING TIME'; statusTag.className = 'rail-status-badge losing'; }
-        if (deltaEl) deltaEl.className = 'rail-hero-num losing';
-        if (cardEl) cardEl.className = 'card rail-card rail-losing';
-      } else {
-        if (statusTag) { statusTag.innerText = 'TIGHT TIE'; statusTag.className = 'rail-status-badge tie'; }
-        if (deltaEl) deltaEl.className = 'rail-hero-num green';
-        if (cardEl) cardEl.className = 'card rail-card';
+      if (deltaEl) {
+        deltaEl.innerText = `${marginSign}${marginS}s`;
+        if (marginS > 15) deltaEl.className = 'hero-num saving';
+        else if (marginS < -15) deltaEl.className = 'hero-num losing';
+        else deltaEl.className = 'hero-num tie';
+      }
+      if (statusTag) {
+        if (marginS > 15) {
+          statusTag.innerText = ownRank === 1 ? 'LEADING FLEET' : 'SAVING TIME';
+          statusTag.className = 'tile-badge badge-stbd';
+        } else if (marginS < -15) {
+          statusTag.innerText = 'LOSING TIME';
+          statusTag.className = 'tile-badge badge-port';
+        } else {
+          statusTag.innerText = 'TIGHT TIE';
+          statusTag.className = 'tile-badge badge-blue';
+        }
+      }
+      if (compNameEl) compNameEl.innerText = rival ? `vs ${rivalName} (${rival.model || ''})` : 'Fleet Solo';
+      if (narrativeEl && rival) {
+        const diffText = phrfDiff > 0
+          ? `You owe ${rivalName} ${phrfDiff} s/nm.`
+          : `${rivalName} owes you ${Math.abs(phrfDiff)} s/nm.`;
+        narrativeEl.innerText = `${diffText} Currently ${Math.abs(marginS)}s ${marginS >= 0 ? 'ahead of' : 'behind'} ${rivalName}.`;
       }
 
-      if (compNameEl) compNameEl.innerText = `vs ${rivalName} (${rival ? rival.model : ''})`;
-      if (narrativeEl) {
-        const diffText = phrfDiff > 0 ? `You owe ${rivalName} ${phrfDiff} s/nm.` : `${rivalName} owes you ${Math.abs(phrfDiff)} s/nm.`;
-        narrativeEl.innerText = `${diffText} Currently ${Math.abs(Math.round(own.corrected_delta_s))}s ${own.corrected_delta_s >= 0 ? 'ahead of' : 'behind'} required pace.`;
-      }
+      // VMC, Mark Name, Distance & Bearing
+      const tgt = courseTargetMark();
+      const markEl = document.getElementById('rail-val-mark');
+      if (markEl) markEl.innerText = (tgt && tgt.name) ? tgt.name : MS.REGATTA_VENUES[currentVenue].marks.windward.name;
 
-      // VMC & Mark
       const vmcEl = document.getElementById('rail-val-vmc');
-      if (vmcEl) vmcEl.innerText = own.vmc ? own.vmc.toFixed(1) : own.sog.toFixed(1);
+      if (vmcEl) vmcEl.innerText = (own.vmc != null ? own.vmc : own.sog).toFixed(1);
 
       const dtmEl = document.getElementById('rail-val-dtm');
-      if (dtmEl) dtmEl.innerText = `${own.dtm ? own.dtm.toFixed(2) : '0.69'} NM`;
+      if (dtmEl) dtmEl.innerText = `${(own.dtm != null ? own.dtm : 0).toFixed(2)} NM`;
 
-      // Quick action timer sub
+      const brgEl = document.getElementById('rail-val-brg');
+      if (brgEl && tgt) {
+        const brg = MS.geoBearingDeg(own.lat, own.lon, ptLat(tgt), ptLon(tgt));
+        brgEl.innerText = `BRG ${String(Math.round(brg)).padStart(3, '0')}°`;
+      }
+
       const timerSub = document.getElementById('rail-timer-sub');
       if (timerSub) {
         const m = Math.floor(countdownSec / 60);
@@ -3098,83 +3013,82 @@
 
     function updateHUD() {
       updateRailHUD();
-      const sorted = [...state.fleet].sort((a, b) => b.corrected_delta_s - a.corrected_delta_s);
+      const sorted = [...state.fleet].sort((a, b) => a.corrected_delta_s - b.corrected_delta_s);
       const ownIdx = sorted.findIndex(b => b.is_own_ship);
-      const own = sorted[ownIdx] || sorted[0];
+      const own = sorted[ownIdx >= 0 ? ownIdx : 0];
       const ownRank = ownIdx >= 0 ? ownIdx + 1 : 1;
 
       document.getElementById('val-rank').innerText = `P${ownRank}/${sorted.length}`;
       document.getElementById('val-sog').innerText = own.sog.toFixed(1);
-      document.getElementById('val-vmc').innerText = own.vmc ? own.vmc.toFixed(1) : own.sog.toFixed(1);
-      document.getElementById('val-wind').innerText = `${Math.round(state.twd)}°`;
+      document.getElementById('val-vmc').innerText = (own.vmc != null ? own.vmc : own.sog).toFixed(1);
+      document.getElementById('val-wind').innerText = `${String(Math.round(state.twd)).padStart(3, '0')}°`;
       document.getElementById('val-tws').innerText = `${Math.round(state.tws)} kn`;
-      document.getElementById('val-dtm').innerText = own.dtm ? own.dtm.toFixed(2) : '--';
-      document.getElementById('val-cog').innerText = `${Math.round(own.cog)}°`;
-      document.getElementById('val-hdg').innerText = `HDG ${Math.round(own.heading)}°`;
+      document.getElementById('val-dtm').innerText = own.dtm != null ? own.dtm.toFixed(2) : '--';
+      document.getElementById('val-cog').innerText = `${String(Math.round(own.cog)).padStart(3, '0')}°`;
+      document.getElementById('val-hdg').innerText = `HDG ${String(Math.round(own.heading)).padStart(3, '0')}°`;
 
-      const tackTxt = own.starboard_tack ? "STARBOARD TACK" : "PORT TACK";
       const tackEl = document.getElementById('txt-tack');
-      tackEl.innerText = tackTxt;
-      tackEl.style.color = own.starboard_tack ? "#4ade80" : "#f87171";
+      if (tackEl) {
+        tackEl.innerText = own.starboard_tack ? "STARBOARD TACK" : "PORT TACK";
+        tackEl.style.color = own.starboard_tack ? "#4ade80" : "#f87171";
+      }
 
       const ahead = ownIdx > 0 ? sorted[ownIdx - 1] : null;
-      const behind = ownIdx < sorted.length - 1 ? sorted[ownIdx + 1] : null;
+      const behind = ownIdx >= 0 && ownIdx < sorted.length - 1 ? sorted[ownIdx + 1] : null;
 
       const elAhead = document.getElementById('interval-ahead');
       if (ahead) {
-        const d = Math.abs(Math.round(ahead.corrected_delta_s - own.corrected_delta_s));
+        const d = Math.abs(Math.round(own.corrected_delta_s - ahead.corrected_delta_s));
         elAhead.innerText = `▲ #${ownRank - 1} ${ahead.name} -${d}s`;
         document.getElementById('val-lead-short').innerText = `-${d}s behind`;
       } else {
-        elAhead.innerText = `▲ FLEET LEADER`;
-        document.getElementById('val-lead-short').innerText = `Leader 1st`;
+        elAhead.innerText = '▲ FLEET LEADER';
+        const d2 = behind ? Math.abs(Math.round(behind.corrected_delta_s - own.corrected_delta_s)) : 0;
+        document.getElementById('val-lead-short').innerText = behind ? `+${d2}s lead` : 'Leader 1st';
       }
 
       const elBehind = document.getElementById('interval-behind');
       if (behind) {
-        const d = Math.abs(Math.round(own.corrected_delta_s - behind.corrected_delta_s));
+        const d = Math.abs(Math.round(behind.corrected_delta_s - own.corrected_delta_s));
         elBehind.innerText = `▼ #${ownRank + 1} ${behind.name} +${d}s`;
       } else {
-        elBehind.innerText = `(LAST PLACE)`;
+        elBehind.innerText = '(LAST PLACE)';
       }
 
       document.getElementById('interval-you').innerText = `▲ ${own.name.toUpperCase()}`;
     }
 
     function setVenue(venueId, syncServer = true) {
-      if (!REGATTA_VENUES[venueId]) venueId = 'manchester';
+      if (!MS.REGATTA_VENUES[venueId]) venueId = 'manchester';
       currentVenue = venueId;
+      appConfig.venue = venueId;
       localStorage.setItem('myc_venue', currentVenue);
-      const v = REGATTA_VENUES[currentVenue];
+      const v = MS.REGATTA_VENUES[currentVenue];
 
-      // Update header
       const nameEl = document.getElementById('hdr-boat-name');
       const subEl = document.getElementById('hdr-boat-sub');
-      const btnVenHdr = document.getElementById('btn-venue-hdr');
       const badgeEl = document.getElementById('venue-badge');
       const btnM = document.getElementById('btn-venue-manchester');
       const btnN = document.getElementById('btn-venue-newport');
 
-      if (nameEl) nameEl.innerHTML = `<span class="own-ship-badge">OWN</span><span id="hdr-boat-name-txt">${v.boatName}</span> <span id="hdr-sail-no" style="font-size:0.75rem; color:#38bdf8; font-weight:700;">${v.sailNo}</span>`;
+      const ownDef = (v.fleet && (v.fleet.find(b => b.is_own_ship) || v.fleet[0])) || { name: 'Own Ship', sail_no: '' };
+      if (nameEl) {
+        nameEl.innerHTML = `<span class="own-ship-badge">OWN</span><span id="hdr-boat-name-txt">${MS.escapeHtml((v.boatName || ownDef.name || '').toUpperCase())}</span> <span id="hdr-sail-no" style="font-size:0.75rem; color:#38bdf8; font-weight:700;">${MS.escapeHtml(v.sailNo || ownDef.sail_no || '')}</span>`;
+      }
       if (subEl) subEl.innerText = v.subtitle;
-      if (btnVenHdr) btnVenHdr.innerHTML = `<svg class="icon-svg" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span id="hdr-venue-txt">${v.shortName}</span>`;
       if (badgeEl) badgeEl.innerText = v.shortName;
       if (btnM) btnM.className = `marine-btn ${venueId === 'manchester' ? 'primary' : ''}`;
       if (btnN) btnN.className = `marine-btn ${venueId === 'newport' ? 'primary' : ''}`;
 
-      // Reset state for new venue
       state.twd = v.twd;
       state.tws = v.tws;
-      state.course = JSON.parse(JSON.stringify(v.course));
-      const customKey = `myc_fleet_${currentVenue}`;
-      state.fleet = JSON.parse(localStorage.getItem(customKey)) || JSON.parse(JSON.stringify(v.fleet));
-
-      // Reset WMS cache key so it loads chart for the new venue
-      lastWmsKey = "";
-      wmsImage = null;
+      state.course = JSON.parse(JSON.stringify(v.marks));
+      state.fleet = JSON.parse(localStorage.getItem(`myc_fleet_${currentVenue}`)) || JSON.parse(JSON.stringify(v.fleet));
+      chartMgr.reset();
 
       if (syncServer) {
         fetch(`${serverBase}/api/race?venue=${currentVenue}`).catch(() => {});
+        saveAppConfig();
       }
 
       updateHUD();
@@ -3188,33 +3102,34 @@
       }
     }
 
-    function cycleVenue() {
-      const next = currentVenue === 'manchester' ? 'newport' : 'manchester';
-      setVenue(next, true);
-    }
-
     async function pollServer() {
+      const banner = document.getElementById('stale-banner');
       if (currentMode === 'http' || currentMode === 'demo') {
         try {
-          const endpoint = (serverBase || '') + '/api/race';
-          const res = await fetch(endpoint);
+          const res = await fetch(`${serverBase}/api/race`);
           if (res.ok) {
+            lastLiveOkMs = Date.now();
+            if (banner) banner.classList.remove('visible');
             const data = await res.json();
             if (data.venue && data.venue !== currentVenue) {
               setVenue(data.venue, false);
             }
-            state.twd = data.twd;
-            state.tws = data.tws;
+            if (data.twd != null) state.twd = data.twd;
+            if (data.tws != null) state.tws = data.tws;
             if (data.twd_shift !== undefined) state.twd_shift = data.twd_shift;
             if (data.current) state.current = data.current;
             if (data.polars) state.polars = data.polars;
             if (data.laylines) state.laylines = data.laylines;
             if (data.wind_history) state.wind_history = data.wind_history;
             if (data.course) state.course = data.course;
-            if (data.fleet) state.fleet = data.fleet;
+            if (Array.isArray(data.fleet) && data.fleet.length) state.fleet = data.fleet;
+            if (data.countdown != null && currentMode === 'http') countdownSec = data.countdown;
+            if (data.replay) {
+              replayState = data.replay;
+              updatePhoneReplayButtons();
+            }
 
             if (currentMode === 'http') {
-              isLiveConnected = true;
               document.getElementById('status-dot').className = 'status-dot dot-live';
               document.getElementById('status-label').innerText = 'Live HTTP';
             }
@@ -3223,22 +3138,21 @@
           }
         } catch (e) {
           if (currentMode === 'http') {
-            isLiveConnected = false;
             document.getElementById('status-dot').className = 'status-dot dot-demo';
-            document.getElementById('status-label').innerText = 'Autonomous';
+            document.getElementById('status-label').innerText = 'Reconnecting';
+            if (banner && Date.now() - lastLiveOkMs > 5000) banner.classList.add('visible');
           }
           stepAutonomous();
         }
       }
 
+      if (currentMode !== 'http' && countdownSec > 0) countdownSec--;
+
       updateHUD();
       if (activeTab === 'leaderboard') renderFleetList();
+      if (activeTab === 'start') computeLineBias();
 
-      if (countdownSec > 0) countdownSec--;
-
-      // Voice Coach announcements
       if (voiceEnabled) {
-        // 1. Countdown announcements
         if (countdownSec !== lastSpokenSec) {
           if (countdownSec === 300) speakTactical("Five minutes to start gun.", true);
           else if (countdownSec === 240) speakTactical("Four minutes, preparatory signal.", true);
@@ -3254,60 +3168,76 @@
           lastSpokenSec = countdownSec;
         }
 
-        // 2. Tack detection callout
         const ownShip = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
         if (lastSpokenTack !== null && lastSpokenTack !== ownShip.starboard_tack) {
           speakTactical(ownShip.starboard_tack ? "Tacked to Starboard." : "Tacked to Port.");
         }
         lastSpokenTack = ownShip.starboard_tack;
 
-        // 3. Significant wind shift callouts (every 60s or major delta >= 5 deg)
-        const tackTargetHdg = ownShip.starboard_tack ? ((state.twd - 43 + 360) % 360) : ((state.twd + 43) % 360);
-        let hDiff = (ownShip.heading - tackTargetHdg + 540) % 360 - 180;
-        let isL = ownShip.starboard_tack ? (hDiff >= 0) : (hDiff <= 0);
-        let sDeg = Math.round(Math.abs(hDiff));
-        if (sDeg >= 5 && Math.abs(sDeg - lastSpokenShiftDeg) >= 4) {
+        const optTwa = (state.polars && state.polars.opt_upwind_twa) ? state.polars.opt_upwind_twa : 42;
+        const tackTargetHdg = ownShip.starboard_tack ? MS.normDeg(state.twd - optTwa) : MS.normDeg(state.twd + optTwa);
+        const hDiff = (ownShip.heading - tackTargetHdg + 540) % 360 - 180;
+        const isL = ownShip.starboard_tack ? (hDiff >= 0) : (hDiff <= 0);
+        const shiftType = isL ? 'lift' : 'header';
+        const sDeg = Math.round(Math.abs(hDiff));
+        if (sDeg >= 5 && (shiftType !== lastSpokenShiftType || Math.abs(sDeg - lastSpokenShiftDeg) >= 4)) {
           if (isL) speakTactical(`${ownShip.starboard_tack ? "Starboard" : "Port"} tack lifted ${sDeg} degrees.`);
           else speakTactical(`Header ${sDeg} degrees. Tack window open.`);
+          lastSpokenShiftType = shiftType;
           lastSpokenShiftDeg = sDeg;
         }
       }
 
-      updateTimerDisplay();
+      updateTimerDisplay(true);
     }
 
     function stepAutonomous() {
+      const tgt = courseTargetMark();
+      const tLat = ptLat(tgt), tLon = ptLon(tgt);
       for (const b of state.fleet) {
-        b.lat += (Math.cos((b.cog * Math.PI) / 180) * b.sog * 0.000003);
-        b.lon += (Math.sin((b.cog * Math.PI) / 180) * b.sog * 0.000003);
+        const [nLat, nLon] = MS.stepLatLon(b.lat, b.lon, b.cog, b.sog, 1.0);
+        b.lat = nLat;
+        b.lon = nLon;
+        b.dtm = MS.geoDistNm(b.lat, b.lon, tLat, tLon);
       }
     }
 
     function saveServerUrl() {
-      serverBase = document.getElementById('inp-server-url').value.trim();
+      serverBase = document.getElementById('inp-server-url').value.trim().replace(/\/+$/, '');
       if (serverBase && !serverBase.startsWith('http')) {
         serverBase = 'http://' + serverBase;
       }
-      setMode('http');
+      localStorage.setItem('marine_server_base', serverBase);
+      chartMgr.setApiBase(serverBase);
+      setSourceMode('http');
       switchTab('tactics');
     }
 
-    // Initialize venue immediately
+    // Boot initialization
     setVenue(currentVenue, false);
     applyConfig();
-    fetch('/api/config')
-      .then(r => r.json())
+    fetch(`${serverBase}/api/config`)
+      .then(r => r.ok ? r.json() : null)
       .then(serverCfg => {
-        if (serverCfg && serverCfg.flags) {
-          appConfig.flags = Object.assign({}, appConfig.flags, serverCfg.flags);
-          applyConfig();
+        if (!serverCfg) return;
+        if (serverCfg.flags) Object.assign(appConfig.flags, serverCfg.flags);
+        if (serverCfg.theme) appConfig.theme = serverCfg.theme;
+        if (serverCfg.wake_lock !== undefined) appConfig.wake_lock = !!serverCfg.wake_lock;
+        if (serverCfg.venue && serverCfg.venue !== currentVenue) {
+          setVenue(serverCfg.venue, false);
+        }
+        if (serverCfg.source) appConfig.source = serverCfg.source;
+        applyConfig();
+      }).catch(() => {});
+    fetch(`${serverBase}/api/replay`)
+      .then(r => r.ok ? r.json() : null)
+      .then(rep => {
+        if (rep) {
+          replayState = rep;
+          updatePhoneReplayButtons();
         }
       }).catch(() => {});
     setInterval(pollServer, 1000);
-    requestAnimationFrame(drawChart);
-  
-
-    
   </script>
 </body>
 </html>

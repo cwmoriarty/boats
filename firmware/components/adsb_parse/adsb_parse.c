@@ -55,10 +55,10 @@ static bool str(scan_t *s, char *buf, size_t cap)
 static bool num(scan_t *s, double *v)
 {
     ws(s);
-    char tmp[32];
+    char tmp[64];
     size_t n = 0;
-    while (s->p + n < s->end && n < sizeof(tmp) - 1 && s->p[n] && strchr("+-0123456789.eE", s->p[n])) n++;
-    if (!n) return false;
+    while (s->p + n < s->end && s->p[n] && strchr("+-0123456789.eE", s->p[n])) n++;
+    if (!n || n >= sizeof(tmp)) return false;
     memcpy(tmp, s->p, n);
     tmp[n] = '\0';
     char *e;
@@ -175,8 +175,8 @@ static bool field(scan_t *s, const char *key, adsb_aircraft_t *a, seen_t *seen)
         }
     } else if (strcmp(key, "lat") == 0 || strcmp(key, "lon") == 0) {
         if (num_or_skip(s, &d, &ok)) {
-            if (key[1] == 'a') a->lat = d, seen->have_lat = true;
-            else a->lon = d, seen->have_lon = true;
+            if (key[1] == 'a' && d >= -90.0 && d <= 90.0) a->lat = d, seen->have_lat = true;
+            else if (key[1] != 'a' && d >= -180.0 && d <= 180.0) a->lon = d, seen->have_lon = true;
         }
     } else if (strcmp(key, "gs") == 0 || strcmp(key, "speed") == 0) {
         if (num_or_skip(s, &d, &ok)) {
@@ -226,28 +226,37 @@ int adsb_parse(const char *json, size_t len, adsb_cb_t cb, void *ctx, double *no
     scan_t s = {json, json + len};
     *now = 0;
     if (!eat(&s, '{')) return -1;
+    int n = -1;
     do {
         char key[16];
-        if (!str(&s, key, sizeof(key)) || !eat(&s, ':')) return -1;
+        if (!str(&s, key, sizeof(key)) || !eat(&s, ':')) return n >= 0 ? n : -1;
         if (strcmp(key, "now") == 0) {
             bool ok = true;
-            if (!num_or_skip(&s, now, &ok) && !ok) return -1;
+            if (!num_or_skip(&s, now, &ok) && !ok) return n >= 0 ? n : -1;
         } else if (strcmp(key, "aircraft") == 0) {
             if (!eat(&s, '[')) return -1;
-            int n = 0;
-            if (eat(&s, ']')) return 0;
-            do {
-                adsb_aircraft_t a;
-                if (!aircraft(&s, &a)) break; // cut short: what came before stands
-                n++;
-                if (!cb(ctx, &a)) break;
-            } while (eat(&s, ','));
-            return n;
+            n = 0;
+            if (!eat(&s, ']')) {
+                bool cont = true;
+                do {
+                    adsb_aircraft_t a;
+                    if (!aircraft(&s, &a)) {
+                        cont = false;
+                        break; // cut short: what came before stands
+                    }
+                    n++;
+                    if (!cb(ctx, &a)) {
+                        // Consume/stop early cleanly
+                        return n;
+                    }
+                } while (eat(&s, ','));
+                if (!cont || !eat(&s, ']')) return n;
+            }
         } else if (!skip(&s)) {
-            return -1;
+            return n >= 0 ? n : -1;
         }
     } while (eat(&s, ','));
-    return -1;
+    return n;
 }
 
 adsb_kind_t adsb_kind(const adsb_aircraft_t *a)

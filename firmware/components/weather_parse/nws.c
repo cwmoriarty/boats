@@ -89,7 +89,9 @@ static bool is_zone_line(const char *l)
 
 bool mf_parse(const char *text, marine_forecast_t *out)
 {
+    if (!out) return false;
     memset(out, 0, sizeof(*out));
+    if (!text) return false;
     char *buf = strdup(text);
     if (!buf) return false;
     enum { HEADER, NAME, ISSUED, BODY } stage = HEADER;

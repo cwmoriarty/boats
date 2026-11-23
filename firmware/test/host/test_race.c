@@ -99,23 +99,71 @@ int main(void)
     race_recompute(&session, 1000000 + 45 * 1000000LL); // 45 seconds later
     CHECK(session.countdown_rem_s == 255);
 
-    // Gun sync: round to nearest minute
+    // Gun sync: round to nearest minute, and verify subsequent recompute preserves sync
     race_sync_countdown(&session, 1, 1000000 + 45 * 1000000LL);
     CHECK(session.countdown_rem_s == 240); // Synced to 4:00
+    race_recompute(&session, 1000000 + 55 * 1000000LL); // 10s after sync
+    CHECK(session.countdown_rem_s == 230); // Must be 3:50, not reverted to 4:05!
+
+    // Check Fleet Rank Order: Own boat is ahead of Velocity (+delta) and Blue Streak -> Own rank == 1
+    CHECK(own->rank == 1);
+    CHECK(velocity->rank > 1);
+    // Add a faster boat well ahead of Own Ship so it beats Own Ship -> negative corrected_delta_s => Rank 1
+    race_add_boat(&session, 368000004, "USA 999", "Rocket", "Melges 32", 90);
+    race_update_boat_telemetry(&session, 368000004, 47.6200, -122.3535, 8.0f, 0.0f, 0, 1000000);
+    race_recompute(&session, 1000000 + 55 * 1000000LL);
+    const race_boat_t *rocket = race_find_boat(&session, 368000004);
+    CHECK(rocket != NULL);
+    CHECK(rocket->corrected_delta_s < 0.0f);
+    CHECK(rocket->match_status == RACE_MATCH_LOSING_TIME);
+    CHECK(rocket->has_heading == true && rocket->heading == 0); // Due North heading preserved
+    CHECK(rocket->rank == 1);
+    CHECK(own->rank == 2);
 
     // 6. Test Start Line Bias, Distance-to-Line, and Time-to-Burn
-    // Line: Pin at (42.5535, -70.7745), RC boat at (42.5535, -70.7685) ~ 490m East-West
+    // Line: Pin at West (42.5535, -70.7745), RC boat at East (42.5535, -70.7685) ~ 490m East-West
     float line_len_m = 0.0f, bias_deg = 0.0f, bias_m = 0.0f;
     bool pin_fav = false;
-    // Wind from 010 deg (NNE): Line is East-West, perpendicular points North (000 deg).
-    // Wind at 010 is 10 deg right of perpendicular -> Pin end is favored by 10 deg!
+    // Wind from 010 deg (NNE): RC boat (East) is upwind of Pin (West) by 85.4m -> RC Boat end favored!
     race_calc_line_bias(42.5535, -70.7745, 42.5535, -70.7685, 10.0f,
                         &line_len_m, &bias_deg, &bias_m, &pin_fav);
     CHECK_NEAR(line_len_m, 492.0f, 10.0f);
     CHECK_NEAR(bias_deg, 10.0f, 1.0f);
-    CHECK(pin_fav == true);
-    // Advantage: 492m * sin(10 deg) ~ 85.4m
+    CHECK(pin_fav == false);
     CHECK_NEAR(bias_m, 85.0f, 5.0f);
+
+    // Wind from 350 deg (NNW): Pin (West) is upwind of RC boat (East) -> Pin end favored!
+    race_calc_line_bias(42.5535, -70.7745, 42.5535, -70.7685, 350.0f,
+                        &line_len_m, &bias_deg, &bias_m, &pin_fav);
+    CHECK(pin_fav == true);
+    CHECK_NEAR(bias_deg, 10.0f, 1.0f);
+    CHECK_NEAR(bias_m, 85.0f, 5.0f);
+
+    // Equator start line & signed bias check on session
+    race_session_t eq;
+    race_init(&eq);
+    race_set_own_mmsi(&eq, 368000001);
+    race_set_wind(&eq, 350.0f, 12.0f);
+    race_set_start_line(&eq, 0.0, -0.00443, 0.0, 0.0); // Equator E-W line
+    race_add_boat(&eq, 368000001, "1", "Own", "J/105", 90);
+    race_update_boat_telemetry(&eq, 368000001, -0.002, -0.002, 6.0f, 0.0f, 0, 1000000);
+    race_recompute(&eq, 1000000);
+    CHECK(eq.course.has_start_line == true);
+    CHECK(eq.start_line_len_m > 400.0f);
+    CHECK(eq.start_line_bias_deg > 0.0f); // Pin favored -> positive signed bias
+    race_set_wind(&eq, 10.0f, 12.0f);
+    race_recompute(&eq, 2000000);
+    CHECK(eq.start_line_bias_deg < 0.0f); // Boat favored -> negative signed bias
+
+    // Wind at 000 deg North median does not reset every tick
+    race_set_wind(&eq, 0.0f, 12.0f);
+    eq.has_twd_median = false;
+    race_recompute(&eq, 3000000);
+    CHECK(eq.has_twd_median == true);
+    CHECK_NEAR(eq.twd_median_deg, 0.0f, 0.01f);
+    race_set_wind(&eq, 20.0f, 12.0f);
+    race_recompute(&eq, 4000000);
+    CHECK_NEAR(eq.twd_median_deg, 0.4f, 0.05f);
 
     // Distance to line from pre-start (South of line at 42.5500, -70.7715 ~ 389m South)
     bool is_ocs = false;
@@ -139,6 +187,9 @@ int main(void)
     float ttb_late = race_calc_time_to_burn(100.0f, 6.0f, 20);
     CHECK_NEAR(ttb_late, -12.4f, 0.5f);
 
+    // Stationary boat 100m away cannot make the line (-999 sentinel)
+    CHECK(race_calc_time_to_burn(100.0f, 0.0f, 60) < -500.0f);
+
     // 7. Test 2D Polar Speed Interpolation and Target VMG Angles
     float spd_upwind = race_calc_target_speed(12.0f, 42.0f);
     CHECK(spd_upwind > 6.5f && spd_upwind < 7.5f); // ~6.9 kn for 36ft cruiser
@@ -157,21 +208,26 @@ int main(void)
     CHECK_NEAR(set, 0.0f, 1.0f);
 
     // 9. Test Laylines Calculation
-    // Mark at (42.56, -70.77), TWD 010 deg, opt TWA 42 deg
+    // Mark at (42.56, -70.77), TWD 010 deg, opt TWA 42 deg:
+    // Starboard tack sails 328 -> approaches mark from 148 deg; Port tack sails 052 -> approaches from 232 deg
     float port_lay = 0.0f, stbd_lay = 0.0f;
     race_calc_laylines(42.56, -70.77, 10.0f, 42.0f, &port_lay, &stbd_lay);
-    CHECK_NEAR(port_lay, 148.0f, 0.5f);
-    CHECK_NEAR(stbd_lay, 232.0f, 0.5f);
+    CHECK_NEAR(stbd_lay, 148.0f, 0.5f);
+    CHECK_NEAR(port_lay, 232.0f, 0.5f);
 
-    // 10. Test AIS CPA & TCPA Collision Detection
-    // Own boat at (42.55, -70.77) heading North (000) at 10 kn
-    // Target boat 1.0 nm North at (42.5667, -70.77) heading South (180) at 10 kn -> Head-on collision!
+    // 10. Test AIS CPA & TCPA Collision Detection (including antimeridian wrap)
     float cpa_dist = 0.0f, tcpa_sec = 0.0f;
     race_calc_cpa(42.55, -70.77, 10.0f, 0.0f,
                   42.5667, -70.77, 10.0f, 180.0f,
                   &cpa_dist, &tcpa_sec);
-    CHECK_NEAR(cpa_dist, 0.0f, 0.05f);     // Collision CPA ~ 0 nm
-    CHECK_NEAR(tcpa_sec, 180.0f, 10.0f);   // 1 nm at 20 kn closing speed = 3 min = 180s
+    CHECK_NEAR(cpa_dist, 0.0f, 0.05f);
+    CHECK_NEAR(tcpa_sec, 180.0f, 10.0f);
+
+    race_calc_cpa(0.0, 179.99, 10.0f, 90.0f,
+                  0.0, -179.99, 10.0f, 270.0f,
+                  &cpa_dist, &tcpa_sec);
+    CHECK_NEAR(cpa_dist, 0.0f, 0.05f);
+    CHECK(tcpa_sec > 0.0f && tcpa_sec < 300.0f);
 
     // 11. Test Line Pinging
     race_ping_start_pin(&session, 42.5510, -70.7750);
@@ -179,11 +235,29 @@ int main(void)
     CHECK_NEAR(session.course.start_pin.lat, 42.5510, 0.0001);
     CHECK_NEAR(session.course.start_boat.lon, -70.7690, 0.0001);
 
-    // 12. Test ORC and IRC Handicap Factors
+    // 12. Test ORC, IRC, and Portsmouth Handicap Calculators
     float irc_factor = race_calc_irc_factor(1.025f);
     CHECK_NEAR(irc_factor, 1.025f, 0.001f);
     float orc_factor = race_calc_orc_factor(600.0f, 12.0f);
     CHECK_NEAR(orc_factor, 1.0f, 0.05f);
+
+    race_set_scoring(&session, RACE_SCORING_PORTSMOUTH);
+    race_find_boat(&session, 368000001)->phrf = 900;  // Fast PY 900
+    race_find_boat(&session, 368000003)->phrf = 1200; // Slower PY 1200
+    race_recompute(&session, 2000000);
+    CHECK(isfinite(race_find_boat(&session, 368000003)->corrected_delta_s));
+
+    // 13. Test NaN and negative angle safety + Fleet full update
+    CHECK(race_calc_starboard_tack(-45.0f, 0.0f) == true);
+    CHECK(race_calc_starboard_tack(-765.0f, 0.0f) == true);
+    CHECK(race_calc_phrf_tod_delta(90, 120, NAN, 6.0f, 6.0f, 1.0f, 1.0f) == 0.0f);
+    for (uint32_t i = 0; i < RACE_MAX_FLEET + 5; i++) {
+        race_update_boat_telemetry(&eq, 368100000 + i, 0.01, 0.01, 5.0f, 0.0f, 511, 1000 + i);
+    }
+    CHECK(eq.fleet_count == RACE_MAX_FLEET);
+    CHECK(race_get_own_boat(&eq) != NULL); // Own boat was not evicted!
+    CHECK(race_add_boat(&eq, 368000001, "1", "OwnRenamed", "J/105", 90) == true); // Updating existing works when full
+    CHECK(race_add_boat(&eq, 0, "0", "Zero", "None", 100) == false); // mmsi 0 rejected
 
     printf("all race engine tests passed!\n");
     return 0;

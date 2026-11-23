@@ -53,6 +53,7 @@ typedef struct {
 
 typedef struct {
     char name[RACE_NAME_MAX];
+    bool has_start_line;
     race_mark_t start_pin;     // Left end of start line (facing upwind)
     race_mark_t start_boat;    // Right end / Race Committee boat
     race_mark_t marks[RACE_MAX_MARKS];
@@ -65,15 +66,18 @@ typedef struct {
     char sail_no[16];
     char name[24];
     char boat_model[20];       // e.g. "J/105", "J/24", "C&C 35"
-    int16_t phrf;              // PHRF rating in sec/nm (e.g. 90, 168)
+    int16_t phrf;              // PHRF rating in sec/nm (or Portsmouth Yardstick e.g. 900)
     float tcf;                 // Time Correction Factor (e.g. 0.950)
 
     // Dynamic telemetry (from AIS or telemetry stream)
     double lat, lon;
     float sog_kn;
+    float stw_kn;              // Optional Speed Through Water (from $VHW)
     float cog_deg;
     uint16_t heading;
     bool has_pos;
+    bool has_heading;
+    bool has_stw;
     bool is_own_ship;
     int64_t last_heard_us;
 
@@ -113,6 +117,7 @@ typedef struct {
     float tws_kn;              // True Wind Speed (knots)
     float twd_median_deg;      // Running median TWD for shift calculation
     float twd_shift_deg;       // Current shift relative to median (+ lift, - header)
+    bool has_twd_median;
 
     // Current & Tidal Stream (Set & Drift)
     float set_deg;             // Direction tidal current is setting towards (0-360 deg true)
@@ -157,12 +162,14 @@ bool race_advance_mark(race_session_t *r);
 
 // Fleet management
 bool race_add_boat(race_session_t *r, uint32_t mmsi, const char *sail_no, const char *name, const char *boat_model, int16_t phrf);
+void race_set_boat_tcf(race_session_t *r, uint32_t mmsi, float tcf);
 void race_set_own_mmsi(race_session_t *r, uint32_t mmsi);
 race_boat_t *race_find_boat(race_session_t *r, uint32_t mmsi);
 const race_boat_t *race_get_own_boat(const race_session_t *r);
 
-// Telemetry update: update a boat's position, speed, and course
+// Telemetry update: update a boat's position, speed, and course (heading 511 = unavailable)
 void race_update_boat_telemetry(race_session_t *r, uint32_t mmsi, double lat, double lon, float sog_kn, float cog_deg, uint16_t heading, int64_t now_us);
+void race_update_own_stw(race_session_t *r, float stw_kn);
 
 // Wind update
 void race_set_wind(race_session_t *r, float twd_deg, float tws_kn);

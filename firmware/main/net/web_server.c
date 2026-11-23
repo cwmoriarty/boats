@@ -28,6 +28,7 @@
 #include "log_save.h"
 #include "map_store.h"
 #include "nmea_client.h"
+#include "race_mgr.h"
 #include "rx_stats.h"
 #include "sdr_probe.h"
 #include "settings.h"
@@ -45,8 +46,9 @@ extern const char index_html_end[] asm("_binary_index_html_end");
 
 static esp_err_t send_json(httpd_req_t *req, cJSON *root)
 {
-    char *s = cJSON_PrintUnformatted(root);
+    char *s = root ? cJSON_PrintUnformatted(root) : NULL;
     cJSON_Delete(root);
+    if (!s) return httpd_resp_send_500(req);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     esp_err_t r = httpd_resp_sendstr(req, s);
@@ -340,9 +342,9 @@ static esp_err_t status_get(httpd_req_t *req)
     cJSON_AddNumberToObject(bj, "last_ok_s", as.last_ok_us ? (now_us - as.last_ok_us) / 1000000 : -1);
 
     // Safety broadcasts (AIS type 14), newest first.
-    static safety_msg_t msgs[SAFETY_MSG_MAX];
-    int nmsgs = vessel_db_safety_msgs(msgs, SAFETY_MSG_MAX);
     cJSON *safety = cJSON_AddArrayToObject(o, "safety");
+    safety_msg_t *msgs = malloc(SAFETY_MSG_MAX * sizeof(*msgs));
+    int nmsgs = msgs ? vessel_db_safety_msgs(msgs, SAFETY_MSG_MAX) : 0;
     for (int i = 0; i < nmsgs; i++) {
         const safety_msg_t *m = &msgs[i];
         cJSON *mj = cJSON_CreateObject();
@@ -363,6 +365,7 @@ static esp_err_t status_get(httpd_req_t *req)
         cJSON_AddNumberToObject(mj, "age_s", (now_us - m->last_us) / 1000000);
         cJSON_AddItemToArray(safety, mj);
     }
+    free(msgs);
 
     vc_stats_t vc;
     cJSON *cachej = cJSON_AddObjectToObject(o, "vessel_cache");
@@ -552,6 +555,10 @@ static esp_err_t zip_post(httpd_req_t *req, map_upload_kind_t kind)
     if (!u) return send_error(req, "500 Internal Server Error", msg);
 
     char *buf = malloc(UPLOAD_CHUNK);
+    if (!buf) {
+        map_upload_abort(u);
+        return send_error(req, "500 Internal Server Error", "out of memory");
+    }
     int remaining = req->content_len;
     esp_err_t err = ESP_OK;
     while (remaining > 0) {
@@ -958,11 +965,37 @@ static esp_err_t guarded(httpd_req_t *req)
     return ((const httpd_uri_t *)req->user_ctx)->handler(req);
 }
 
+static esp_err_t race_get(httpd_req_t *req)
+{
+    cJSON *o = race_mgr_to_json();
+    if (!o) return httpd_resp_send_500(req);
+    return send_json(req, o);
+}
+
+static esp_err_t ping_line_get(httpd_req_t *req)
+{
+    char q[128] = "";
+    char end[16] = "pin";
+    char slat[24] = "", slon[24] = "";
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) {
+        httpd_query_key_value(q, "end", end, sizeof(end));
+        httpd_query_key_value(q, "lat", slat, sizeof(slat));
+        httpd_query_key_value(q, "lon", slon, sizeof(slon));
+    }
+    bool has_coords = (slat[0] && slon[0]);
+    double lat = has_coords ? strtod(slat, NULL) : 0.0;
+    double lon = has_coords ? strtod(slon, NULL) : 0.0;
+    if (!race_mgr_ping_line(end, lat, lon, !has_coords)) {
+        return send_error(req, "400 Bad Request", "no valid coordinates or own-ship fix to ping line");
+    }
+    return race_get(req);
+}
+
 void web_server_start(void)
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.stack_size = 8192;
-    cfg.max_uri_handlers = 24;
+    cfg.max_uri_handlers = 32;
     cfg.lru_purge_enable = true;
     cfg.recv_wait_timeout = 30;
     cfg.send_wait_timeout = 30;
@@ -981,6 +1014,8 @@ void web_server_start(void)
         {.uri = "/api/status", .method = HTTP_GET, .handler = status_get},
         {.uri = "/api/vessels", .method = HTTP_GET, .handler = vessels_get},
         {.uri = "/api/vessels/forget", .method = HTTP_POST, .handler = vessels_forget_post},
+        {.uri = "/api/race", .method = HTTP_GET, .handler = race_get},
+        {.uri = "/api/ping_line", .method = HTTP_GET, .handler = ping_line_get},
         {.uri = "/api/map", .method = HTTP_POST, .handler = map_post},
         {.uri = "/api/flags", .method = HTTP_POST, .handler = flags_post},
         {.uri = "/api/coprocessor", .method = HTTP_POST, .handler = coprocessor_post},

@@ -243,9 +243,17 @@ static void evict(entry_t *e)
 
 static void install(const result_t *r)
 {
+    if (!s_cache) {
+        free((void *)r->dsc.data);
+        return;
+    }
     entry_t *slot = NULL;
-    for (int i = 0; i < CACHE_TILES && !slot; i++) {
-        if (!s_cache[i].valid) slot = &s_cache[i];
+    for (int i = 0; i < CACHE_TILES; i++) {
+        if (s_cache[i].valid && key_eq(s_cache[i].key, r->key)) {
+            slot = &s_cache[i];
+            break;
+        }
+        if (!s_cache[i].valid && !slot) slot = &s_cache[i];
     }
     // Otherwise the least recently used, but never one the current frame is showing.
     if (!slot) {
@@ -364,6 +372,10 @@ void map_tiles_init(void)
     s_pack_lock = xSemaphoreCreateMutex();
     map_store_on_replace(release_packs);
     s_cache = heap_caps_calloc(CACHE_TILES, sizeof(entry_t), MALLOC_CAP_SPIRAM);
+    if (!s_cache || !s_lock || !s_pack_lock) {
+        s_state = MAP_TILES_ERROR;
+        return;
+    }
     xTaskCreatePinnedToCore(loader_task, "map_tiles", 5120, NULL, 2, &s_task, 1);
     map_tiles_reload();
 }

@@ -102,11 +102,11 @@ static void graph_draw_cb(lv_event_t *e)
         snprintf(buf, sizeof(buf), "%d", (int)h);
         text_at(layer, buf, a.x1 - AXIS_LEFT / 2 - 2, (int32_t)y - 9, &lv_font_montserrat_16, UI_COLOR_MUTED);
     }
-    // Vertical grid every 6 hours of local time.
-    for (time_t t = s_t0 - s_t0 % 3600 + 3600; t < s_t1; t += 3600) {
+    // Vertical grid every 6 hours of local time (step in 30-min increments so half-hour TZs work).
+    for (time_t t = s_t0 - s_t0 % 1800 + 1800; t < s_t1; t += 1800) {
         struct tm tm;
         localtime_r(&t, &tm);
-        if (tm.tm_hour % 6) continue;
+        if (tm.tm_min != 0 || tm.tm_hour % 6) continue;
         float x = px_x(&a, t);
         line(layer, x, a.y1, x, a.y2, UI_COLOR_PANEL, 1, LV_OPA_COVER);
         if (x > a.x2 - 30) continue; // label would hang off the end
@@ -124,8 +124,11 @@ static void graph_draw_cb(lv_event_t *e)
         const tide_sample_t *p = &s_samples[i - 1], *q = &s_samples[i];
         if (q->t < s_t0 || p->t > s_t1) continue;
         float x1 = px_x(&a, p->t), y1 = px_y(&a, p->height_ft), x2 = px_x(&a, q->t), y2 = px_y(&a, q->height_ft);
-        x1 = fmaxf(x1, a.x1);
-        x2 = fminf(x2, a.x2);
+        float dx = x2 - x1;
+        if (dx > 0.0f) {
+            if (x1 < a.x1) { y1 += (y2 - y1) * ((a.x1 - x1) / dx); x1 = a.x1; }
+            if (x2 > a.x2) { y2 -= (y2 - y1) * ((x2 - a.x2) / dx); x2 = a.x2; }
+        }
         bool past = q->t <= now;
         fill.opa = past ? LV_OPA_10 : LV_OPA_20;
         fill.p[0] = (lv_point_precise_t){x1, y1};

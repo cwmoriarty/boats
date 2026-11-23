@@ -50,7 +50,10 @@ double sun_elevation(double lat, double lon, time_t t)
     double T = (jd - 2451545.0) / 36525.0;
     double gmst = norm360(280.46061837 + 360.98564736629 * (jd - 2451545.0) + 0.000387933 * T * T);
     double ha = (gmst + lon - ra) * DEG;
-    return asin(sin(lat * DEG) * sin(dec * DEG) + cos(lat * DEG) * cos(dec * DEG) * cos(ha)) / DEG;
+    double sin_alt = sin(lat * DEG) * sin(dec * DEG) + cos(lat * DEG) * cos(dec * DEG) * cos(ha);
+    if (sin_alt > 1.0) sin_alt = 1.0;
+    if (sin_alt < -1.0) sin_alt = -1.0;
+    return asin(sin_alt) / DEG;
 }
 
 bool sun_is_up(double lat, double lon, time_t t)
