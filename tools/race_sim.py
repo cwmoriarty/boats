@@ -16,7 +16,7 @@ Usage:
 """
 
 import argparse
-from collections import OrderedDict
+from collections import OrderedDict, deque
 import datetime
 import http.server
 import json
@@ -44,14 +44,15 @@ METERS_PER_NM = 1852.0
 def geo_distance_nm(lat1, lon1, lat2, lon2):
     p1, p2 = math.radians(lat1), math.radians(lat2)
     dlat = math.radians(lat2 - lat1)
-    dlon = math.radians(lon2 - lon1)
+    dlon = math.radians(((lon2 - lon1 + 540.0) % 360.0) - 180.0)
     a = math.sin(dlat / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlon / 2.0) ** 2
+    a = max(0.0, min(1.0, a))
     return 2.0 * EARTH_RADIUS_NM * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
 
 
 def geo_bearing_deg(lat1, lon1, lat2, lon2):
     p1, p2 = math.radians(lat1), math.radians(lat2)
-    dlon = math.radians(lon2 - lon1)
+    dlon = math.radians(((lon2 - lon1 + 540.0) % 360.0) - 180.0)
     y = math.sin(dlon) * math.cos(p2)
     x = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dlon)
     b = math.degrees(math.atan2(y, x))
@@ -63,10 +64,12 @@ def geo_project(lat, lon, brg_deg, dist_nm):
     l1 = math.radians(lon)
     brg = math.radians(brg_deg)
     d = dist_nm / EARTH_RADIUS_NM
-    p2 = math.asin(math.sin(p1) * math.cos(d) + math.cos(p1) * math.sin(d) * math.cos(brg))
+    sin_p2 = max(-1.0, min(1.0, math.sin(p1) * math.cos(d) + math.cos(p1) * math.sin(d) * math.cos(brg)))
+    p2 = math.asin(sin_p2)
     l2 = l1 + math.atan2(math.sin(brg) * math.sin(d) * math.cos(p1),
                          math.cos(d) - math.sin(p1) * math.sin(p2))
-    return math.degrees(p2), math.degrees(l2)
+    lon_deg = ((math.degrees(l2) + 180.0) % 360.0) - 180.0
+    return math.degrees(p2), lon_deg
 
 
 # ---------------------------------------------------------------------------
@@ -193,8 +196,9 @@ class SimulatedBoat:
             diff_rad = math.radians(self.cog - brg_to_mark)
             self.vmc = self.sog * math.cos(diff_rad)
             self.starboard_tack = ((self.cog - twd + 360.0) % 360.0 >= 180.0)
-            # Advance dead reckoning if over 1.0s elapsed since last live packet
-            if time.time() - getattr(self, "last_heard", time.time()) > 1.0 and self.sog > 0.1:
+            # Advance dead reckoning briefly between live packets (cap at 60s so stale targets stop drifting)
+            age = time.time() - getattr(self, "last_heard", time.time())
+            if 1.0 < age < 60.0 and self.sog > 0.1:
                 dist_step_nm = self.sog * (dt / 3600.0)
                 self.lat, self.lon = geo_project(self.lat, self.lon, self.cog, dist_step_nm)
             return
@@ -211,7 +215,7 @@ class SimulatedBoat:
             else:
                 self.heading = (twd + target_twa + 360.0) % 360.0
 
-            cross_bearing = (geo_bearing_deg(self.lat, self.lon, target_lat, target_lon) - twd + 540) % 360 - 180
+            cross_bearing = (brg_to_mark - twd + 540.0) % 360.0 - 180.0
             if (self.starboard_tack and cross_bearing > 30.0) or (not self.starboard_tack and cross_bearing < -30.0):
                 self.starboard_tack = not self.starboard_tack
         else:
@@ -222,14 +226,17 @@ class SimulatedBoat:
             else:
                 self.heading = (twd + target_twa + 360.0) % 360.0
 
-            cross_bearing = (geo_bearing_deg(self.lat, self.lon, target_lat, target_lon) - twd + 540) % 360 - 180
+            # Measure mark bearing relative to downwind axis (twd + 180)
+            downwind_axis = (twd + 180.0) % 360.0
+            cross_bearing = (brg_to_mark - downwind_axis + 540.0) % 360.0 - 180.0
             if (self.starboard_tack and cross_bearing < -35.0) or (not self.starboard_tack and cross_bearing > 35.0):
                 self.starboard_tack = not self.starboard_tack
 
-        # Small leeway and speed noise
-        leeway = 3.0 if self.starboard_tack else -3.0
+        # Leeway pushes the boat to leeward (port on starboard tack, starboard on port tack)
+        leeway = -3.0 if self.starboard_tack else 3.0
         self.cog = (self.heading + leeway + 360.0) % 360.0
-        self.sog = target_spd * random.uniform(0.97, 1.03)
+        self.stw = target_spd * random.uniform(0.97, 1.03)
+        self.sog = self.stw
 
         # Move boat
         dist_step_nm = self.sog * (dt / 3600.0)
@@ -251,18 +258,18 @@ class SimulatedBoat:
         return nmea_sentences(payload, fill, talker=talker)
 
     def encode_ais_static(self):
-        """Generate Type 24 (Class B static data report)."""
+        """Generate Type 24 (Class B static data report, ITU-R M.1371-5 compliant 168-bit Part B)."""
         talker = "AIVDO" if self.is_own_ship else "AIVDM"
-        # Part A: Name
+        # Part A: Name (168 bits)
         b_a = Bits().u(24, 6).u(0, 2).u(self.mmsi, 30).u(0, 2)
         b_a.text(self.name, 20).u(0, 8)
         payload_a, fill_a = b_a.armour()
         out = nmea_sentences(payload_a, fill_a, talker=talker)
 
-        # Part B: Vessel type & dimensions
+        # Part B: Vessel type, 7-char Vendor ID, 7-char Callsign, dimensions (168 bits)
         b_b = Bits().u(24, 6).u(0, 2).u(self.mmsi, 30).u(1, 2)
         b_b.u(36, 8)  # Sailing vessel
-        b_b.text("USA", 3).text(self.sail_no, 4)
+        b_b.text("SAILSIM", 7).text(self.sail_no, 7)
         b_b.u(8, 9).u(2, 9).u(2, 6).u(2, 6).u(0, 6)
         payload_b, fill_b = b_b.armour()
         out.extend(nmea_sentences(payload_b, fill_b, talker=talker))
@@ -283,6 +290,13 @@ VENUES = {
         "center_lon": -70.7710,
         "twd": 10.0,
         "tws": 14.0,
+        "tide": (132.0, 0.8),
+        "mark_names": {
+            "pin": "Pin Gales",
+            "rc": "RC Gales",
+            "windward": "House Island",
+            "leeward": "Gales Ledge Gate",
+        },
         "marks": {
             "pin": [42.5535, -70.7745],
             "rc": [42.5535, -70.7685],
@@ -306,6 +320,13 @@ VENUES = {
         "center_lon": -71.3550,
         "twd": 20.0,
         "tws": 16.0,
+        "tide": (205.0, 1.1),
+        "mark_names": {
+            "pin": "Pin Brenton",
+            "rc": "RC Brenton",
+            "windward": "Rose Island",
+            "leeward": "Brenton Cove",
+        },
         "marks": {
             "pin": [41.4680, -71.3650],
             "rc": [41.4680, -71.3580],
@@ -324,6 +345,8 @@ VENUES = {
 
 
 TRACK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "race_track.nmea")
+MAX_LIVE_FLEET = 48
+LIVE_STALE_SEC = 300.0
 
 
 class RaceSim:
@@ -331,7 +354,7 @@ class RaceSim:
         self.clients = []
         self.lock = threading.RLock()
         self.wind_shift_t = 0.0
-        self.wind_history = []
+        self.wind_history = deque(maxlen=180)
         self.twd_median = None
         self.twd_shift = 0.0
         self.last_wind_history_t = 0.0
@@ -345,20 +368,29 @@ class RaceSim:
         self.port_layline_brg = 0.0
         self.stbd_layline_brg = 0.0
         self.countdown_rem = 300
+        self.countdown_acc = 0.0
         self.countdown_active = True
         self.recording = False
+        self.track_fh = None
         self.replaying = False
         self.replay_speed = 1
         self.replay_frames = []
         self.replay_idx = 0
+        self.venue_mmsis = set()
         self.set_venue(venue, center_lat, center_lon)
 
     def set_venue(self, venue_id, center_lat=None, center_lon=None):
         with self.lock:
             if venue_id not in VENUES:
                 venue_id = "manchester"
+            self.replaying = False
+            self.wind_history.clear()
             self.venue_id = venue_id
             v = VENUES[venue_id]
+            custom_center = (
+                center_lat is not None and center_lon is not None
+                and geo_distance_nm(center_lat, center_lon, v["center_lat"], v["center_lon"]) > 10.0
+            )
             self.center_lat = center_lat if center_lat is not None else v["center_lat"]
             self.center_lon = center_lon if center_lon is not None else v["center_lon"]
             self.base_twd = v["twd"]
@@ -366,16 +398,24 @@ class RaceSim:
             self.twd_median = v["twd"]
             self.twd_shift = 0.0
             self.tws = v["tws"]
+            self.set_deg, self.drift_kn = v.get("tide", (135.0, 0.8))
             self.current_leg = "windward"
-            self.pin_lat, self.pin_lon = v["marks"]["pin"]
-            self.rc_lat, self.rc_lon = v["marks"]["rc"]
-            self.windward_lat, self.windward_lon = v["marks"]["windward"]
-            self.leeward_lat, self.leeward_lon = v["marks"]["leeward"]
+            if custom_center:
+                self.pin_lat, self.pin_lon = geo_project(self.center_lat, self.center_lon, 270.0, 0.12)
+                self.rc_lat, self.rc_lon = geo_project(self.center_lat, self.center_lon, 90.0, 0.12)
+                self.windward_lat, self.windward_lon = geo_project(self.center_lat, self.center_lon, self.twd, 1.2)
+                self.leeward_lat, self.leeward_lon = geo_project(self.center_lat, self.center_lon, (self.twd + 180.0) % 360.0, 0.8)
+            else:
+                self.pin_lat, self.pin_lon = v["marks"]["pin"]
+                self.rc_lat, self.rc_lon = v["marks"]["rc"]
+                self.windward_lat, self.windward_lon = v["marks"]["windward"]
+                self.leeward_lat, self.leeward_lon = v["marks"]["leeward"]
             self.target_lat = self.windward_lat
             self.target_lon = self.windward_lon
 
             p0_lat, p0_lon = geo_project(self.center_lat, self.center_lon, 180.0, 0.05)
             self.fleet = []
+            self.venue_mmsis = set()
             for b in v["boats"]:
                 b_lat, b_lon = geo_project(p0_lat, p0_lon, b["offset"][0], b["offset"][1])
                 boat = SimulatedBoat(
@@ -383,6 +423,7 @@ class RaceSim:
                     b["polar_up"], b["polar_dn"], b_lat, b_lon, is_own_ship=b["own"]
                 )
                 self.fleet.append(boat)
+                self.venue_mmsis.add(b["mmsi"])
 
     def set_user_gps(self, lat, lon, sog=None, cog=None, heading=None):
         with self.lock:
@@ -462,6 +503,18 @@ class RaceSim:
                 target.is_live = True
             else:
                 if lat is not None and lon is not None:
+                    if len(self.fleet) >= MAX_LIVE_FLEET:
+                        # Evict oldest non-venue live target
+                        evict_idx = None
+                        oldest_t = float("inf")
+                        for idx, b in enumerate(self.fleet):
+                            if not b.is_own_ship and b.mmsi not in self.venue_mmsis and b.last_heard < oldest_t:
+                                oldest_t = b.last_heard
+                                evict_idx = idx
+                        if evict_idx is not None:
+                            self.fleet.pop(evict_idx)
+                        else:
+                            return
                     boat_name = name or f"AIS-{mmsi % 10000}"
                     sail_no = f"MMSI {mmsi}"
                     new_boat = SimulatedBoat(
@@ -498,6 +551,13 @@ class RaceSim:
                     for line in frame:
                         decoder.parse_nmea(line)
 
+            # Prune stale non-venue live AIS targets
+            now = time.time()
+            self.fleet = [
+                b for b in self.fleet
+                if b.is_own_ship or b.mmsi in self.venue_mmsis or (now - b.last_heard) < LIVE_STALE_SEC
+            ]
+
             # Oscillate wind by +/- 8 degrees over 90s cycles
             self.wind_shift_t += dt
             base = getattr(self, "base_twd", 0.0)
@@ -511,12 +571,9 @@ class RaceSim:
                 self.twd_median = (self.twd_median + diff * 0.02 + 360.0) % 360.0
             self.twd_shift = (self.twd - self.twd_median + 540.0) % 360.0 - 180.0
 
-            now = time.time()
             if now - self.last_wind_history_t >= 5.0:
                 self.last_wind_history_t = now
                 self.wind_history.append({"t": int(now), "shift": round(self.twd_shift, 1)})
-                if len(self.wind_history) > 180:
-                    self.wind_history.pop(0)
 
             upwind = (self.current_leg == "windward")
             for b in self.fleet:
@@ -536,17 +593,26 @@ class RaceSim:
                     self.target_lon = self.windward_lon
 
             if self.countdown_active and self.countdown_rem > 0:
-                self.countdown_rem = max(0, self.countdown_rem - int(dt))
+                self.countdown_acc += max(0.0, float(dt))
+                whole = int(self.countdown_acc)
+                if whole > 0:
+                    self.countdown_acc -= whole
+                    self.countdown_rem = max(0, self.countdown_rem - whole)
 
-            # Polars, Laylines, & CPA
+            # Polars, Laylines, Tidal Current & CPA
             twa = abs((own.cog - self.twd + 540.0) % 360.0 - 180.0)
             self.target_sog = calc_target_speed(self.tws, twa)
             self.opt_upwind_twa = max(38.0, 44.5 - (self.tws * 0.22))
             self.opt_downwind_twa = min(165.0, 142.0 + (self.tws * 0.75))
             self.polar_perf_pct = (own.sog / max(self.target_sog, 0.5)) * 100.0
 
-            self.set_deg, self.drift_kn = 0.0, 0.0
-            port_lay, stbd_lay = calc_laylines(self.target_lat, self.target_lon, self.twd, self.opt_upwind_twa)
+            v_tide = VENUES.get(self.venue_id, VENUES["manchester"]).get("tide", (135.0, 0.8))
+            base_set, base_drift = v_tide
+            self.set_deg = (base_set + 6.0 * math.sin(self.wind_shift_t / 60.0)) % 360.0
+            self.drift_kn = max(0.1, base_drift + 0.15 * math.cos(self.wind_shift_t / 45.0))
+
+            lay_twa = self.opt_upwind_twa if self.current_leg == "windward" else self.opt_downwind_twa
+            port_lay, stbd_lay = calc_laylines(self.target_lat, self.target_lon, self.twd, lay_twa)
             self.port_layline_brg = port_lay
             self.stbd_layline_brg = stbd_lay
 
@@ -581,11 +647,11 @@ class RaceSim:
                 else:
                     b.status = "TIE"
 
-                # CPA & TCPA collision detection
+                # CPA & TCPA collision detection (include tcpa == 0 when already within hazard radius)
                 cpa_dist, tcpa_sec = calc_cpa(own.lat, own.lon, own.sog, own.cog, b.lat, b.lon, b.sog, b.cog)
                 b.cpa_nm = round(cpa_dist, 2)
                 b.tcpa_s = round(tcpa_sec, 0)
-                b.is_collision_hazard = bool(cpa_dist < 0.25 and 0 < tcpa_sec < 900)
+                b.is_collision_hazard = bool(cpa_dist < 0.25 and 0 <= tcpa_sec < 900)
 
             # Fleet ranking: ascending corrected_delta_s (lowest/negative = leading)
             ranked = sorted(self.fleet, key=lambda x: x.corrected_delta_s)
@@ -594,28 +660,37 @@ class RaceSim:
 
     def start_recording(self):
         with self.lock:
+            self.stop_recording()
+            self.track_fh = open(TRACK_FILE, "w", encoding="ascii")
+            self.track_fh.write(f"#NMEA_TRACK_V1 {int(time.time())}\n")
+            self.track_fh.flush()
             self.recording = True
-            with open(TRACK_FILE, "w", encoding="ascii") as f:
-                f.write(f"#NMEA_TRACK_V1 {int(time.time())}\n")
 
     def stop_recording(self):
         with self.lock:
             self.recording = False
+            if self.track_fh is not None:
+                try:
+                    self.track_fh.close()
+                except Exception:
+                    pass
+                self.track_fh = None
 
     def record_frame(self, sentences):
         with self.lock:
-            if not self.recording or not sentences:
+            if not self.recording or not sentences or self.track_fh is None:
                 return
             try:
-                with open(TRACK_FILE, "a", encoding="ascii") as f:
-                    f.write(f"#TICK {int(time.time())}\n")
-                    for s in sentences:
-                        f.write(s + "\n")
+                self.track_fh.write(f"#TICK {int(time.time())}\n")
+                for s in sentences:
+                    self.track_fh.write(s + "\n")
+                self.track_fh.flush()
             except Exception:
-                pass
+                self.stop_recording()
 
     def start_replay(self, speed=1):
         with self.lock:
+            self.stop_recording()
             if not os.path.exists(TRACK_FILE):
                 return False, "no track recorded yet"
             frames = []
@@ -646,7 +721,7 @@ class RaceSim:
         with self.lock:
             self.replaying = False
             for b in self.fleet:
-                if b.mmsi >= 368000001 and b.mmsi <= 368999999:
+                if b.mmsi in self.venue_mmsis:
                     b.is_live = False
 
     def set_replay_speed(self, speed):
@@ -665,12 +740,12 @@ class RaceSim:
             }
 
     def encode_aton_mark(self):
-        """Broadcast Windward mark as an AIS Aid-to-Navigation (Type 21)."""
+        """Broadcast Windward mark as an AIS Aid-to-Navigation (Type 21, 272-bit compliant)."""
         b = Bits().u(21, 6).u(0, 2).u(993680001, 30).u(20, 5)  # Cardinal buoy
         b.text("WINDWARD MARK", 20).u(1, 1)
         b.s(round(self.windward_lon * 600000), 28).s(round(self.windward_lat * 600000), 27)
-        b.u(2, 9).u(2, 9).u(2, 6).u(2, 6).u(0, 6)
-        b.u(int(time.time()) % 60, 6).u(0, 1).u(0, 1).u(0, 1).u(0, 1).u(0, 1)
+        b.u(2, 9).u(2, 9).u(2, 6).u(2, 6).u(1, 4)  # Dim A,B,C,D + 4-bit EPFD (GPS=1)
+        b.u(int(time.time()) % 60, 6).u(0, 1).u(0, 8).u(0, 1).u(0, 1).u(0, 1).u(0, 1)  # 272 bits
         payload, fill = b.armour()
         return nmea_sentences(payload, fill, talker="AIVDM")
 
@@ -691,7 +766,7 @@ class RaceSim:
         with self.lock:
             twd, tws = self.twd, self.tws
             fleet_snap = sorted(self.fleet, key=lambda x: x.rank)
-        os.system('clear' if os.name == 'posix' else 'cls')
+        sys.stdout.write("\x1b[2J\x1b[H")
         print("=" * 80)
         print(f"  SAILING RACE HANDICAP MONITOR & TRACKER  |  Wind: {twd:03.0f}° @ {tws:.1f} kn")
         print("=" * 80)
@@ -718,6 +793,9 @@ class RaceSim:
     def get_state_json(self):
         with self.lock:
             v = VENUES.get(self.venue_id, VENUES["manchester"])
+            mnames = v.get("mark_names", {})
+            ww_name = mnames.get("windward", "Windward")
+            lw_name = mnames.get("leeward", "Leeward")
             return {
                 "venue": self.venue_id,
                 "venue_name": v["name"],
@@ -739,7 +817,7 @@ class RaceSim:
                 },
                 "current": {
                     "set": round(self.set_deg, 1),
-                    "drift": round(self.drift_kn, 1),
+                    "drift": round(self.drift_kn, 2),
                 },
                 "polars": {
                     "target_sog": round(self.target_sog, 1),
@@ -752,11 +830,11 @@ class RaceSim:
                     "starboard": round(self.stbd_layline_brg, 1),
                 },
                 "course": {
-                    "pin": {"name": "Pin End", "lat": self.pin_lat, "lon": self.pin_lon},
-                    "rc": {"name": "RC Boat", "lat": self.rc_lat, "lon": self.rc_lon},
-                    "windward": {"name": v.get("mark_names", {}).get("windward", "Windward"), "lat": self.windward_lat, "lon": self.windward_lon},
-                    "leeward": {"name": v.get("mark_names", {}).get("leeward", "Leeward"), "lat": self.leeward_lat, "lon": self.leeward_lon},
-                    "active_target": {"name": "Windward" if self.current_leg == "windward" else "Leeward", "lat": self.target_lat, "lon": self.target_lon},
+                    "pin": {"name": mnames.get("pin", "Pin End"), "lat": self.pin_lat, "lon": self.pin_lon},
+                    "rc": {"name": mnames.get("rc", "RC Boat"), "lat": self.rc_lat, "lon": self.rc_lon},
+                    "windward": {"name": ww_name, "lat": self.windward_lat, "lon": self.windward_lon},
+                    "leeward": {"name": lw_name, "lat": self.leeward_lat, "lon": self.leeward_lon},
+                    "active_target": {"name": ww_name if self.current_leg == "windward" else lw_name, "lat": self.target_lat, "lon": self.target_lon},
                     "leg": self.current_leg,
                 },
                 "fleet": [
@@ -796,8 +874,27 @@ class RaceSim:
 sim_instance = None
 sim_decoder = None
 CHART_CACHE = OrderedDict()
+CHART_NEG_CACHE = {}
+CHART_INFLIGHT = {}
 CHART_CACHE_LOCK = threading.Lock()
 CHART_CACHE_MAX = 128
+CHART_NEG_TTL_S = 15.0
+CHART_MAX_BYTES = 2 * 1024 * 1024
+
+
+def _normalize_bbox(raw_bbox):
+    parts = [p.strip() for p in str(raw_bbox).split(",")]
+    if len(parts) != 4:
+        return None
+    try:
+        vals = [float(p) for p in parts]
+    except ValueError:
+        return None
+    if any(not math.isfinite(v) or abs(v) > 25000000.0 for v in vals):
+        return None
+    if vals[0] >= vals[2] or vals[1] >= vals[3]:
+        return None
+    return ",".join(str(int(round(v))) for v in vals)
 
 
 def _chart_cache_get(key):
@@ -805,23 +902,41 @@ def _chart_cache_get(key):
         val = CHART_CACHE.get(key)
         if val is not None:
             CHART_CACHE.move_to_end(key)
-        return val
+            return True, val
+        neg_ts = CHART_NEG_CACHE.get(key)
+        if neg_ts is not None:
+            if time.monotonic() - neg_ts < CHART_NEG_TTL_S:
+                return True, None
+            del CHART_NEG_CACHE[key]
+        return False, None
 
 
 def _chart_cache_put(key, val):
     with CHART_CACHE_LOCK:
+        if val is None:
+            CHART_NEG_CACHE[key] = time.monotonic()
+            if len(CHART_NEG_CACHE) > 256:
+                now = time.monotonic()
+                expired = [k for k, ts in CHART_NEG_CACHE.items() if now - ts >= CHART_NEG_TTL_S]
+                for k in expired:
+                    del CHART_NEG_CACHE[k]
+            return
+        CHART_NEG_CACHE.pop(key, None)
         CHART_CACHE[key] = val
         CHART_CACHE.move_to_end(key)
         while len(CHART_CACHE) > CHART_CACHE_MAX:
             CHART_CACHE.popitem(last=False)
 
 
-def fetch_nautical_chart(bbox, width=512, height=512):
-    cache_key = f"{bbox}_{width}_{height}"
-    png_data = _chart_cache_get(cache_key)
-    if png_data:
-        return png_data
-
+def _fetch_wms_upstream(bbox, width, height):
+    qs_export = urllib.parse.urlencode({
+        "bbox": bbox,
+        "bboxSR": "3857",
+        "imageSR": "3857",
+        "size": f"{width},{height}",
+        "format": "png",
+        "f": "image",
+    })
     # Tier 1: NOAA MaritimeChartService ENC WMS (US waters)
     try:
         params = {
@@ -837,59 +952,95 @@ def fetch_nautical_chart(bbox, width=512, height=512):
             "TRANSPARENT": "FALSE"
         }
         wms_url = "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/WMSServer?" + urllib.parse.urlencode(params)
-        req = urllib.request.Request(wms_url, headers={"User-Agent": "Mozilla/5.0 MarineTactics/2.0"})
+        req = urllib.request.Request(wms_url, headers={"User-Agent": "Mozilla/5.0 SailSight/2.0"})
         with urllib.request.urlopen(req, timeout=4) as resp:
-            res = resp.read()
-            if res.startswith(b"\x89PNG") and len(res) > 2048:
-                _chart_cache_put(cache_key, res)
+            res = resp.read(CHART_MAX_BYTES + 1)
+            if len(res) <= CHART_MAX_BYTES and res.startswith(b"\x89PNG") and len(res) > 2048:
                 return res
     except Exception:
         pass
 
     # Tier 2: NOAA ENC ArcGIS MapServer Export
     try:
-        url2 = f"https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/export?bbox={bbox}&bboxSR=3857&imageSR=3857&size={width},{height}&format=png&f=image"
-        req = urllib.request.Request(url2, headers={"User-Agent": "Mozilla/5.0 MarineTactics/2.0"})
+        url2 = "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/export?" + qs_export
+        req = urllib.request.Request(url2, headers={"User-Agent": "Mozilla/5.0 SailSight/2.0"})
         with urllib.request.urlopen(req, timeout=4) as resp:
-            res = resp.read()
-            if res.startswith(b"\x89PNG") and len(res) > 2048:
-                _chart_cache_put(cache_key, res)
+            res = resp.read(CHART_MAX_BYTES + 1)
+            if len(res) <= CHART_MAX_BYTES and res.startswith(b"\x89PNG") and len(res) > 2048:
                 return res
     except Exception:
         pass
 
     # Tier 3: Esri World Ocean Basemap (Global oceans, depth soundings, bathymetry worldwide)
     try:
-        url3 = f"https://services.arcgisonline.com/arcgis/rest/services/Ocean/World_Ocean_Base/MapServer/export?bbox={bbox}&bboxSR=3857&imageSR=3857&size={width},{height}&format=png&f=image"
-        req = urllib.request.Request(url3, headers={"User-Agent": "Mozilla/5.0 MarineTactics/2.0"})
+        url3 = "https://services.arcgisonline.com/arcgis/rest/services/Ocean/World_Ocean_Base/MapServer/export?" + qs_export
+        req = urllib.request.Request(url3, headers={"User-Agent": "Mozilla/5.0 SailSight/2.0"})
         with urllib.request.urlopen(req, timeout=4) as resp:
-            res = resp.read()
-            if res.startswith(b"\x89PNG") and len(res) > 1024:
-                _chart_cache_put(cache_key, res)
+            res = resp.read(CHART_MAX_BYTES + 1)
+            if len(res) <= CHART_MAX_BYTES and res.startswith(b"\x89PNG") and len(res) > 1024:
                 return res
     except Exception:
         pass
 
-    # Tier 4: No live raster available — let client draw theme-matched vector ENC chart
     return None
 
 
+def fetch_nautical_chart(bbox, width=512, height=512):
+    norm_bbox = _normalize_bbox(bbox)
+    if norm_bbox is None:
+        return None
+    cache_key = f"{norm_bbox}_{width}_{height}"
+    hit, png_data = _chart_cache_get(cache_key)
+    if hit:
+        return png_data
+
+    # Single-flight deduplication so concurrent requests for the same tile don't stampede NOAA
+    owner = False
+    with CHART_CACHE_LOCK:
+        ev = CHART_INFLIGHT.get(cache_key)
+        if ev is None:
+            ev = threading.Event()
+            CHART_INFLIGHT[cache_key] = ev
+            owner = True
+    if not owner:
+        ev.wait(timeout=14.0)
+        _, png_data = _chart_cache_get(cache_key)
+        return png_data
+
+    try:
+        res = _fetch_wms_upstream(norm_bbox, width, height)
+        _chart_cache_put(cache_key, res)
+        return res
+    finally:
+        with CHART_CACHE_LOCK:
+            CHART_INFLIGHT.pop(cache_key, None)
+            ev.set()
+
+
 class AisDecoder:
-    """NMEA-0183 & AIS Stream Decoder (AIVDM, AIVDO, GPRMC)."""
+    """Thread-safe NMEA-0183 & AIS Stream Decoder (AIVDM, AIVDO, GPRMC)."""
     def __init__(self, callback, own_resolver=None):
         self.callback = callback
         self.own_resolver = own_resolver
         self.fragments = {}
         self.names = {}
+        self._lock = threading.Lock()
 
     def parse_nmea(self, line):
-        line = line.strip()
-        if not line or not (line.startswith("!") or line.startswith("$")):
+        s = line.strip()
+        if not s:
             return
-        if not verify_checksum(line):
+        start = s.find("!")
+        dollar = s.find("$")
+        if start < 0 or (dollar >= 0 and dollar < start):
+            start = dollar
+        if start < 0:
+            return
+        s = s[start:]
+        if not verify_checksum(s):
             return
 
-        body = line[1:].split("*")[0]
+        body = s[1:].split("*")[0]
         fields = body.split(",")
         cmd = fields[0]
 
@@ -904,7 +1055,7 @@ class AisDecoder:
                     sog = float(fields[7]) if fields[7] else None
                     cog = float(fields[8]) if fields[8] else None
                     own_mmsi, own_name = self.own_resolver() if self.own_resolver else (368000001, "Own Ship")
-                    self.callback(mmsi=own_mmsi, name=own_name, lat=lat, lon=lon, sog=sog, cog=cog, heading=cog)
+                    self.callback(mmsi=own_mmsi, name=own_name, lat=lat, lon=lon, sog=sog, cog=cog, heading=None)
                 except Exception:
                     pass
             return
@@ -915,19 +1066,39 @@ class AisDecoder:
                 total_parts = int(fields[1])
                 part_num = int(fields[2])
                 seq_id = fields[3]
+                channel = fields[4] or "A"
                 payload = fields[5]
+                fill_bits = int(fields[6]) if fields[6] else 0
+                if total_parts < 1 or total_parts > 9 or part_num < 1 or part_num > total_parts or not (0 <= fill_bits <= 5):
+                    return
 
                 if total_parts == 1:
-                    self._decode_payload(payload)
+                    self._decode_payload(payload, fill_bits)
                 else:
-                    key = (seq_id, total_parts)
-                    if key not in self.fragments:
-                        self.fragments[key] = {}
-                    self.fragments[key][part_num] = payload
-                    if len(self.fragments[key]) == total_parts:
-                        full_payload = "".join(self.fragments[key][i] for i in range(1, total_parts + 1))
-                        del self.fragments[key]
-                        self._decode_payload(full_payload)
+                    full_payload = None
+                    final_fill = 0
+                    now = time.monotonic()
+                    key = (channel, seq_id, total_parts)
+                    with self._lock:
+                        if len(self.fragments) > 64:
+                            stale = [k for k, v in self.fragments.items() if now - v[0] > 30.0]
+                            for k in stale:
+                                del self.fragments[k]
+                        entry = self.fragments.get(key)
+                        if entry is None:
+                            entry = [now, {}, 0]
+                            self.fragments[key] = entry
+                        entry[0] = now
+                        entry[1][part_num] = payload
+                        if part_num == total_parts:
+                            entry[2] = fill_bits
+                        if len(entry[1]) == total_parts:
+                            if all(i in entry[1] for i in range(1, total_parts + 1)):
+                                full_payload = "".join(entry[1][i] for i in range(1, total_parts + 1))
+                                final_fill = entry[2]
+                            del self.fragments[key]
+                    if full_payload is not None:
+                        self._decode_payload(full_payload, final_fill)
             except Exception:
                 pass
 
@@ -940,7 +1111,7 @@ class AisDecoder:
         dec = deg + (minutes / 60.0)
         return -dec if hemi in ("S", "W") else dec
 
-    def _unarmour(self, armoured):
+    def _unarmour(self, armoured, fill_bits=0):
         bits = []
         for ch in armoured:
             v = ord(ch) - 48
@@ -950,6 +1121,8 @@ class AisDecoder:
                 return []
             for i in range(5, -1, -1):
                 bits.append((v >> i) & 1)
+        if fill_bits and len(bits) >= fill_bits:
+            del bits[-fill_bits:]
         return bits
 
     def _get_u(self, bits, start, length):
@@ -975,8 +1148,8 @@ class AisDecoder:
             out.append(chr(c + 64 if c < 32 else c))
         return "".join(out).strip("@").strip()
 
-    def _decode_payload(self, payload):
-        bits = self._unarmour(payload)
+    def _decode_payload(self, payload, fill_bits=0):
+        bits = self._unarmour(payload, fill_bits)
         if len(bits) < 38:
             return
 
@@ -993,7 +1166,8 @@ class AisDecoder:
             cog = (raw_cog / 10.0) if raw_cog < 3600 else None
             hdg = self._get_u(bits, 128, 9)
             hdg = hdg if hdg < 360 else cog
-            name = self.names.get(mmsi, None)
+            with self._lock:
+                name = self.names.get(mmsi, None)
             if -90 <= lat <= 90 and -180 <= lon <= 180 and not (lat == 0.0 and lon == 0.0):
                 self.callback(mmsi=mmsi, name=name, lat=lat, lon=lon, sog=sog, cog=cog, heading=hdg)
 
@@ -1007,7 +1181,8 @@ class AisDecoder:
             cog = (raw_cog / 10.0) if raw_cog < 3600 else None
             hdg = self._get_u(bits, 124, 9)
             hdg = hdg if hdg < 360 else cog
-            name = self.names.get(mmsi, None)
+            with self._lock:
+                name = self.names.get(mmsi, None)
             if -90 <= lat <= 90 and -180 <= lon <= 180 and not (lat == 0.0 and lon == 0.0):
                 self.callback(mmsi=mmsi, name=name, lat=lat, lon=lon, sog=sog, cog=cog, heading=hdg)
 
@@ -1015,7 +1190,8 @@ class AisDecoder:
         elif msg_type == 5 and len(bits) >= 232:
             vessel_name = self._get_ascii(bits, 112, 20)
             if vessel_name:
-                self.names[mmsi] = vessel_name
+                with self._lock:
+                    self.names[mmsi] = vessel_name
                 self.callback(mmsi=mmsi, name=vessel_name, lat=None, lon=None, sog=None, cog=None, heading=None)
 
         # Type 24A: Class B Static Name
@@ -1024,7 +1200,8 @@ class AisDecoder:
             if part == 0:
                 vessel_name = self._get_ascii(bits, 40, 20)
                 if vessel_name:
-                    self.names[mmsi] = vessel_name
+                    with self._lock:
+                        self.names[mmsi] = vessel_name
                     self.callback(mmsi=mmsi, name=vessel_name, lat=None, lon=None, sog=None, cog=None, heading=None)
 
 
@@ -1108,19 +1285,22 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
 
         if clean_path == "/api/config":
             with CONFIG_LOCK:
-                cfg_copy = json.loads(json.dumps(SERVER_CONFIG))
-            self._send_json(200, cfg_copy, head_only=head_only)
+                data = json.dumps(SERVER_CONFIG).encode("utf-8")
+            self._send_bytes(200, "application/json", data, head_only=head_only,
+                             extra_headers={"Cache-Control": "no-store"})
             return
 
         if clean_path == "/api/race":
-            if "venue" in qs and sim_instance:
+            if not head_only and "venue" in qs and sim_instance:
                 sim_instance.set_venue(qs["venue"][0])
             self._send_json(200, sim_instance.get_state_json(), head_only=head_only)
             return
 
         if clean_path in ("/api/venue", "/api/venues"):
-            if "set" in qs and sim_instance:
+            if not head_only and "set" in qs and sim_instance:
                 sim_instance.set_venue(qs["set"][0])
+            with sim_instance.lock:
+                cur_venue = sim_instance.venue_id
             venues_list = [
                 {
                     "id": k,
@@ -1134,7 +1314,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                 }
                 for k, v in VENUES.items()
             ]
-            self._send_json(200, {"current": sim_instance.venue_id, "venues": venues_list}, head_only=head_only)
+            self._send_json(200, {"current": cur_venue, "venues": venues_list}, head_only=head_only)
             return
 
         if clean_path == "/api/replay":
@@ -1142,14 +1322,22 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if clean_path == "/api/chart_wms":
-            bbox = qs.get("bbox", ["-7880136,5242310,-7876247,5246199"])[0]
+            raw_bbox = qs.get("bbox", ["-7880136,5242310,-7876247,5246199"])[0]
+            norm_bbox = _normalize_bbox(raw_bbox)
+            if norm_bbox is None:
+                self._send_json(400, {"error": "invalid bbox"}, head_only=head_only)
+                return
             try:
                 width = max(64, min(1024, int(qs.get("width", ["512"])[0])))
                 height = max(64, min(1024, int(qs.get("height", ["512"])[0])))
             except ValueError:
                 self._send_json(400, {"error": "invalid image dimensions"}, head_only=head_only)
                 return
-            png_data = fetch_nautical_chart(bbox, width, height)
+            if head_only:
+                self._send_bytes(200, "image/png", b"", head_only=True,
+                                 extra_headers={"Cache-Control": "public, max-age=86400"})
+                return
+            png_data = fetch_nautical_chart(norm_bbox, width, height)
             if png_data is None:
                 self._send_bytes(204, "image/png", b"", head_only=True,
                                  extra_headers={"Cache-Control": "no-store"})
@@ -1164,15 +1352,18 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                     raise ValueError("lat and lon query params required")
                 lat = float(qs["lat"][0])
                 lon = float(qs["lon"][0])
-                if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                if not (math.isfinite(lat) and math.isfinite(lon) and -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
                     raise ValueError("lat/lon out of bounds")
                 sog = float(qs["sog"][0]) if "sog" in qs else None
                 cog = float(qs["cog"][0]) if "cog" in qs else None
                 hdg = float(qs["heading"][0]) if "heading" in qs else None
+                for v in (sog, cog, hdg):
+                    if v is not None and not math.isfinite(v):
+                        raise ValueError("non-finite telemetry value")
             except ValueError as e:
                 self._send_json(400, {"error": str(e)}, head_only=head_only)
                 return
-            if sim_instance:
+            if not head_only and sim_instance:
                 sim_instance.set_user_gps(lat, lon, sog, cog, hdg)
             self._send_json(200, {"status": "ok", "lat": lat, "lon": lon}, head_only=head_only)
             return
@@ -1182,8 +1373,15 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                 end = qs.get("end", ["pin"])[0]
                 lat = float(qs["lat"][0]) if "lat" in qs else None
                 lon = float(qs["lon"][0]) if "lon" in qs else None
+                if (lat is None) != (lon is None):
+                    raise ValueError("both lat and lon are required when specifying coordinates")
+                if lat is not None and not (math.isfinite(lat) and math.isfinite(lon) and -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                    raise ValueError("lat/lon out of bounds")
             except ValueError as e:
                 self._send_json(400, {"error": str(e)}, head_only=head_only)
+                return
+            if head_only:
+                self._send_json(200, {"status": "ok", "end": end}, head_only=True)
                 return
             res = sim_instance.ping_line(end, lat, lon) if sim_instance else {}
             self._send_json(200, {"status": "ok", "end": end, "course": res}, head_only=head_only)
@@ -1236,28 +1434,48 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         if clean_path == "/api/config":
             try:
                 updates = json.loads(body) if body else {}
+                if not isinstance(updates, dict):
+                    raise ValueError("config payload must be an object")
+                venue_to_apply = None
                 with CONFIG_LOCK:
                     if isinstance(updates.get("flags"), dict):
-                        SERVER_CONFIG["flags"].update(updates["flags"])
+                        for fk, fv in updates["flags"].items():
+                            if fk in SERVER_CONFIG["flags"]:
+                                SERVER_CONFIG["flags"][fk] = bool(fv)
                     # Accept both canonical flat keys and nested keys
+                    merged = {}
                     if isinstance(updates.get("display"), dict):
                         for k in ("theme", "ribbon_format", "wake_lock"):
                             if k in updates["display"]:
-                                SERVER_CONFIG[k] = updates["display"][k]
+                                merged[k] = updates["display"][k]
                     if isinstance(updates.get("telemetry"), dict):
                         for k in ("source", "venue"):
                             if k in updates["telemetry"]:
-                                SERVER_CONFIG[k] = updates["telemetry"][k]
+                                merged[k] = updates["telemetry"][k]
                     for k in ("theme", "ribbon_format", "wake_lock", "source", "venue"):
                         if k in updates:
-                            SERVER_CONFIG[k] = updates[k]
+                            merged[k] = updates[k]
+                    if "theme" in merged and merged["theme"] in ("dark", "sunlight", "nvis"):
+                        SERVER_CONFIG["theme"] = merged["theme"]
+                    if "ribbon_format" in merged and merged["ribbon_format"] in (1, 2, 3):
+                        SERVER_CONFIG["ribbon_format"] = int(merged["ribbon_format"])
+                    if "wake_lock" in merged:
+                        SERVER_CONFIG["wake_lock"] = bool(merged["wake_lock"])
+                    if "source" in merged and merged["source"] in ("demo", "live", "gps", "http"):
+                        SERVER_CONFIG["source"] = merged["source"]
+                    if "venue" in merged and merged["venue"] in VENUES:
+                        SERVER_CONFIG["venue"] = merged["venue"]
+                        venue_to_apply = merged["venue"]
                     if isinstance(updates.get("custom_fleet"), dict):
                         SERVER_CONFIG["custom_fleet"].update(updates["custom_fleet"])
                     save_server_config()
-                    if "venue" in updates and sim_instance:
-                        sim_instance.set_venue(SERVER_CONFIG["venue"])
-                    cfg_copy = json.loads(json.dumps(SERVER_CONFIG))
-                self._send_json(200, {"status": "ok", "config": cfg_copy})
+                    resp_bytes = json.dumps({"status": "ok", "config": SERVER_CONFIG}).encode("utf-8")
+                if venue_to_apply and sim_instance:
+                    with sim_instance.lock:
+                        if sim_instance.venue_id != venue_to_apply:
+                            sim_instance.set_venue(venue_to_apply)
+                self._send_bytes(200, "application/json", resp_bytes,
+                                 extra_headers={"Cache-Control": "no-store"})
                 return
             except Exception as e:
                 self._send_json(400, {"error": str(e)})
@@ -1323,11 +1541,14 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                 data = json.loads(body)
                 lat = float(data["lat"])
                 lon = float(data["lon"])
-                if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                if not (math.isfinite(lat) and math.isfinite(lon) and -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
                     raise ValueError("lat/lon out of bounds")
                 sog = float(data["sog"]) if data.get("sog") is not None else None
                 cog = float(data["cog"]) if data.get("cog") is not None else None
                 hdg = float(data["heading"]) if data.get("heading") is not None else cog
+                for v in (sog, cog, hdg):
+                    if v is not None and not math.isfinite(v):
+                        raise ValueError("non-finite telemetry value")
                 if sim_instance:
                     sim_instance.set_user_gps(lat, lon, sog, cog, hdg)
                 self._send_json(200, {"status": "ok", "lat": lat, "lon": lon})
@@ -1342,6 +1563,10 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                 end = data.get("end", "pin")
                 lat = float(data["lat"]) if data.get("lat") is not None else None
                 lon = float(data["lon"]) if data.get("lon") is not None else None
+                if (lat is None) != (lon is None):
+                    raise ValueError("both lat and lon are required")
+                if lat is not None and not (math.isfinite(lat) and math.isfinite(lon) and -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                    raise ValueError("lat/lon out of bounds")
                 res = sim_instance.ping_line(end, lat, lon) if sim_instance else {}
                 self._send_json(200, {"status": "ok", "end": end, "course": res})
                 return
@@ -1356,6 +1581,11 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         pass  # Suppress HTTP log spam
 
 
+class ReusableThreadingHTTPServer(http.server.ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
 def run_udp_listener(decoder, port):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -1363,29 +1593,52 @@ def run_udp_listener(decoder, port):
         print(f" [AIS Live Ingestion] Listening on UDP port {port}")
     except Exception as e:
         print(f"UDP listener bind on port {port} failed: {e}")
+        sock.close()
         return
 
-    while True:
-        try:
-            data, _ = sock.recvfrom(4096)
+    try:
+        while True:
+            try:
+                data, _ = sock.recvfrom(4096)
+            except OSError:
+                if sock.fileno() < 0:
+                    break
+                time.sleep(0.1)
+                continue
             for line in data.decode("ascii", errors="ignore").splitlines():
                 decoder.parse_nmea(line)
-        except Exception:
-            break
+    finally:
+        sock.close()
 
 
 def run_tcp_client(decoder, host, port):
     print(f" [AIS Live Ingestion] Connecting to TCP NMEA feed {host}:{port}...")
     while True:
+        s = None
+        f = None
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.settimeout(10.0)
             s.connect((host, port))
+            s.settimeout(30.0)
             print(f" [AIS Live Ingestion] Connected to {host}:{port}")
             f = s.makefile("r", encoding="ascii", errors="ignore")
             for line in f:
                 decoder.parse_nmea(line)
         except Exception:
-            time.sleep(3.0)
+            pass
+        finally:
+            if f is not None:
+                try:
+                    f.close()
+                except Exception:
+                    pass
+            if s is not None:
+                try:
+                    s.close()
+                except Exception:
+                    pass
+        time.sleep(3.0)
 
 
 def run_tcp_server(sim, port):
@@ -1396,15 +1649,24 @@ def run_tcp_server(sim, port):
         srv.listen(5)
     except Exception as e:
         print(f"TCP server bind failed: {e}")
+        srv.close()
         return
 
-    while True:
-        try:
-            client, _ = srv.accept()
+    try:
+        while True:
+            try:
+                client, _ = srv.accept()
+            except OSError:
+                if srv.fileno() < 0:
+                    break
+                time.sleep(0.1)
+                continue
+            client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            client.settimeout(1.5)
             with sim.lock:
                 sim.clients.append(client)
-        except Exception:
-            break
+    finally:
+        srv.close()
 
 
 def main():
@@ -1423,8 +1685,6 @@ def main():
 
     initial_venue = args.venue or SERVER_CONFIG.get("venue", "manchester")
     sim_instance = RaceSim(venue=initial_venue, center_lat=args.lat, center_lon=args.lon)
-    if args.lat is not None and args.lon is not None:
-        sim_instance.set_user_gps(args.lat, args.lon)
     sim_decoder = AisDecoder(lambda **kw: sim_instance.ingest_live_target(**kw),
                              own_resolver=lambda: sim_instance.get_own_identity())
 
@@ -1446,7 +1706,7 @@ def main():
     t_tcp.start()
 
     # Start Web visualizer server
-    httpd = http.server.ThreadingHTTPServer(("", args.web), WebHandler)
+    httpd = ReusableThreadingHTTPServer(("", args.web), WebHandler)
     t_web = threading.Thread(target=httpd.serve_forever, daemon=True)
     t_web.start()
 
@@ -1455,6 +1715,7 @@ def main():
     udp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
 
     step_count = 0
+    next_tick = time.monotonic()
     try:
         while True:
             sim_instance.step(dt=1.0, decoder=sim_decoder)
@@ -1463,32 +1724,58 @@ def main():
             sentences = sim_instance.build_tick_sentences(step_count)
             sim_instance.record_frame(sentences)
 
-            # Send to TCP clients
+            # Send to TCP clients outside the simulation lock so a slow peer cannot stall HTTP/sim
             data_str = "\r\n".join(sentences) + "\r\n"
             data_bytes = data_str.encode("ascii")
 
             with sim_instance.lock:
-                dead = []
-                for c in sim_instance.clients:
-                    try:
-                        c.sendall(data_bytes)
-                    except Exception:
-                        dead.append(c)
-                for d in dead:
-                    sim_instance.clients.remove(d)
+                clients_snap = list(sim_instance.clients)
+            dead = []
+            for c in clients_snap:
+                try:
+                    c.sendall(data_bytes)
+                except Exception:
+                    dead.append(c)
+            if dead:
+                with sim_instance.lock:
+                    for d in dead:
+                        if d in sim_instance.clients:
+                            sim_instance.clients.remove(d)
+                        try:
+                            d.close()
+                        except Exception:
+                            pass
 
-            # Send via UDP broadcast
-            try:
-                udp_sock.sendto(data_bytes, ("<broadcast>", args.udp))
-            except Exception:
-                pass
+            # Send via UDP broadcast (keep datagrams under safe MTU/UDP payload size)
+            if len(data_bytes) <= 60000:
+                try:
+                    udp_sock.sendto(data_bytes, ("<broadcast>", args.udp))
+                except Exception:
+                    pass
 
             if step_count % 2 == 0 and sys.stdout.isatty():
                 sim_instance.print_leaderboard()
 
-            time.sleep(1.0)
+            next_tick += 1.0
+            sleep_for = next_tick - time.monotonic()
+            if sleep_for > 0:
+                time.sleep(sleep_for)
+            else:
+                next_tick = time.monotonic()
     except KeyboardInterrupt:
         print("\nSimulator stopped.")
+    finally:
+        sim_instance.stop_recording()
+        with sim_instance.lock:
+            for c in sim_instance.clients:
+                try:
+                    c.close()
+                except Exception:
+                    pass
+            sim_instance.clients.clear()
+        udp_sock.close()
+        httpd.shutdown()
+        httpd.server_close()
 
 
 if __name__ == "__main__":

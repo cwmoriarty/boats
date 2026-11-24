@@ -665,9 +665,13 @@ function showFirmware(fw) {
   $("fw_btn").disabled = !fw.can_update;
   if (!fw.can_update) setMsg("fw_msg", "This display's flash layout predates web updates: flash it over USB once (idf.py flash).", "warn");
   if (fwUpdating !== null && fw.version) {
-    if (fw.rolled_back) setMsg("fw_msg", "The new firmware failed to start, so the display went back to " + fw.version + ".", "bad");
-    else if (fw.version !== fwUpdating || fw.on_trial) setMsg("fw_msg", "Now running " + fw.version + ".", "ok");
-    fwUpdating = null;
+    if (fw.rolled_back) {
+      setMsg("fw_msg", "The new firmware failed to start, so the display went back to " + fw.version + ".", "bad");
+      fwUpdating = null;
+    } else if (fw.version !== fwUpdating || fw.on_trial) {
+      setMsg("fw_msg", "Now running " + fw.version + ".", "ok");
+      fwUpdating = null;
+    }
   }
 }
 
@@ -866,7 +870,7 @@ async function pollStatus() {
       $("wifi_pass").value = "";
       if (w.test === "ok") setMsg("wifi_msg", `Connected to ${w.test_ssid}. New address: ${w.ip}` + (w.ap_active ? " — reconnect your device to that network and open http://" + w.ip + "/" : ""), "ok");
       else if (w.test === "failed_reverted") setMsg("wifi_msg", `Could not join ${w.test_ssid}; went back to ${w.ssid}.`, "bad");
-      else setMsg("wifi_msg", `Could not join ${w.test_ssid}; the display's access point ${esc(w.ap_ssid)} is on.`, "bad");
+      else setMsg("wifi_msg", `Could not join ${w.test_ssid}; the display's access point ${w.ap_ssid} is on.`, "bad");
     }
   } catch (e) {
     if (wifiPending) setMsg("wifi_msg", "Lost contact with the display while it changes networks… still trying.", "warn");

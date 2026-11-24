@@ -116,7 +116,7 @@ class Vessel:
             self.status = 1 if cls == "A" else 0
         self.heading = None if (cls == "B" and rng.random() < 0.5) else self.cog
         self.next_pos = 0.0
-        self.next_static = rng.uniform(0, 5)
+        self.next_static = time.time() + rng.uniform(0, 5)
         self.rng = rng
 
     def step(self, dt):
@@ -125,14 +125,16 @@ class Vessel:
                 self.cog = (self.cog + self.rng.uniform(-30, 30)) % 360
             # Turn back towards the centre when straying outside the area.
             dn = (self.lat - self.lat0) * 60
-            de = (self.lon - self.lon0) * 60 * math.cos(math.radians(self.lat0))
+            dlon = ((self.lon - self.lon0 + 540.0) % 360.0) - 180.0
+            de = dlon * 60 * math.cos(math.radians(self.lat0))
             if math.hypot(dn, de) > self.radius_nm:
                 home = math.degrees(math.atan2(-de, -dn)) % 360
                 diff = (home - self.cog + 540) % 360 - 180
                 self.cog = (self.cog + max(-10, min(10, diff))) % 360
             dist_nm = self.sog * dt / 3600
-            self.lat += dist_nm / 60 * math.cos(math.radians(self.cog))
-            self.lon += dist_nm / 60 * math.sin(math.radians(self.cog)) / math.cos(math.radians(self.lat))
+            self.lat = max(-85.0, min(85.0, self.lat + dist_nm / 60 * math.cos(math.radians(self.cog))))
+            cos_lat = max(0.05, math.cos(math.radians(self.lat)))
+            self.lon = ((self.lon + dist_nm / 60 * math.sin(math.radians(self.cog)) / cos_lat + 180.0) % 360.0) - 180.0
             if self.heading is not None:
                 self.heading = (self.cog + self.rng.uniform(-3, 3)) % 360
 
@@ -203,30 +205,53 @@ class Simulator:
             return
         data = ("\r\n".join(lines) + "\r\n").encode()
         with self.lock:
-            for c in list(self.clients):
-                try:
-                    c.sendall(data)
-                except OSError:
-                    self.clients.remove(c)
+            clients_snap = list(self.clients)
+        dead = []
+        for c in clients_snap:
+            try:
+                c.sendall(data)
+            except OSError:
+                dead.append(c)
+        if dead:
+            with self.lock:
+                for c in dead:
+                    if c in self.clients:
+                        self.clients.remove(c)
+                    try:
+                        c.close()
+                    except OSError:
+                        pass
                     print("client disconnected", file=sys.stderr)
 
     def accept_loop(self, srv):
         while True:
-            conn, addr = srv.accept()
+            try:
+                conn, addr = srv.accept()
+            except OSError:
+                if srv.fileno() < 0:
+                    break
+                time.sleep(0.1)
+                continue
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            conn.settimeout(1.5)
             with self.lock:
                 self.clients.append(conn)
             print(f"client connected from {addr[0]}:{addr[1]}", file=sys.stderr)
 
 
 def replay_lines(path, rate):
+    delay = 1.0 / max(0.1, float(rate))
     while True:
+        yielded = False
         with open(path, errors="replace") as f:
             for line in f:
                 line = line.strip()
                 if line:
+                    yielded = True
                     yield line
-                    time.sleep(1.0 / rate)
+                    time.sleep(delay)
+        if not yielded:
+            return
 
 
 def main():
@@ -247,11 +272,15 @@ def main():
 
     sim = Simulator(args)
     if args.dump:
+        if not sim.vessels and not args.noise:
+            return 0
         n = 0
         while n < args.dump:
             for line in sim.tick():
                 print(line)
                 n += 1
+                if n >= args.dump:
+                    break
             for v in sim.vessels:  # make every vessel due again
                 v.next_pos = 0
         return 0

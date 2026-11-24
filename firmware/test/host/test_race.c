@@ -259,6 +259,50 @@ int main(void)
     CHECK(race_add_boat(&eq, 368000001, "1", "OwnRenamed", "J/105", 90) == true); // Updating existing works when full
     CHECK(race_add_boat(&eq, 0, "0", "Zero", "None", 100) == false); // mmsi 0 rejected
 
+    // 14. Test AtoN mark update (does not pollute fleet), single-end ping safety,
+    //     wind-oriented OCS, sync from IDLE, custom TCF preservation, and zero-TCPA CPA hazard
+    race_session_t edge;
+    race_init(&edge);
+    race_set_own_mmsi(&edge, 368000001);
+    race_add_boat(&edge, 368000001, "USA 228", "Kahala", "Sabre 36-2", 108);
+    race_set_boat_tcf(&edge, 368000001, 1.075f);
+    // Re-adding boat with empty strings and updated PHRF must preserve name/sail/custom TCF
+    race_add_boat(&edge, 368000001, "", "", "", 102);
+    const race_boat_t *own_edge = race_find_boat(&edge, 368000001);
+    CHECK(strcmp(own_edge->name, "Kahala") == 0);
+    CHECK(strcmp(own_edge->sail_no, "USA 228") == 0);
+    CHECK_NEAR(own_edge->tcf, 1.075f, 0.001f);
+
+    // Sync countdown from IDLE starts a 5-min sequence instead of no-op
+    race_sync_countdown(&edge, 1, 1000000);
+    CHECK(edge.state == RACE_STATE_PRESTART);
+    CHECK(edge.countdown_rem_s == 300);
+
+    // Pinging only Pin must NOT activate a Null-Island start line until RC is also pinged
+    race_ping_start_pin(&edge, 42.5535, -70.7745);
+    CHECK(edge.course.has_start_line == false);
+    race_ping_start_boat(&edge, 42.5535, -70.7685);
+    CHECK(edge.course.has_start_line == true);
+
+    // AtoN update moves the tracked mark and never inserts the buoy into fleet[]
+    race_add_mark(&edge, "Windward", 42.5690, -70.7720, RACE_ROUNDING_PORT, 993680001);
+    int before_fleet = edge.fleet_count;
+    CHECK(race_update_mark_from_aton(&edge, 993680001, 42.5700, -70.7710) == true);
+    CHECK_NEAR(edge.course.marks[0].lat, 42.5700, 0.0001);
+    race_update_boat_telemetry(&edge, 993680001, 42.5705, -70.7715, 0.0f, 0.0f, 511, 2000000);
+    CHECK(edge.fleet_count == before_fleet);
+    CHECK_NEAR(edge.course.marks[0].lat, 42.5705, 0.0001);
+
+    // Wind-oriented OCS check: Southerly wind (180 deg) makes South the course side
+    race_set_wind(&edge, 180.0f, 12.0f);
+    race_update_boat_telemetry(&edge, 368000001, 42.5520, -70.7715, 6.0f, 180.0f, 180, 2000000);
+    // Add matched-speed parallel vessel 0.10 nm away (tcpa == 0, cpa < 0.25 nm -> collision hazard!)
+    race_add_boat(&edge, 368000009, "USA 9", "CloseMate", "J/105", 90);
+    race_update_boat_telemetry(&edge, 368000009, 42.5520, -70.7700, 6.0f, 180.0f, 180, 2000000);
+    race_recompute(&edge, 2000000);
+    CHECK(edge.own_dist_to_line_m < 0.0f); // South of line with South wind = OCS
+    CHECK(race_find_boat(&edge, 368000009)->is_collision_hazard == true);
+
     printf("all race engine tests passed!\n");
     return 0;
 }

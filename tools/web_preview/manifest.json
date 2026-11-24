@@ -1,11 +1,13 @@
 {
-  "name": "Tactical Sailing Instrument",
-  "short_name": "Marine HUD",
+  "name": "SailSight — Tactical Sailing Instrument",
+  "short_name": "SailSight",
+  "description": "Live PHRF handicap race monitor, NOAA ENC tactical chart, and cockpit rail HUD",
   "start_url": "/phone.html",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#0b0f14",
-  "theme_color": "#0b0f14",
-  "description": "Grand Prix Sailing Race Handicap Monitor & Rail HUD",
+  "orientation": "any",
+  "background_color": "#090d12",
+  "theme_color": "#090d12",
   "icons": [
     {
       "src": "/icon.svg",

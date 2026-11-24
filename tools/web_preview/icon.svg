@@ -1,13 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" rx="112" fill="#0b0f14"/>
-  <circle cx="256" cy="256" r="220" fill="none" stroke="#1e293b" stroke-width="8"/>
-  <circle cx="256" cy="256" r="180" fill="#141a22" stroke="#38bdf8" stroke-width="4"/>
-  <!-- Compass crosshairs -->
-  <line x1="256" y1="48" x2="256" y2="96" stroke="#38bdf8" stroke-width="8" stroke-linecap="round"/>
-  <line x1="256" y1="416" x2="256" y2="464" stroke="#7c8ba1" stroke-width="8" stroke-linecap="round"/>
-  <line x1="48" y1="256" x2="96" y2="256" stroke="#ef4444" stroke-width="8" stroke-linecap="round"/>
-  <line x1="416" y1="256" x2="464" y2="256" stroke="#10b981" stroke-width="8" stroke-linecap="round"/>
-  <!-- Tactical Sail Delta -->
-  <polygon points="256,120 340,360 256,320 172,360" fill="#0284c7" stroke="#38bdf8" stroke-width="6" stroke-linejoin="round"/>
-  <circle cx="256" cy="256" r="16" fill="#ffffff"/>
+  <rect width="512" height="512" rx="112" fill="#0b1017"/>
+  <circle cx="256" cy="256" r="204" fill="none" stroke="#1e293b" stroke-width="10"/>
+  <circle cx="256" cy="256" r="184" fill="none" stroke="#38bdf8" stroke-width="3" stroke-dasharray="10 14" opacity="0.45"/>
+  <polygon points="256,56 266,80 246,80" fill="#38bdf8"/>
+  <path d="M250 112 L250 326 L142 326 Z" fill="#38bdf8"/>
+  <path d="M266 144 L366 326 L266 326 Z" fill="#e2e8f0"/>
+  <path d="M126 344 L386 344 L348 386 L164 386 Z" fill="#10b981"/>
 </svg>

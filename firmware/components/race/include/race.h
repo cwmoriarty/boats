@@ -54,6 +54,8 @@ typedef struct {
 typedef struct {
     char name[RACE_NAME_MAX];
     bool has_start_line;
+    bool has_start_pin;
+    bool has_start_boat;
     race_mark_t start_pin;     // Left end of start line (facing upwind)
     race_mark_t start_boat;    // Right end / Race Committee boat
     race_mark_t marks[RACE_MAX_MARKS];
@@ -117,7 +119,9 @@ typedef struct {
     float tws_kn;              // True Wind Speed (knots)
     float twd_median_deg;      // Running median TWD for shift calculation
     float twd_shift_deg;       // Current shift relative to median (+ lift, - header)
+    bool has_wind;
     bool has_twd_median;
+    int64_t last_recompute_us;
 
     // Current & Tidal Stream (Set & Drift)
     float set_deg;             // Direction tidal current is setting towards (0-360 deg true)
@@ -169,6 +173,7 @@ const race_boat_t *race_get_own_boat(const race_session_t *r);
 
 // Telemetry update: update a boat's position, speed, and course (heading 511 = unavailable)
 void race_update_boat_telemetry(race_session_t *r, uint32_t mmsi, double lat, double lon, float sog_kn, float cog_deg, uint16_t heading, int64_t now_us);
+bool race_update_mark_from_aton(race_session_t *r, uint32_t mmsi, double lat, double lon);
 void race_update_own_stw(race_session_t *r, float stw_kn);
 
 // Wind update

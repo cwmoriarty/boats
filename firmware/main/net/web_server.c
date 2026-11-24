@@ -64,17 +64,22 @@ static esp_err_t send_error(httpd_req_t *req, const char *status, const char *ms
     return send_json(req, o);
 }
 
-// Read a small JSON request body.
+// Read a small JSON request body (bounds consecutive timeouts so a stalled client cannot wedge HTTPD).
 static cJSON *read_json(httpd_req_t *req)
 {
     if (req->content_len <= 0 || req->content_len > 2048) return NULL;
     char buf[2049];
-    int got = 0;
+    size_t got = 0;
+    int timeouts = 0;
     while (got < req->content_len) {
         int n = httpd_req_recv(req, buf + got, req->content_len - got);
-        if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+            if (++timeouts >= 3) return NULL;
+            continue;
+        }
         if (n <= 0) return NULL;
-        got += n;
+        timeouts = 0;
+        got += (size_t)n;
     }
     buf[got] = '\0';
     return cJSON_Parse(buf);
@@ -411,32 +416,32 @@ static esp_err_t status_get(httpd_req_t *req)
     cJSON_AddNumberToObject(mj, "storage_free", (double)free_bytes);
     cJSON_AddNumberToObject(mj, "storage_total", (double)total);
 
-    sdr_status_t r;
-    sdr_get_status(&r);
+    // Reuse the single sdr snapshot already fetched above for consistency
+    const sdr_status_t *rp = &sdr;
     cJSON *rj = cJSON_AddObjectToObject(o, "sdr");
-    cJSON_AddStringToObject(rj, "state", sdr_state_str(r.state));
-    cJSON_AddStringToObject(rj, "tuner", r.tuner);
-    cJSON_AddNumberToObject(rj, "center_hz", r.center_hz);
-    cJSON_AddNumberToObject(rj, "rate", r.rate);
+    cJSON_AddStringToObject(rj, "state", sdr_state_str(rp->state));
+    cJSON_AddStringToObject(rj, "tuner", rp->tuner);
+    cJSON_AddNumberToObject(rj, "center_hz", rp->center_hz);
+    cJSON_AddNumberToObject(rj, "rate", rp->rate);
     cJSON *cj = cJSON_AddObjectToObject(rj, "capture");
-    cJSON_AddNumberToObject(cj, "seconds", r.cap_seconds);
-    cJSON_AddNumberToObject(cj, "bytes", (double)r.cap_bytes);
-    cJSON_AddNumberToObject(cj, "total", (double)r.cap_total);
-    cJSON_AddNumberToObject(cj, "dropped", (double)r.cap_dropped);
-    cJSON_AddNumberToObject(cj, "file_bytes", (double)r.cap_file_bytes);
-    cJSON_AddStringToObject(cj, "error", r.cap_error);
-    cJSON_AddNumberToObject(cj, "log_lines", r.cap_log_lines);
-    cJSON_AddNumberToObject(rj, "cpu_pct", r.cpu_pct);
-    cJSON_AddNumberToObject(rj, "dropped_bytes", (double)r.dropped_bytes);
-    cJSON_AddNumberToObject(rj, "bad_crc", r.demod.bad_crc);
-    cJSON_AddNumberToObject(rj, "noise_dbfs", (r.demod.noise_dbfs[0] + r.demod.noise_dbfs[1]) / 2);
-    cJSON_AddNumberToObject(rj, "ppm", r.demod.ppm);
+    cJSON_AddNumberToObject(cj, "seconds", rp->cap_seconds);
+    cJSON_AddNumberToObject(cj, "bytes", (double)rp->cap_bytes);
+    cJSON_AddNumberToObject(cj, "total", (double)rp->cap_total);
+    cJSON_AddNumberToObject(cj, "dropped", (double)rp->cap_dropped);
+    cJSON_AddNumberToObject(cj, "file_bytes", (double)rp->cap_file_bytes);
+    cJSON_AddStringToObject(cj, "error", rp->cap_error);
+    cJSON_AddNumberToObject(cj, "log_lines", rp->cap_log_lines);
+    cJSON_AddNumberToObject(rj, "cpu_pct", rp->cpu_pct);
+    cJSON_AddNumberToObject(rj, "dropped_bytes", (double)rp->dropped_bytes);
+    cJSON_AddNumberToObject(rj, "bad_crc", rp->demod.bad_crc);
+    cJSON_AddNumberToObject(rj, "noise_dbfs", (rp->demod.noise_dbfs[0] + rp->demod.noise_dbfs[1]) / 2);
+    cJSON_AddNumberToObject(rj, "ppm", rp->demod.ppm);
     cJSON *gj = cJSON_AddObjectToObject(rj, "gain");
-    cJSON_AddNumberToObject(gj, "now", r.gain);
-    cJSON_AddBoolToObject(gj, "best", r.gain_best);
-    cJSON_AddNumberToObject(gj, "steps_down", r.gain_steps_down);
-    cJSON_AddNumberToObject(gj, "sweep_step", r.sweep_step);
-    cJSON_AddNumberToObject(gj, "sweep_steps", r.sweep_steps);
+    cJSON_AddNumberToObject(gj, "now", rp->gain);
+    cJSON_AddBoolToObject(gj, "best", rp->gain_best);
+    cJSON_AddNumberToObject(gj, "steps_down", rp->gain_steps_down);
+    cJSON_AddNumberToObject(gj, "sweep_step", rp->sweep_step);
+    cJSON_AddNumberToObject(gj, "sweep_steps", rp->sweep_steps);
 
     // Packets per source and channel, and which source each vessel came from.
     rx_stats_t rx;
@@ -544,10 +549,10 @@ static esp_err_t zip_post(httpd_req_t *req, map_upload_kind_t kind)
     }
     uint64_t total, free_bytes;
     map_store_usage(&total, &free_bytes);
-    if (req->content_len <= 0) {
+    if (req->content_len == 0) {
         return send_error(req, "400 Bad Request", kind == MAP_UPLOAD_FLAGS ? "upload flags.zip" : "upload map_set.zip");
     }
-    if (req->content_len + (1 << 20) > free_bytes) {
+    if ((uint64_t)req->content_len + (1ULL << 20) > free_bytes) {
         return send_error(req, "400 Bad Request", "not enough free space on the microSD card");
     }
     char msg[200] = "";
@@ -559,23 +564,33 @@ static esp_err_t zip_post(httpd_req_t *req, map_upload_kind_t kind)
         map_upload_abort(u);
         return send_error(req, "500 Internal Server Error", "out of memory");
     }
-    int remaining = req->content_len;
+    size_t remaining = req->content_len;
     esp_err_t err = ESP_OK;
+    int timeouts = 0;
     while (remaining > 0) {
-        int n = httpd_req_recv(req, buf, MIN(remaining, UPLOAD_CHUNK));
-        if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        int n = httpd_req_recv(req, buf, MIN(remaining, (size_t)UPLOAD_CHUNK));
+        if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+            if (++timeouts >= 3) { err = ESP_FAIL; break; }
+            continue;
+        }
         if (n <= 0) {
             err = ESP_FAIL;
             break;
         }
-        remaining -= n;
+        timeouts = 0;
+        remaining -= (size_t)n;
         if (map_upload_feed(u, (uint8_t *)buf, n) != ESP_OK) {
-            // Keep draining so the browser sees our error rather than a reset.
+            // Keep draining briefly so the browser sees our error rather than a reset.
+            int drain_to = 0;
             while (remaining > 0) {
-                n = httpd_req_recv(req, buf, MIN(remaining, UPLOAD_CHUNK));
-                if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+                n = httpd_req_recv(req, buf, MIN(remaining, (size_t)UPLOAD_CHUNK));
+                if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+                    if (++drain_to >= 2) break;
+                    continue;
+                }
                 if (n <= 0) break;
-                remaining -= n;
+                drain_to = 0;
+                remaining -= (size_t)n;
             }
             break;
         }
@@ -615,13 +630,18 @@ static esp_err_t firmware_post(httpd_req_t *req)
         fw_update_finish(u, msg, sizeof(msg));
         return send_error(req, "500 Internal Server Error", "out of memory");
     }
-    int remaining = req->content_len;
+    size_t remaining = req->content_len;
     bool ok = true;
+    int timeouts = 0;
     while (remaining > 0) {
-        int n = httpd_req_recv(req, buf, MIN(remaining, 4096));
-        if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        int n = httpd_req_recv(req, buf, MIN(remaining, (size_t)4096));
+        if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+            if (++timeouts >= 3) break;
+            continue;
+        }
         if (n <= 0) break;
-        remaining -= n;
+        timeouts = 0;
+        remaining -= (size_t)n;
         if (ok && !fw_update_feed(u, (uint8_t *)buf, n)) ok = false;  // keep draining so the browser sees the error
     }
     free(buf);
@@ -647,16 +667,21 @@ static esp_err_t coprocessor_post(httpd_req_t *req)
         free(u);
         return send_error(req, "500 Internal Server Error", "out of memory");
     }
-    int remaining = req->content_len;
+    size_t remaining = req->content_len;
     bool ok = true;
+    int timeouts = 0;
     while (remaining > 0) {
-        int n = httpd_req_recv(req, buf, MIN(remaining, 4096));
-        if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        int n = httpd_req_recv(req, buf, MIN(remaining, (size_t)4096));
+        if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+            if (++timeouts >= 3) { ok = false; break; }
+            continue;
+        }
         if (n <= 0) {
             ok = false;
             break;
         }
-        remaining -= n;
+        timeouts = 0;
+        remaining -= (size_t)n;
         if (ok && !cp_update_feed(u, (uint8_t *)buf, n)) ok = false; // keep draining so the browser sees the error
     }
     free(buf);
@@ -968,8 +993,23 @@ static esp_err_t guarded(httpd_req_t *req)
     return ((const httpd_uri_t *)req->user_ctx)->handler(req);
 }
 
+static void add_cors_headers(httpd_req_t *req)
+{
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type, Authorization");
+}
+
+static esp_err_t cors_options(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    httpd_resp_set_status(req, "204 No Content");
+    return httpd_resp_send(req, NULL, 0);
+}
+
 static esp_err_t race_get(httpd_req_t *req)
 {
+    add_cors_headers(req);
     cJSON *o = race_mgr_to_json();
     if (!o) return httpd_resp_send_500(req);
     return send_json(req, o);
@@ -977,6 +1017,7 @@ static esp_err_t race_get(httpd_req_t *req)
 
 static esp_err_t ping_line_get(httpd_req_t *req)
 {
+    add_cors_headers(req);
     char q[128] = "";
     char end[16] = "pin";
     char slat[24] = "", slon[24] = "";
@@ -986,8 +1027,16 @@ static esp_err_t ping_line_get(httpd_req_t *req)
         httpd_query_key_value(q, "lon", slon, sizeof(slon));
     }
     bool has_coords = (slat[0] && slon[0]);
-    double lat = has_coords ? strtod(slat, NULL) : 0.0;
-    double lon = has_coords ? strtod(slon, NULL) : 0.0;
+    double lat = 0.0, lon = 0.0;
+    if (has_coords) {
+        char *end_lat = NULL, *end_lon = NULL;
+        lat = strtod(slat, &end_lat);
+        lon = strtod(slon, &end_lon);
+        if (!end_lat || *end_lat != '\0' || !end_lon || *end_lon != '\0' ||
+            !isfinite(lat) || !isfinite(lon) || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
+            return send_error(req, "400 Bad Request", "invalid lat/lon coordinates");
+        }
+    }
     if (!race_mgr_ping_line(end, lat, lon, !has_coords)) {
         return send_error(req, "400 Bad Request", "no valid coordinates or own-ship fix to ping line");
     }
@@ -996,7 +1045,8 @@ static esp_err_t ping_line_get(httpd_req_t *req)
 
 static esp_err_t ping_line_post(httpd_req_t *req)
 {
-    cJSON *root = read_json(req);
+    add_cors_headers(req);
+    cJSON *root = (req->content_len > 0) ? read_json(req) : cJSON_CreateObject();
     if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
     const cJSON *jend = cJSON_GetObjectItem(root, "end");
     const cJSON *jlat = cJSON_GetObjectItem(root, "lat");
@@ -1005,6 +1055,10 @@ static esp_err_t ping_line_post(httpd_req_t *req)
     bool has_coords = cJSON_IsNumber(jlat) && cJSON_IsNumber(jlon);
     double lat = has_coords ? jlat->valuedouble : 0.0;
     double lon = has_coords ? jlon->valuedouble : 0.0;
+    if (has_coords && (!isfinite(lat) || !isfinite(lon) || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0)) {
+        cJSON_Delete(root);
+        return send_error(req, "400 Bad Request", "invalid lat/lon coordinates");
+    }
     bool ok = race_mgr_ping_line(end, lat, lon, !has_coords);
     cJSON_Delete(root);
     if (!ok) {
@@ -1015,17 +1069,22 @@ static esp_err_t ping_line_post(httpd_req_t *req)
 
 static esp_err_t countdown_post(httpd_req_t *req)
 {
-    cJSON *root = read_json(req);
-    const cJSON *jact = root ? cJSON_GetObjectItem(root, "action") : NULL;
-    const cJSON *jsec = root ? cJSON_GetObjectItem(root, "seconds") : NULL;
+    add_cors_headers(req);
+    cJSON *root = (req->content_len > 0) ? read_json(req) : cJSON_CreateObject();
+    if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
+    const cJSON *jact = cJSON_GetObjectItem(root, "action");
+    const cJSON *jsec = cJSON_GetObjectItem(root, "seconds");
     const char *action = cJSON_IsString(jact) ? jact->valuestring : "sync";
     if (strcmp(action, "reset") == 0) {
         int sec = cJSON_IsNumber(jsec) ? jsec->valueint : 300;
         if (sec < 0) sec = 0;
         if (sec > 3600) sec = 3600;
         race_mgr_start_countdown(sec);
-    } else {
+    } else if (strcmp(action, "sync") == 0) {
         race_mgr_sync_countdown(1);
+    } else {
+        cJSON_Delete(root);
+        return send_error(req, "400 Bad Request", "unknown countdown action");
     }
     cJSON_Delete(root);
     return race_get(req);
@@ -1055,9 +1114,12 @@ void web_server_start(void)
         {.uri = "/api/vessels", .method = HTTP_GET, .handler = vessels_get},
         {.uri = "/api/vessels/forget", .method = HTTP_POST, .handler = vessels_forget_post},
         {.uri = "/api/race", .method = HTTP_GET, .handler = race_get},
+        {.uri = "/api/race", .method = HTTP_OPTIONS, .handler = cors_options},
         {.uri = "/api/ping_line", .method = HTTP_GET, .handler = ping_line_get},
         {.uri = "/api/ping_line", .method = HTTP_POST, .handler = ping_line_post},
+        {.uri = "/api/ping_line", .method = HTTP_OPTIONS, .handler = cors_options},
         {.uri = "/api/countdown", .method = HTTP_POST, .handler = countdown_post},
+        {.uri = "/api/countdown", .method = HTTP_OPTIONS, .handler = cors_options},
         {.uri = "/api/map", .method = HTTP_POST, .handler = map_post},
         {.uri = "/api/flags", .method = HTTP_POST, .handler = flags_post},
         {.uri = "/api/coprocessor", .method = HTTP_POST, .handler = coprocessor_post},
@@ -1074,8 +1136,10 @@ void web_server_start(void)
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_uri_t u = uris[i];
-        u.handler = guarded;
-        u.user_ctx = (void *)&uris[i];
+        if (u.method != HTTP_OPTIONS) {
+            u.handler = guarded;
+            u.user_ctx = (void *)&uris[i];
+        }
         httpd_register_uri_handler(server, &u);
     }
     httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, not_found);

@@ -1,6 +1,7 @@
-// Tactical Sailing Instrument Service Worker (PWA Offline & Chart Tile Cache)
-const CACHE_NAME = 'marine-hud-v3';
-const CHART_CACHE = 'marine-charts-v1';
+// SailSight Service Worker (PWA Offline Shell + Bounded LRU NOAA Chart Cache)
+const CACHE_NAME = 'sailsight-shell-v4';
+const CHART_CACHE = 'sailsight-charts-v2';
+const MAX_CHART_TILES = 96;
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -29,18 +30,30 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+async function trimChartCache(cache) {
+  try {
+    const keys = await cache.keys();
+    if (keys.length > MAX_CHART_TILES) {
+      const excess = keys.length - MAX_CHART_TILES;
+      await Promise.all(keys.slice(0, excess).map((req) => cache.delete(req)));
+    }
+  } catch (e) {}
+}
+
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Cache-first with background refresh for NOAA / Ocean WMS nautical chart tiles
+  // Cache-first with bounded LRU storage for NOAA / Ocean WMS nautical chart tiles
   if (url.pathname === '/api/chart_wms' && event.request.method === 'GET') {
     event.respondWith(
       caches.open(CHART_CACHE).then((cache) => {
         return cache.match(event.request).then((cached) => {
           if (cached) return cached;
           return fetch(event.request).then((resp) => {
-            if (resp && resp.status === 200) {
-              cache.put(event.request, resp.clone());
+            const ct = (resp && resp.headers && resp.headers.get('content-type')) || '';
+            if (resp && resp.status === 200 && ct.includes('image/png')) {
+              const copy = resp.clone();
+              cache.put(event.request, copy).then(() => trimChartCache(cache));
             }
             return resp;
           }).catch(() => cached || new Response('', { status: 504 }));
@@ -50,7 +63,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-only for live race/config telemetry APIs
+  // Network-only for live race/config/replay telemetry APIs
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(
       fetch(event.request).catch(() => {
@@ -63,15 +76,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first with background update for static PWA shell assets
+  // Stale-while-revalidate for static PWA shell assets
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
-        fetch(event.request).then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200 && event.request.method === 'GET') {
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse.clone()));
-          }
-        }).catch(() => {});
+        if (event.request.method === 'GET') {
+          fetch(event.request).then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse.clone()));
+            }
+          }).catch(() => {});
+        }
         return cachedResponse;
       }
 
