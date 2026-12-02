@@ -107,8 +107,25 @@ static void handle_line(const char *line)
     if (res == AIS_RESULT_REPORT || res == AIS_RESULT_UNSUPPORTED) rx_stats_count(RX_NET, rx_sentence_channel(line));
     if (res == AIS_RESULT_REPORT) {
         vessel_db_update(&report, RX_NET);
-    } else if (res == AIS_RESULT_IGNORED && nmea_parse_rmc(line, &report)) {
+        if (report.is_own_ship) race_mgr_on_ais(&report);
+        return;
+    }
+    if (res != AIS_RESULT_IGNORED) return;
+
+    float a = 0.0f, b = 0.0f;
+    bool flag1 = false, flag2 = false;
+    if (nmea_parse_rmc(line, &report)) {
+        sdr_capture_log('N', line);
         race_mgr_on_ais(&report);
+    } else if (nmea_parse_mwd(line, &a, &b)) {
+        sdr_capture_log('N', line);
+        race_mgr_set_wind_source(a, b, RACE_WIND_NMEA);
+    } else if (nmea_parse_mwv(line, &a, &b, &flag1)) {
+        sdr_capture_log('N', line);
+        race_mgr_on_mwv(a, b, flag1);
+    } else if (nmea_parse_vhw(line, &a, &flag1, &b, &flag2)) {
+        sdr_capture_log('N', line);
+        race_mgr_update_own_water(a, flag1, b, flag2);
     }
 }
 

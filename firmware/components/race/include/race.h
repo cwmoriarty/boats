@@ -175,6 +175,7 @@ const race_boat_t *race_get_own_boat(const race_session_t *r);
 void race_update_boat_telemetry(race_session_t *r, uint32_t mmsi, double lat, double lon, float sog_kn, float cog_deg, uint16_t heading, int64_t now_us);
 bool race_update_mark_from_aton(race_session_t *r, uint32_t mmsi, double lat, double lon);
 void race_update_own_stw(race_session_t *r, float stw_kn);
+int race_expire_stale(race_session_t *r, int64_t now_us, int64_t max_age_us);
 
 // Wind update
 void race_set_wind(race_session_t *r, float twd_deg, float tws_kn);

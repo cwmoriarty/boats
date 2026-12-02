@@ -52,7 +52,8 @@ MAX_SECONDS = 600
 
 class Display:
     def __init__(self, host, password):
-        self.base = host if host.startswith("http") else "http://" + host
+        clean_host = host.strip().rstrip("/")
+        self.base = clean_host if clean_host.startswith("http") else "http://" + clean_host
         self.auth = "Basic " + base64.b64encode(b"admin:" + password.encode()).decode()
 
     def request(self, path, body=None, timeout=15):
@@ -103,14 +104,14 @@ class Display:
 
 
 def save_json(run, name, obj):
-    with open(os.path.join(run, name), "w") as f:
+    with open(os.path.join(run, name), "w", encoding="utf-8") as f:
         json.dump(obj, f, indent=2)
 
 
 def snapshot(disp, run, when):
     save_json(run, f"status_{when}.json", disp.json("/api/status"))
     save_json(run, f"memory_{when}.json", disp.json("/api/memory"))
-    with open(os.path.join(run, f"log_{when}.txt"), "w") as f:
+    with open(os.path.join(run, f"log_{when}.txt"), "w", encoding="utf-8") as f:
         f.write(disp.text("/log"))
 
 
@@ -134,9 +135,13 @@ def record(args):
     run = new_run_dir(args.out)
     save_json(run, "config.json", config)
     snapshot(disp, run, "before")
-    status = json.load(open(os.path.join(run, "status_before.json")))
+    with open(os.path.join(run, "status_before.json"), encoding="utf-8") as sf:
+        status = json.load(sf)
     sdr = status["sdr"]
-    print(f"  SDR {sdr['state']}: {sdr['tuner'] or '?'}, {sdr['center_hz'] / 1e6:.3f} MHz, {sdr['rate']} S/s, "
+    sdr_rate = int(sdr.get("rate") or RATE)
+    prev_cap = sdr.get("capture", {})
+    prev_log_lines = prev_cap.get("log_lines", 0)
+    print(f"  SDR {sdr['state']}: {sdr['tuner'] or '?'}, {sdr['center_hz'] / 1e6:.3f} MHz, {sdr_rate} S/s, "
           f"gain {gain_str(sdr['gain']['now'])}, ppm setting {config.get('sdr_ppm', 0):+.1f}")
     print(f"  AIS network feed {status['ais']['state']}; card free {status['map']['storage_free'] / 1e6:.0f} MB")
     if sdr["state"] != "receiving":
@@ -149,12 +154,12 @@ def record(args):
         "seconds": args.seconds,
         "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "center_hz": sdr["center_hz"],
-        "rate": sdr["rate"],
+        "rate": sdr_rate,
         "tuner": sdr["tuner"],
         "ppm_setting": config.get("sdr_ppm", 0),
         "gain_setting": config.get("sdr_gain"),
         "gain_at_start": sdr["gain"]["now"],
-        "expected_bytes": args.seconds * RATE * 2,
+        "expected_bytes": args.seconds * sdr_rate * 2,
     }
     save_json(run, "meta.json", meta)
 
@@ -162,7 +167,7 @@ def record(args):
     disp.json("/api/sdr/capture", {"seconds": args.seconds})
     t0 = time.time()
     seen = False
-    with open(os.path.join(run, "status_timeline.jsonl"), "w") as tl:
+    with open(os.path.join(run, "status_timeline.jsonl"), "w", encoding="utf-8") as tl:
         while True:
             time.sleep(0.5 if not seen else 1)
             st = disp.json("/api/status")
@@ -178,16 +183,19 @@ def record(args):
             if cap["error"]:
                 print()
                 raise SystemExit(f"the display says: {cap['error']}")
-            # A very short recording may finish between polls.
-            if seen or (cap["seconds"] == args.seconds and cap["file_bytes"] == meta["expected_bytes"]):
+            # A very short recording may finish between polls once its duration has elapsed.
+            elapsed = time.time() - t0
+            if seen or (elapsed >= args.seconds and cap["seconds"] == args.seconds
+                        and (cap["file_bytes"] == meta["expected_bytes"] or cap["log_lines"] != prev_log_lines)):
                 break
-            if time.time() - t0 > 15:
+            if elapsed > 15:
                 raise SystemExit("the recording never started")
     print()
     meta["finished"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     snapshot(disp, run, "after")
 
-    after = json.load(open(os.path.join(run, "status_after.json")))["sdr"]["capture"]
+    with open(os.path.join(run, "status_after.json"), encoding="utf-8") as af:
+        after = json.load(af)["sdr"]["capture"]
     print("downloading")
     meta["cu8_bytes"] = disp.download("/api/sdr/capture", os.path.join(run, "capture.cu8"), after["file_bytes"])
     meta["nmea_bytes"] = disp.download("/api/sdr/capture.nmea", os.path.join(run, "capture.nmea"))
@@ -202,6 +210,8 @@ def record(args):
 
 
 def gain_str(g):
+    if g is None:
+        return "default"
     return {-1: "tuner AGC", -2: "best fixed"}.get(g, f"{g / 10:.1f} dB")
 
 
@@ -224,32 +234,47 @@ def build_tools():
 
 def run_tool(cmd, out_path):
     r = subprocess.run(cmd, capture_output=True, text=True)
-    with open(out_path, "w") as f:
+    with open(out_path, "w", encoding="utf-8") as f:
         f.write(r.stdout)
         if r.stderr:
             f.write("\n--- stderr ---\n" + r.stderr)
     return r.stdout
 
 
+def _bits6(ch):
+    v = ord(ch) - 48
+    if v > 40:
+        v -= 8
+    return v if 0 <= v < 64 else None
+
+
 def payload_type(payload):
-    v = ord(payload[0]) - 48
-    return v - 8 if v > 40 else v
+    if not payload:
+        return 0
+    v = _bits6(payload[0])
+    return v if v is not None else 0
 
 
 def payload_mmsi(payload):
-    bits = ""
+    bits = []
     for ch in payload[:7]:
-        v = ord(ch) - 48
-        bits += format(v - 8 if v > 40 else v, "06b")
-    return int(bits[8:38], 2) if len(bits) >= 38 else 0
+        v = _bits6(ch)
+        if v is None:
+            return 0
+        bits.append(format(v, "06b"))
+    joined = "".join(bits)
+    return int(joined[8:38], 2) if len(joined) >= 38 else 0
+
+
+_VDM_RE = re.compile(r"![A-Z]{2}VD[MO],")
 
 
 def parse_sentence(s):
-    """(channel, payload, fragment count, fragment number) of an !AIVDM, or None."""
-    i = s.find("!AIVD")
-    if i < 0:
+    """(channel, payload, fragment count, fragment number) of an !xxVDM/!xxVDO, or None."""
+    m = _VDM_RE.search(s)
+    if not m:
         return None
-    f = s[i:].split(",")
+    f = s[m.start():].split("*")[0].split(",")
     if len(f) < 7 or not f[5]:
         return None
     try:
@@ -263,14 +288,15 @@ def parse_nmea_log(path):
     out = {"N": [], "S": []}
     if not os.path.exists(path):
         return out
-    for line in open(path, errors="replace"):
-        m = re.match(r"\s*([\d.]+)\s+([NS])\s+(.*)", line)
-        if not m:
-            continue
-        p = parse_sentence(m.group(3))
-        if p and p[3] == 1:
-            out[m.group(2)].append({"t": float(m.group(1)), "ch": p[0], "type": payload_type(p[1]),
-                                    "mmsi": payload_mmsi(p[1])})
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            m = re.match(r"\s*([\d.]+)\s+([NS])\s+(.*)", line)
+            if not m:
+                continue
+            p = parse_sentence(m.group(3))
+            if p and p[3] == 1:
+                out[m.group(2)].append({"t": float(m.group(1)), "ch": p[0], "type": payload_type(p[1]),
+                                        "mmsi": payload_mmsi(p[1])})
     return out
 
 
@@ -314,25 +340,32 @@ def timeline_summary(run):
     path = os.path.join(run, "status_timeline.jsonl")
     if not os.path.exists(path):
         return {}
-    rows = [json.loads(l) for l in open(path) if l.strip()]
+    with open(path, encoding="utf-8") as f:
+        rows = [json.loads(l) for l in f if l.strip()]
     rec = [r for r in rows if r["sdr"]["state"] == "recording"] or rows
     if not rec:
         return {}
+    first_snap, last_snap = rec[0], rec[-1]
+    before_path = os.path.join(run, "status_before.json")
+    after_path = os.path.join(run, "status_after.json")
+    if len(rec) < 2 and os.path.exists(before_path) and os.path.exists(after_path):
+        with open(before_path, encoding="utf-8") as bf, open(after_path, encoding="utf-8") as af:
+            first_snap, last_snap = json.load(bf), json.load(af)
     s = [r["sdr"] for r in rec]
     return {
         "polls": len(rec),
         "cpu_pct_max": max(x["cpu_pct"] for x in s),
         "cpu_pct_mean": round(sum(x["cpu_pct"] for x in s) / len(s), 1),
-        "decoder_dropped_bytes": s[-1]["dropped_bytes"] - s[0]["dropped_bytes"],
+        "decoder_dropped_bytes": last_snap["sdr"]["dropped_bytes"] - first_snap["sdr"]["dropped_bytes"],
         "capture_dropped_bytes": max(x["capture"]["dropped"] for x in s),
-        "bad_crc_delta": s[-1]["bad_crc"] - s[0]["bad_crc"],
+        "bad_crc_delta": last_snap["sdr"]["bad_crc"] - first_snap["sdr"]["bad_crc"],
         "noise_dbfs_range": [min(x["noise_dbfs"] for x in s), max(x["noise_dbfs"] for x in s)],
         "gains_seen": sorted({x["gain"]["now"] for x in s}),
         "ppm_live_range": [min(x["ppm"] for x in s), max(x["ppm"] for x in s)],
-        "sdr_rx_a_b": [rec[-1]["receivers"]["sdr"]["a"] - rec[0]["receivers"]["sdr"]["a"],
-                       rec[-1]["receivers"]["sdr"]["b"] - rec[0]["receivers"]["sdr"]["b"]],
-        "net_rx_a_b": [rec[-1]["receivers"]["network"]["a"] - rec[0]["receivers"]["network"]["a"],
-                       rec[-1]["receivers"]["network"]["b"] - rec[0]["receivers"]["network"]["b"]],
+        "sdr_rx_a_b": [last_snap["receivers"]["sdr"]["a"] - first_snap["receivers"]["sdr"]["a"],
+                       last_snap["receivers"]["sdr"]["b"] - first_snap["receivers"]["sdr"]["b"]],
+        "net_rx_a_b": [last_snap["receivers"]["network"]["a"] - first_snap["receivers"]["network"]["a"],
+                       last_snap["receivers"]["network"]["b"] - first_snap["receivers"]["network"]["b"]],
     }
 
 
@@ -341,7 +374,8 @@ def memory_summary(run):
     for when in ("before", "after"):
         path = os.path.join(run, f"memory_{when}.json")
         if os.path.exists(path):
-            m = json.load(open(path))
+            with open(path, encoding="utf-8") as f:
+                m = json.load(f)
             out[when] = {h["name"]: {k: h[k] for k in ("free", "largest", "min_free")} for h in m.get("heaps", [])}
     return out
 
@@ -414,7 +448,11 @@ def analyze(run, ppm=None):
     cu8, nmea = os.path.join(run, "capture.cu8"), os.path.join(run, "capture.nmea")
     if not os.path.exists(cu8):
         raise SystemExit(f"no capture.cu8 in {run}")
-    meta = json.load(open(os.path.join(run, "meta.json"))) if os.path.exists(os.path.join(run, "meta.json")) else {}
+    meta = {}
+    meta_path = os.path.join(run, "meta.json")
+    if os.path.exists(meta_path):
+        with open(meta_path, encoding="utf-8") as mf:
+            meta = json.load(mf)
     if ppm is None:
         ppm = meta.get("ppm_setting", 0)
     print(f"analysing {run}")
@@ -447,7 +485,7 @@ def analyze(run, ppm=None):
     s["bursts"] = match_bursts(iq, offline, log["S"])
     s["findings"] = findings(s)
     save_json(run, "summary.json", s)
-    with open(os.path.join(run, "report.md"), "w") as f:
+    with open(os.path.join(run, "report.md"), "w", encoding="utf-8") as f:
         f.write(report(s))
     print(report(s))
     print(f"saved in {run}")

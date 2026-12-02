@@ -289,9 +289,11 @@ void vessel_db_update(const ais_report_t *r, rx_source_t src)
     v->last_heard_us = esp_timer_get_time();
     v->last_heard_wall = wall_now();
     time_t wall = v->last_heard_wall;
+    vessel_t v_snap = *v;
     s_generation++;
     xSemaphoreGive(s_lock);
-    race_mgr_on_ais(r);
+    race_mgr_on_vessel(&v_snap);
+    if (r->is_own_ship) race_mgr_on_ais(r);
     if (r->cls != AIS_CLASS_ATON) update_cache(r, wall); // marks send their name every few minutes anyway
 
     // An AIS-SART (MMSI 970...) is a distress beacon: its position reports alone

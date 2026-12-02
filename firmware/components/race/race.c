@@ -305,6 +305,22 @@ void race_update_own_stw(race_session_t *r, float stw_kn)
     }
 }
 
+int race_expire_stale(race_session_t *r, int64_t now_us, int64_t max_age_us)
+{
+    if (!r || max_age_us <= 0) return 0;
+    int removed = 0;
+    for (int i = 0; i < r->fleet_count;) {
+        const race_boat_t *b = &r->fleet[i];
+        if (!b->is_own_ship && b->last_heard_us > 0 && (now_us - b->last_heard_us) > max_age_us) {
+            r->fleet[i] = r->fleet[--r->fleet_count];
+            removed++;
+        } else {
+            i++;
+        }
+    }
+    return removed;
+}
+
 void race_set_wind(race_session_t *r, float twd_deg, float tws_kn)
 {
     if (!r) return;
@@ -692,7 +708,7 @@ void race_recompute(race_session_t *r, int64_t now_us)
         if (rem <= 0) {
             r->countdown_rem_s = 0;
             r->state = RACE_STATE_RACING;
-            r->race_start_us = now_us;
+            r->race_start_us = r->countdown_start_us + (int64_t)r->countdown_total_s * 1000000LL;
         } else {
             r->countdown_rem_s = rem;
         }
@@ -718,21 +734,22 @@ void race_recompute(race_session_t *r, int64_t now_us)
         if (!r->has_twd_median) {
             r->twd_median_deg = r->twd_deg;
             r->has_twd_median = true;
-        } else {
-            double dt_s = (r->last_recompute_us > 0 && now_us > r->last_recompute_us)
-                              ? (double)(now_us - r->last_recompute_us) / 1000000.0
-                              : 1.0;
+            r->last_recompute_us = now_us;
+        } else if (r->last_recompute_us <= 0) {
+            r->last_recompute_us = now_us;
+        } else if (now_us > r->last_recompute_us) {
+            double dt_s = (double)(now_us - r->last_recompute_us) / 1000000.0;
             if (dt_s > 60.0) dt_s = 60.0;
             float alpha = (float)(1.0 - exp(-dt_s / 50.0));
-            if (alpha < 0.005f) alpha = 0.005f;
             float wdiff = fmodf(r->twd_deg - r->twd_median_deg + 540.0f, 360.0f) - 180.0f;
             r->twd_median_deg = norm_deg_f(r->twd_median_deg + (wdiff * alpha));
+            r->last_recompute_us = now_us;
         }
         r->twd_shift_deg = fmodf(r->twd_deg - r->twd_median_deg + 540.0f, 360.0f) - 180.0f;
     } else {
         r->twd_shift_deg = 0.0f;
+        if (now_us > r->last_recompute_us) r->last_recompute_us = now_us;
     }
-    r->last_recompute_us = now_us;
 
     // Target mark
     double mark_lat = 0, mark_lon = 0;
@@ -848,6 +865,20 @@ void race_recompute(race_session_t *r, int64_t now_us)
         own->corrected_delta_s = 0.0f;
         own->match_status = RACE_MATCH_TIE;
 
+        // Nominal leg length for PHRF Time-on-Distance allowance (so earned leg allowance
+        // does not collapse to zero as boats approach the rounding/finish mark)
+        float base_leg_nm = 0.0f;
+        if (has_mark) {
+            if (r->course.active_mark_idx > 0) {
+                const race_mark_t *prev = &r->course.marks[r->course.active_mark_idx - 1];
+                base_leg_nm = (float)dist_nm(prev->lat, prev->lon, mark_lat, mark_lon);
+            } else if (r->course.has_start_line) {
+                double mid_lat = (r->course.start_pin.lat + r->course.start_boat.lat) * 0.5;
+                double mid_lon = r->course.start_boat.lon + wrap_dlon(r->course.start_pin.lon - r->course.start_boat.lon) * 0.5;
+                base_leg_nm = (float)dist_nm(mid_lat, mid_lon, mark_lat, mark_lon);
+            }
+        }
+
         for (int i = 0; i < r->fleet_count; i++) {
             race_boat_t *b = &r->fleet[i];
             if (b == own || !b->has_pos) continue;
@@ -855,13 +886,13 @@ void race_recompute(race_session_t *r, int64_t now_us)
             // Distance delta along course axis (positive = own boat ahead of competitor)
             b->dist_delta_m = (b->dtm_nm - own->dtm_nm) * METERS_PER_NM;
 
-            // Time owed: positive = own boat owes competitor time
-            float dist_rem_nm = (own->dtm_nm + b->dtm_nm) * 0.5f;
-            b->time_owed_s = (float)(b->phrf - own->phrf) * dist_rem_nm;
+            // Full leg distance (floored by max current DTM when start line is unset)
+            float allowance_dist_nm = fmaxf(base_leg_nm, fmaxf(own->dtm_nm, b->dtm_nm));
+            b->time_owed_s = (float)(b->phrf - own->phrf) * allowance_dist_nm;
 
             if (r->scoring == RACE_SCORING_PHRF_TOD) {
                 b->corrected_delta_s = race_calc_phrf_tod_delta(
-                    own->phrf, b->phrf, dist_rem_nm,
+                    own->phrf, b->phrf, allowance_dist_nm,
                     own->sog_kn, b->sog_kn, own->dtm_nm, b->dtm_nm
                 );
             } else if (r->scoring == RACE_SCORING_IRC) {

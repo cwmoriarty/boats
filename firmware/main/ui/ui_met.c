@@ -59,8 +59,16 @@ static void fill(const met_station_t *st)
 {
     const ais_met_t *m = &st->m;
     char buf[1024];
-    int n = 0;
-#define ADD(...) (n += snprintf(buf + n, n < (int)sizeof(buf) ? sizeof(buf) - n : 0, __VA_ARGS__))
+    size_t n = 0;
+#define ADD(...) do { \
+    if (n < sizeof(buf) - 1) { \
+        int _w = snprintf(buf + n, sizeof(buf) - n, __VA_ARGS__); \
+        if (_w > 0) { \
+            n += (size_t)_w; \
+            if (n >= sizeof(buf)) n = sizeof(buf) - 1; \
+        } \
+    } \
+} while (0)
 
     if (m->fields & AIS_MET_NAME) lv_label_set_text(s_title, m->name);
     else lv_label_set_text_fmt(s_title, "Weather station %lu", (unsigned long)st->mmsi);
@@ -68,16 +76,21 @@ static void fill(const met_station_t *st)
     char when[32], sub[128];
     reading_time(m, when, sizeof(when));
     int64_t age = (esp_timer_get_time() - st->last_us) / 1000000;
-    int k = snprintf(sub, sizeof(sub), "%s%s", when[0] ? "Reading at " : "", when);
-    snprintf(sub + k, sizeof(sub) - k, "%sheard %lld %s ago", k ? ", " : "", (long long)(age < 120 ? age : age / 60),
-             age < 120 ? "s" : "min");
+    int kw = snprintf(sub, sizeof(sub), "%s%s", when[0] ? "Reading at " : "", when);
+    size_t k = kw > 0 ? ((size_t)kw >= sizeof(sub) ? sizeof(sub) - 1 : (size_t)kw) : 0;
+    if (k < sizeof(sub) - 1) {
+        snprintf(sub + k, sizeof(sub) - k, "%sheard %lld %s ago", k ? ", " : "", (long long)(age < 120 ? age : age / 60),
+                 age < 120 ? "s" : "min");
+    }
     if (m->fields & AIS_MET_POS) {
         settings_t cfg;
         settings_get(&cfg);
         size_t l = strlen(sub);
-        snprintf(sub + l, sizeof(sub) - l, "\n%.1f nm %03.0f\xc2\xb0 from the chart's centre",
-                 geo_distance_nm(cfg.center_lat, cfg.center_lon, m->lat, m->lon),
-                 geo_bearing_deg(cfg.center_lat, cfg.center_lon, m->lat, m->lon));
+        if (l < sizeof(sub) - 1) {
+            snprintf(sub + l, sizeof(sub) - l, "\n%.1f nm %03.0f\xc2\xb0 from the chart's centre",
+                     geo_distance_nm(cfg.center_lat, cfg.center_lon, m->lat, m->lon),
+                     geo_bearing_deg(cfg.center_lat, cfg.center_lon, m->lat, m->lon));
+        }
     }
     lv_label_set_text(s_sub, sub);
 
@@ -118,7 +131,7 @@ static void fill(const met_station_t *st)
     if (m->fields & AIS_MET_WATER_TEMP) ADD("Water  %.0f\xc2\xb0""F (%.1f\xc2\xb0""C)\n", f_of(m->water_c), m->water_c);
     if (m->fields & AIS_MET_SALINITY) ADD("Salinity  %.1f ppt\n", m->salinity);
     if (!n) ADD("No readings yet");
-    else buf[n - 1] = '\0'; // no last newline
+    else if (buf[n - 1] == '\n') buf[n - 1] = '\0'; // no last newline
 #undef ADD
     lv_label_set_text(s_body, buf);
 }

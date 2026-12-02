@@ -51,7 +51,13 @@ char *weatherlink_get(const char *path, const char *key, const char *secret, cha
     int total = 0;
     for (;;) {
         int n = esp_http_client_read(c, buf + total, RESP_MAX - 1 - total);
-        if (n <= 0) break;
+        if (n < 0) {
+            snprintf(err, errlen, "read error");
+            free(buf);
+            buf = NULL;
+            goto out;
+        }
+        if (n == 0) break;
         total += n;
         if (total >= RESP_MAX - 1) break;
     }

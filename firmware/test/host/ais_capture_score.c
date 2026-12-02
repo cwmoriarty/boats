@@ -60,8 +60,9 @@ static double s_ppm;        // manual tuning correction, as set on the display
 
 static int bits6(char c)
 {
-    int v = c - 48;
-    return v > 40 ? v - 8 : v;
+    int v = (unsigned char)c - 48;
+    if (v > 40) v -= 8;
+    return (v >= 0 && v < 64) ? v : 0;
 }
 
 static uint32_t payload_uint(const char *p, int start, int len)
@@ -215,7 +216,9 @@ static float s_noise[2];
 
 static void noise_floors(void)
 {
+    if (s_nwin <= 0) return;
     float *tmp = malloc(s_nwin * sizeof(float));
+    if (!tmp) return;
     for (int c = 0; c < 2; c++) {
         memcpy(tmp, s_pw[c], s_nwin * sizeof(float));
         qsort(tmp, s_nwin, sizeof(float), cmp_float);
@@ -229,6 +232,7 @@ static void noise_floors(void)
 static float burst_db(char ch, double t, double span)
 {
     int c = ch == 'B';
+    if (s_nwin < 15 || s_noise[c] <= 0.0f) return -99.0f;
     long lo = (long)((t - span) * FS / WIN), hi = (long)((t + span) * FS / WIN);
     if (lo < 0) lo = 0;
     if (hi > s_nwin - 15) hi = s_nwin - 15;

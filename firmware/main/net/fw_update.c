@@ -29,7 +29,7 @@ struct fw_update {
     esp_ota_handle_t ota;
     bool started;
     uint8_t head[HEADER_LEN];
-    size_t have, total;
+    size_t have, total, expected;
     char err[128];
 };
 
@@ -82,6 +82,7 @@ fw_update_t *fw_update_begin(size_t image_size, char *err, size_t errlen)
         return NULL;
     }
     u->slot = slot;
+    u->expected = image_size;
     return u;
 }
 
@@ -149,6 +150,7 @@ bool fw_update_finish(fw_update_t *u, char *err, size_t errlen)
 {
     bool ok = !u->err[0];
     if (ok && !u->started) ok = fail(u, "upload too short to be a firmware image", ESP_OK);
+    if (ok && u->total != u->expected) ok = fail(u, "upload was interrupted", ESP_OK);
     if (u->started) {
         if (ok) {
             esp_err_t e = esp_ota_end(u->ota);  // checks the whole image, including its SHA-256

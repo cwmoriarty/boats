@@ -365,7 +365,7 @@ static void show_weather(const weather_data_t *w)
 
 static void refresh(bool force)
 {
-    if (lv_obj_is_hidden(s_root)) return;
+    if (!s_wx || lv_obj_is_hidden(s_root)) return;
     if (!force && weather_generation() == s_seen_gen) return;
     s_seen_gen = weather_generation();
     weather_get(s_wx);
@@ -463,7 +463,7 @@ static void popup_open(const wx_alert_t *a, uint32_t id)
 // alert has gone (expired or cancelled).
 static void check_alerts(void)
 {
-    if (weather_generation() == s_alert_gen) return;
+    if (!s_wx || weather_generation() == s_alert_gen) return;
     s_alert_gen = weather_generation();
     weather_get(s_wx);
     if (s_wx->alerts_src.state != WX_OK && s_wx->alerts_src.state != WX_ERROR) {

@@ -388,6 +388,13 @@ static void test_type_counts(void)
     CHECK(strcmp(ais_msg_type_str(21), "Aid-to-navigation report") == 0);
 }
 
+static void make_nmea(char *out, size_t cap, const char *body)
+{
+    uint8_t ck = 0;
+    for (const char *p = body; *p; p++) ck ^= (uint8_t)*p;
+    snprintf(out, cap, "$%s*%02X", body, ck);
+}
+
 static void test_own_ship_and_rmc(void)
 {
     ais_parser_t p;
@@ -402,7 +409,7 @@ static void test_own_ship_and_rmc(void)
     CHECK(ais_parse_line(&p, "!AIVDO,1,1,,A,15RTgt0PAso;90TKcjM8h6g208CQ,0*48", 0, &r) == AIS_RESULT_REPORT);
     CHECK(r.is_own_ship == true);
 
-    // 3. GPRMC parsing
+    // 3. GPRMC parsing (does not fabricate AIS_F_HEADING from GPS COG)
     const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,W,006.4,045.0,230324,003.1,W*7C";
     CHECK(nmea_parse_rmc(rmc, &r) == true);
     CHECK(r.is_own_ship == true);
@@ -410,11 +417,45 @@ static void test_own_ship_and_rmc(void)
     CHECK_NEAR(r.lon, -11.5166, 0.001);
     CHECK_NEAR(r.sog_kn, 6.4, 0.01);
     CHECK_NEAR(r.cog_deg, 45.0, 0.01);
-    CHECK(r.heading == 45);
+    CHECK((r.fields & AIS_F_HEADING) == 0);
+    CHECK(r.heading == 511);
 
-    // Void RMC should be rejected
+    // Void RMC and NaN/Inf coordinates must be rejected
     const char *rmc_void = "$GPRMC,123519,V,4807.038,N,01131.000,W,006.4,045.0,230324,003.1,W*6A";
     CHECK(nmea_parse_rmc(rmc_void, &r) == false);
+    char bad_rmc[128];
+    make_nmea(bad_rmc, sizeof(bad_rmc), "GPRMC,123519,A,NAN,N,01131.000,W,006.4,045.0,230324,003.1,W");
+    CHECK(nmea_parse_rmc(bad_rmc, &r) == false);
+    make_nmea(bad_rmc, sizeof(bad_rmc), "GPRMC,123519,A,9100.000,N,01131.000,W,006.4,045.0,230324,003.1,W");
+    CHECK(nmea_parse_rmc(bad_rmc, &r) == false);
+
+    // 4. Wind & Speed-Through-Water NMEA-0183 parsers (MWV, MWD, VHW)
+    char line[128];
+    float angle = 0, speed = 0, dir = 0, stw = 0, hdg = 0;
+    bool is_true = false, has_hdg = false, has_stw = false;
+    make_nmea(line, sizeof(line), "IIMWV,042.5,T,14.2,N,A");
+    CHECK(nmea_parse_mwv(line, &angle, &speed, &is_true) == true);
+    CHECK(is_true == true);
+    CHECK_NEAR(angle, 42.5, 0.01);
+    CHECK_NEAR(speed, 14.2, 0.01);
+
+    make_nmea(line, sizeof(line), "WIMWV,315.0,R,10.0,M,A");
+    CHECK(nmea_parse_mwv(line, &angle, &speed, &is_true) == true);
+    CHECK(is_true == false);
+    CHECK_NEAR(angle, 315.0, 0.01);
+    CHECK_NEAR(speed, 19.4384, 0.01);
+
+    make_nmea(line, sizeof(line), "WIMWD,215.5,T,229.0,M,12.8,N,6.6,M");
+    CHECK(nmea_parse_mwd(line, &dir, &speed) == true);
+    CHECK_NEAR(dir, 215.5, 0.01);
+    CHECK_NEAR(speed, 12.8, 0.01);
+
+    make_nmea(line, sizeof(line), "IIVHW,033.0,T,047.0,M,06.8,N,12.6,K");
+    CHECK(nmea_parse_vhw(line, &hdg, &has_hdg, &stw, &has_stw) == true);
+    CHECK(has_stw == true);
+    CHECK_NEAR(stw, 6.8, 0.01);
+    CHECK(has_hdg == true);
+    CHECK_NEAR(hdg, 33.0, 0.01);
 }
 
 int main(void)

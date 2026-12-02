@@ -24,6 +24,7 @@ import math
 import os
 import random
 import socket
+import struct
 import sys
 import threading
 import time
@@ -179,6 +180,8 @@ class SimulatedBoat:
         self.is_own_ship = is_own_ship
         self.starboard_tack = True
         self.leg = "upwind"  # "upwind" or "downwind"
+        self.leg_idx = 0
+        self.stw = 0.0
         self.dtm = 0.0
         self.vmc = 0.0
         self.dist_delta_m = 0.0
@@ -188,7 +191,7 @@ class SimulatedBoat:
         self.is_live = False
         self.last_heard = time.time()
 
-    def step(self, dt, target_lat, target_lon, twd, tws, upwind=True):
+    def step(self, dt, target_lat, target_lon, twd, tws, upwind=True, set_deg=0.0, drift_kn=0.0):
         self.dtm = geo_distance_nm(self.lat, self.lon, target_lat, target_lon)
         brg_to_mark = geo_bearing_deg(self.lat, self.lon, target_lat, target_lon)
 
@@ -201,6 +204,7 @@ class SimulatedBoat:
             if 1.0 < age < 60.0 and self.sog > 0.1:
                 dist_step_nm = self.sog * (dt / 3600.0)
                 self.lat, self.lon = geo_project(self.lat, self.lon, self.cog, dist_step_nm)
+                self.dtm = geo_distance_nm(self.lat, self.lon, target_lat, target_lon)
             return
 
         self.leg = "upwind" if upwind else "downwind"
@@ -232,15 +236,23 @@ class SimulatedBoat:
             if (self.starboard_tack and cross_bearing < -35.0) or (not self.starboard_tack and cross_bearing > 35.0):
                 self.starboard_tack = not self.starboard_tack
 
-        # Leeway pushes the boat to leeward (port on starboard tack, starboard on port tack)
+        # Leeway pushes the boat to leeward; combine water velocity with tidal current vector
         leeway = -3.0 if self.starboard_tack else 3.0
-        self.cog = (self.heading + leeway + 360.0) % 360.0
+        water_track_rad = math.radians((self.heading + leeway + 360.0) % 360.0)
         self.stw = target_spd * random.uniform(0.97, 1.03)
-        self.sog = self.stw
+        wx = self.stw * math.sin(water_track_rad)
+        wy = self.stw * math.cos(water_track_rad)
+        set_rad = math.radians(set_deg)
+        gx = wx + drift_kn * math.sin(set_rad)
+        gy = wy + drift_kn * math.cos(set_rad)
+        self.sog = math.hypot(gx, gy)
+        self.cog = (math.degrees(math.atan2(gx, gy)) + 360.0) % 360.0 if self.sog > 0.01 else self.heading
 
         # Move boat
         dist_step_nm = self.sog * (dt / 3600.0)
         self.lat, self.lon = geo_project(self.lat, self.lon, self.cog, dist_step_nm)
+        self.dtm = geo_distance_nm(self.lat, self.lon, target_lat, target_lon)
+        brg_to_mark = geo_bearing_deg(self.lat, self.lon, target_lat, target_lon)
 
         # Update VMC
         diff_rad = math.radians(self.cog - brg_to_mark)
@@ -250,7 +262,7 @@ class SimulatedBoat:
         """Generate Type 18 (Class B, 168-bit) position report."""
         talker = "AIVDO" if self.is_own_ship else "AIVDM"
         b = Bits().u(18, 6).u(0, 2).u(self.mmsi, 30).u(0, 8)
-        b.u(round(self.sog * 10), 10).u(1, 1)
+        b.u(min(1022, max(0, round(self.sog * 10))), 10).u(1, 1)
         b.s(round(self.lon * 600000), 28).s(round(self.lat * 600000), 27)
         b.u(round(self.cog * 10) % 3600, 12).u(round(self.heading) % 360, 9)
         b.u(int(time.time()) % 60, 6).u(0, 2).u(1, 1).u(0, 1).u(0, 1).u(0, 1).u(0, 1).u(0, 22)
@@ -424,6 +436,79 @@ class RaceSim:
                 )
                 self.fleet.append(boat)
                 self.venue_mmsis.add(b["mmsi"])
+            with CONFIG_LOCK:
+                cf_copy = dict(SERVER_CONFIG.get("custom_fleet") or {})
+            if cf_copy:
+                self.apply_custom_fleet(cf_copy)
+
+    def apply_custom_fleet(self, custom_fleet):
+        """Apply user-customized boat ratings, names, additions, and removals onto the active fleet."""
+        if not isinstance(custom_fleet, dict):
+            return
+        with self.lock:
+            own = self.fleet[0] if self.fleet else None
+            base_lat = own.lat if own else self.center_lat
+            base_lon = own.lon if own else self.center_lon
+            for raw_key, entry in custom_fleet.items():
+                if not isinstance(entry, dict):
+                    continue
+                try:
+                    mmsi = int(entry.get("mmsi") or raw_key)
+                except (TypeError, ValueError):
+                    continue
+                if mmsi <= 0:
+                    continue
+                existing = next((b for b in self.fleet if b.mmsi == mmsi), None)
+                if entry.get("deleted"):
+                    if existing and not existing.is_own_ship:
+                        self.fleet.remove(existing)
+                        self.venue_mmsis.discard(mmsi)
+                    continue
+                try:
+                    phrf = max(-150, min(400, int(round(float(entry.get("phrf", existing.phrf if existing else 108))))))
+                except (TypeError, ValueError):
+                    phrf = existing.phrf if existing else 108
+                name = str(entry.get("name") or (existing.name if existing else f"Boat {mmsi % 1000}")).strip()[:24]
+                sail_no = str(entry.get("sail_no") or (existing.sail_no if existing else f"USA {mmsi % 1000}")).strip()[:14]
+                model = str(entry.get("model") or (existing.model if existing else "Custom PHRF")).strip()[:24]
+                up_spd = max(4.2, min(10.5, 6.5 - (phrf - 108) * 0.012))
+                dn_spd = max(5.0, min(13.5, 7.5 - (phrf - 108) * 0.015))
+                up_twa = max(38.0, min(47.0, 42.5 + (phrf - 90) * 0.02))
+                dn_twa = max(136.0, min(154.0, 142.0 + (phrf - 90) * 0.03))
+                if existing:
+                    existing.name = name
+                    existing.sail_no = sail_no
+                    existing.model = model
+                    existing.phrf = phrf
+                    existing.upwind_polar = (up_twa, up_spd)
+                    existing.downwind_polar = (dn_twa, dn_spd)
+                elif len(self.fleet) < MAX_LIVE_FLEET:
+                    idx = len(self.fleet)
+                    b_lat, b_lon = geo_project(base_lat, base_lon, (idx * 67.0) % 360.0, 0.05 + (idx % 4) * 0.02)
+                    nb = SimulatedBoat(
+                        mmsi, sail_no, name, model, phrf,
+                        (up_twa, up_spd), (dn_twa, dn_spd), b_lat, b_lon, is_own_ship=False
+                    )
+                    if own:
+                        nb.leg_idx = own.leg_idx
+                    self.fleet.append(nb)
+                    self.venue_mmsis.add(mmsi)
+
+    def set_active_leg(self, leg):
+        with self.lock:
+            if leg == "toggle":
+                leg = "leeward" if self.current_leg == "windward" else "windward"
+            if leg not in ("windward", "leeward"):
+                return self.current_leg
+            self.current_leg = leg
+            if leg == "windward":
+                self.target_lat, self.target_lon = self.windward_lat, self.windward_lon
+            else:
+                self.target_lat, self.target_lon = self.leeward_lat, self.leeward_lon
+            for b in self.fleet:
+                if (b.leg_idx % 2 == 0) != (leg == "windward"):
+                    b.leg_idx += 1
+            return self.current_leg
 
     def set_user_gps(self, lat, lon, sog=None, cog=None, heading=None):
         with self.lock:
@@ -469,6 +554,11 @@ class RaceSim:
                 self.windward_lon = p_lon
                 if self.current_leg == "windward":
                     self.target_lat, self.target_lon = p_lat, p_lon
+            elif end == "leeward":
+                self.leeward_lat = p_lat
+                self.leeward_lon = p_lon
+                if self.current_leg == "leeward":
+                    self.target_lat, self.target_lon = p_lat, p_lon
             else:
                 self.rc_lat = p_lat
                 self.rc_lon = p_lon
@@ -476,6 +566,7 @@ class RaceSim:
                 "pin": {"name": "Pin End", "lat": self.pin_lat, "lon": self.pin_lon},
                 "rc": {"name": "RC Boat", "lat": self.rc_lat, "lon": self.rc_lon},
                 "windward": {"name": "Windward Mark", "lat": self.windward_lat, "lon": self.windward_lon},
+                "leeward": {"name": "Leeward Mark", "lat": self.leeward_lat, "lon": self.leeward_lon},
             }
 
     def ingest_live_target(self, mmsi, name=None, lat=None, lon=None, sog=None, cog=None, heading=None):
@@ -573,24 +664,36 @@ class RaceSim:
 
             if now - self.last_wind_history_t >= 5.0:
                 self.last_wind_history_t = now
-                self.wind_history.append({"t": int(now), "shift": round(self.twd_shift, 1)})
+                self.wind_history.append({"t": int(now), "twd": round(self.twd, 1), "shift": round(self.twd_shift, 1)})
 
-            upwind = (self.current_leg == "windward")
+            v_tide = VENUES.get(self.venue_id, VENUES["manchester"]).get("tide", (135.0, 0.8))
+            base_set, base_drift = v_tide
+            self.set_deg = (base_set + 6.0 * math.sin(self.wind_shift_t / 60.0)) % 360.0
+            self.drift_kn = max(0.1, base_drift + 0.15 * math.cos(self.wind_shift_t / 45.0))
+
+            # Per-boat leg progression so lead boats round marks without flipping trailing boats' targets
             for b in self.fleet:
-                b.step(dt, self.target_lat, self.target_lon, self.twd, self.tws, upwind=upwind)
+                b_upwind = (b.leg_idx % 2 == 0)
+                t_lat = self.windward_lat if b_upwind else self.leeward_lat
+                t_lon = self.windward_lon if b_upwind else self.leeward_lon
+                b.step(dt, t_lat, t_lon, self.twd, self.tws, upwind=b_upwind,
+                       set_deg=self.set_deg, drift_kn=self.drift_kn)
+                if b.dtm < 0.025 and not getattr(b, "is_live", False):
+                    b.leg_idx += 1
+                    b_upwind = (b.leg_idx % 2 == 0)
+                    t_lat = self.windward_lat if b_upwind else self.leeward_lat
+                    t_lon = self.windward_lon if b_upwind else self.leeward_lon
+                    b.dtm = geo_distance_nm(b.lat, b.lon, t_lat, t_lon)
 
-            # Automatic mark rounding check for own ship
             own = self.fleet[0]
-            d_mark = geo_distance_nm(own.lat, own.lon, self.target_lat, self.target_lon)
-            if d_mark < 0.025:  # within ~46m of current mark
-                if self.current_leg == "windward":
-                    self.current_leg = "leeward"
-                    self.target_lat = self.leeward_lat
-                    self.target_lon = self.leeward_lon
-                else:
-                    self.current_leg = "windward"
-                    self.target_lat = self.windward_lat
-                    self.target_lon = self.windward_lon
+            if getattr(own, "is_live", False) and own.dtm < 0.025:
+                own.leg_idx += 1
+            if own.leg_idx % 2 == 0:
+                self.current_leg = "windward"
+                self.target_lat, self.target_lon = self.windward_lat, self.windward_lon
+            else:
+                self.current_leg = "leeward"
+                self.target_lat, self.target_lon = self.leeward_lat, self.leeward_lon
 
             if self.countdown_active and self.countdown_rem > 0:
                 self.countdown_acc += max(0.0, float(dt))
@@ -599,22 +702,25 @@ class RaceSim:
                     self.countdown_acc -= whole
                     self.countdown_rem = max(0, self.countdown_rem - whole)
 
-            # Polars, Laylines, Tidal Current & CPA
+            # Polars & Laylines
             twa = abs((own.cog - self.twd + 540.0) % 360.0 - 180.0)
             self.target_sog = calc_target_speed(self.tws, twa)
             self.opt_upwind_twa = max(38.0, 44.5 - (self.tws * 0.22))
             self.opt_downwind_twa = min(165.0, 142.0 + (self.tws * 0.75))
             self.polar_perf_pct = (own.sog / max(self.target_sog, 0.5)) * 100.0
 
-            v_tide = VENUES.get(self.venue_id, VENUES["manchester"]).get("tide", (135.0, 0.8))
-            base_set, base_drift = v_tide
-            self.set_deg = (base_set + 6.0 * math.sin(self.wind_shift_t / 60.0)) % 360.0
-            self.drift_kn = max(0.1, base_drift + 0.15 * math.cos(self.wind_shift_t / 45.0))
-
             lay_twa = self.opt_upwind_twa if self.current_leg == "windward" else self.opt_downwind_twa
             port_lay, stbd_lay = calc_laylines(self.target_lat, self.target_lon, self.twd, lay_twa)
             self.port_layline_brg = port_lay
             self.stbd_layline_brg = stbd_lay
+
+            leg_len_nm = max(0.25, geo_distance_nm(self.leeward_lat, self.leeward_lon, self.windward_lat, self.windward_lon))
+            start_mid_lat = (self.pin_lat + self.rc_lat) * 0.5
+            start_mid_lon = (self.pin_lon + self.rc_lon) * 0.5
+            first_leg_nm = max(0.25, geo_distance_nm(start_mid_lat, start_mid_lon, self.windward_lat, self.windward_lon))
+            top_leg = max(x.leg_idx for x in self.fleet)
+            total_course_nm = first_leg_nm + top_leg * leg_len_nm
+            own_rem_nm = own.dtm + (top_leg - own.leg_idx) * leg_len_nm
 
             # Calculate handicap standings & CPA relative to own boat
             for b in self.fleet:
@@ -627,15 +733,16 @@ class RaceSim:
                     b.is_collision_hazard = False
                     continue
 
-                # Distance ahead (+) or behind (-) along course axis
-                b.dist_delta_m = (b.dtm - own.dtm) * METERS_PER_NM
+                comp_rem_nm = b.dtm + (top_leg - b.leg_idx) * leg_len_nm
+                # Distance ahead (+) or behind (-) along course progression
+                b.dist_delta_m = (comp_rem_nm - own_rem_nm) * METERS_PER_NM
 
-                # PHRF Time-on-Distance delta (+ = own beating comp, - = comp beating own)
-                dist_rem_nm = (own.dtm + b.dtm) / 2.0
-                time_allowance_s = (b.phrf - own.phrf) * dist_rem_nm
+                # Full-course PHRF Time-on-Distance allowance (+ = own beating comp, - = comp beating own)
+                allowance_dist_nm = max(total_course_nm, own_rem_nm, comp_rem_nm)
+                time_allowance_s = (b.phrf - own.phrf) * allowance_dist_nm
 
-                own_time_s = (own.dtm / max(own.sog, 0.2)) * 3600.0
-                comp_time_s = (b.dtm / max(b.sog, 0.2)) * 3600.0
+                own_time_s = (own_rem_nm / max(own.sog, 0.2)) * 3600.0
+                comp_time_s = (comp_rem_nm / max(b.sog, 0.2)) * 3600.0
                 water_lead_s = comp_time_s - own_time_s
 
                 b.corrected_delta_s = water_lead_s - time_allowance_s
@@ -663,6 +770,7 @@ class RaceSim:
             self.stop_recording()
             self.track_fh = open(TRACK_FILE, "w", encoding="ascii")
             self.track_fh.write(f"#NMEA_TRACK_V1 {int(time.time())}\n")
+            self.track_fh.write(f"#META venue={self.venue_id} twd={self.base_twd:.1f} tws={self.tws:.1f}\n")
             self.track_fh.flush()
             self.recording = True
 
@@ -695,10 +803,25 @@ class RaceSim:
                 return False, "no track recorded yet"
             frames = []
             cur = []
+            meta_twd = None
+            meta_tws = None
             with open(TRACK_FILE, "r", encoding="ascii", errors="ignore") as f:
                 for raw in f:
                     line = raw.strip()
                     if not line:
+                        continue
+                    if line.startswith("#META "):
+                        for kv in line[6:].split():
+                            if kv.startswith("twd="):
+                                try:
+                                    meta_twd = float(kv[4:])
+                                except ValueError:
+                                    pass
+                            elif kv.startswith("tws="):
+                                try:
+                                    meta_tws = float(kv[4:])
+                                except ValueError:
+                                    pass
                         continue
                     if line.startswith("#TICK"):
                         if cur:
@@ -711,6 +834,12 @@ class RaceSim:
                 frames.append(cur)
             if not frames:
                 return False, "recorded track is empty"
+            if meta_twd is not None and math.isfinite(meta_twd):
+                self.base_twd = meta_twd % 360.0
+                self.twd = self.base_twd
+                self.twd_median = self.base_twd
+            if meta_tws is not None and math.isfinite(meta_tws):
+                self.tws = max(0.0, meta_tws)
             self.replay_frames = frames
             self.replay_idx = 0
             self.replay_speed = max(1, min(10, int(speed)))
@@ -852,6 +981,8 @@ class RaceSim:
                         "is_own_ship": b.is_own_ship,
                         "is_live": getattr(b, "is_live", False),
                         "starboard_tack": b.starboard_tack,
+                        "leg": "windward" if b.leg_idx % 2 == 0 else "leeward",
+                        "leg_idx": b.leg_idx,
                         "dtm": round(b.dtm, 2),
                         "vmc": round(b.vmc, 1),
                         "dist_delta_m": round(b.dist_delta_m, 0),
@@ -874,12 +1005,22 @@ class RaceSim:
 sim_instance = None
 sim_decoder = None
 CHART_CACHE = OrderedDict()
-CHART_NEG_CACHE = {}
+CHART_NEG_CACHE = OrderedDict()
 CHART_INFLIGHT = {}
 CHART_CACHE_LOCK = threading.Lock()
 CHART_CACHE_MAX = 128
+CHART_NEG_MAX = 256
 CHART_NEG_TTL_S = 15.0
 CHART_MAX_BYTES = 2 * 1024 * 1024
+
+
+def _is_valid_png(res, width, height):
+    if not res or len(res) < 67 or len(res) > CHART_MAX_BYTES:
+        return False
+    if not res.startswith(b"\x89PNG\r\n\x1a\n") or res[12:16] != b"IHDR":
+        return False
+    w, h = struct.unpack(">II", res[16:24])
+    return w == width and h == height
 
 
 def _normalize_bbox(raw_bbox):
@@ -914,12 +1055,15 @@ def _chart_cache_get(key):
 def _chart_cache_put(key, val):
     with CHART_CACHE_LOCK:
         if val is None:
-            CHART_NEG_CACHE[key] = time.monotonic()
-            if len(CHART_NEG_CACHE) > 256:
-                now = time.monotonic()
+            now = time.monotonic()
+            CHART_NEG_CACHE[key] = now
+            CHART_NEG_CACHE.move_to_end(key)
+            if len(CHART_NEG_CACHE) > CHART_NEG_MAX:
                 expired = [k for k, ts in CHART_NEG_CACHE.items() if now - ts >= CHART_NEG_TTL_S]
                 for k in expired:
                     del CHART_NEG_CACHE[k]
+                while len(CHART_NEG_CACHE) > CHART_NEG_MAX:
+                    CHART_NEG_CACHE.popitem(last=False)
             return
         CHART_NEG_CACHE.pop(key, None)
         CHART_CACHE[key] = val
@@ -937,7 +1081,7 @@ def _fetch_wms_upstream(bbox, width, height):
         "format": "png",
         "f": "image",
     })
-    # Tier 1: NOAA MaritimeChartService ENC WMS (US waters)
+    # Tier 1: NOAA MaritimeChartService ENC WMS (US waters; >1600B filters blank non-US tiles)
     try:
         params = {
             "SERVICE": "WMS",
@@ -955,7 +1099,7 @@ def _fetch_wms_upstream(bbox, width, height):
         req = urllib.request.Request(wms_url, headers={"User-Agent": "Mozilla/5.0 SailSight/2.0"})
         with urllib.request.urlopen(req, timeout=4) as resp:
             res = resp.read(CHART_MAX_BYTES + 1)
-            if len(res) <= CHART_MAX_BYTES and res.startswith(b"\x89PNG") and len(res) > 2048:
+            if _is_valid_png(res, width, height) and len(res) > 1600:
                 return res
     except Exception:
         pass
@@ -966,18 +1110,18 @@ def _fetch_wms_upstream(bbox, width, height):
         req = urllib.request.Request(url2, headers={"User-Agent": "Mozilla/5.0 SailSight/2.0"})
         with urllib.request.urlopen(req, timeout=4) as resp:
             res = resp.read(CHART_MAX_BYTES + 1)
-            if len(res) <= CHART_MAX_BYTES and res.startswith(b"\x89PNG") and len(res) > 2048:
+            if _is_valid_png(res, width, height) and len(res) > 1600:
                 return res
     except Exception:
         pass
 
-    # Tier 3: Esri World Ocean Basemap (Global oceans, depth soundings, bathymetry worldwide)
+    # Tier 3: Esri World Ocean Basemap (Global oceans, including uniform open-water tiles)
     try:
         url3 = "https://services.arcgisonline.com/arcgis/rest/services/Ocean/World_Ocean_Base/MapServer/export?" + qs_export
         req = urllib.request.Request(url3, headers={"User-Agent": "Mozilla/5.0 SailSight/2.0"})
         with urllib.request.urlopen(req, timeout=4) as resp:
             res = resp.read(CHART_MAX_BYTES + 1)
-            if len(res) <= CHART_MAX_BYTES and res.startswith(b"\x89PNG") and len(res) > 1024:
+            if _is_valid_png(res, width, height):
                 return res
     except Exception:
         pass
@@ -1019,17 +1163,37 @@ def fetch_nautical_chart(bbox, width=512, height=512):
 
 class AisDecoder:
     """Thread-safe NMEA-0183 & AIS Stream Decoder (AIVDM, AIVDO, GPRMC)."""
-    def __init__(self, callback, own_resolver=None):
+    def __init__(self, callback, own_resolver=None, mark_callback=None):
         self.callback = callback
         self.own_resolver = own_resolver
-        self.fragments = {}
-        self.names = {}
+        self.mark_callback = mark_callback
+        self.fragments = OrderedDict()
+        self.names = OrderedDict()
         self._lock = threading.Lock()
+
+    def _put_name(self, mmsi, name):
+        with self._lock:
+            self.names[mmsi] = name
+            self.names.move_to_end(mmsi)
+            while len(self.names) > 512:
+                self.names.popitem(last=False)
+
+    def _get_name(self, mmsi):
+        with self._lock:
+            val = self.names.get(mmsi)
+            if val is not None:
+                self.names.move_to_end(mmsi)
+            return val
 
     def parse_nmea(self, line):
         s = line.strip()
         if not s:
             return
+        if s.startswith("\\"):
+            end_tag = s.find("\\", 1)
+            if end_tag < 0:
+                return
+            s = s[end_tag + 1:].lstrip()
         start = s.find("!")
         dollar = s.find("$")
         if start < 0 or (dollar >= 0 and dollar < start):
@@ -1044,8 +1208,8 @@ class AisDecoder:
         fields = body.split(",")
         cmd = fields[0]
 
-        # 1. Standard GPS RMC: $GPRMC, $GNRMC
-        if cmd in ("GPRMC", "GNRMC") and len(fields) >= 10:
+        # 1. Standard GPS RMC: $GPRMC, $GNRMC, $IIRMC
+        if len(cmd) == 5 and cmd.endswith("RMC") and len(fields) >= 10:
             if fields[2] == "A":  # Active
                 try:
                     lat = self._parse_coord(fields[3], fields[4])
@@ -1054,14 +1218,17 @@ class AisDecoder:
                         return
                     sog = float(fields[7]) if fields[7] else None
                     cog = float(fields[8]) if fields[8] else None
+                    if (sog is not None and not math.isfinite(sog)) or (cog is not None and not math.isfinite(cog)):
+                        return
                     own_mmsi, own_name = self.own_resolver() if self.own_resolver else (368000001, "Own Ship")
                     self.callback(mmsi=own_mmsi, name=own_name, lat=lat, lon=lon, sog=sog, cog=cog, heading=None)
                 except Exception:
                     pass
             return
 
-        # 2. AIS Sentences: !AIVDM, !AIVDO, !BSVDM
-        if cmd in ("AIVDM", "AIVDO", "BSVDM") and len(fields) >= 7:
+        # 2. AIS Sentences: !AIVDM, !AIVDO, !BSVDM, etc.
+        if len(cmd) == 5 and cmd[2:] in ("VDM", "VDO") and len(fields) >= 7:
+            is_vdo = cmd.endswith("VDO")
             try:
                 total_parts = int(fields[1])
                 part_num = int(fields[2])
@@ -1069,26 +1236,30 @@ class AisDecoder:
                 channel = fields[4] or "A"
                 payload = fields[5]
                 fill_bits = int(fields[6]) if fields[6] else 0
-                if total_parts < 1 or total_parts > 9 or part_num < 1 or part_num > total_parts or not (0 <= fill_bits <= 5):
+                if (total_parts < 1 or total_parts > 9 or part_num < 1 or part_num > total_parts
+                        or not (0 <= fill_bits <= 5) or len(payload) > 80):
                     return
 
                 if total_parts == 1:
-                    self._decode_payload(payload, fill_bits)
+                    self._decode_payload(payload, fill_bits, is_vdo=is_vdo)
                 else:
                     full_payload = None
                     final_fill = 0
                     now = time.monotonic()
-                    key = (channel, seq_id, total_parts)
+                    key = (channel, seq_id, total_parts, is_vdo)
                     with self._lock:
-                        if len(self.fragments) > 64:
+                        if len(self.fragments) >= 64:
                             stale = [k for k, v in self.fragments.items() if now - v[0] > 30.0]
                             for k in stale:
                                 del self.fragments[k]
+                            while len(self.fragments) >= 64:
+                                self.fragments.popitem(last=False)
                         entry = self.fragments.get(key)
                         if entry is None:
                             entry = [now, {}, 0]
                             self.fragments[key] = entry
                         entry[0] = now
+                        self.fragments.move_to_end(key)
                         entry[1][part_num] = payload
                         if part_num == total_parts:
                             entry[2] = fill_bits
@@ -1098,17 +1269,28 @@ class AisDecoder:
                                 final_fill = entry[2]
                             del self.fragments[key]
                     if full_payload is not None:
-                        self._decode_payload(full_payload, final_fill)
+                        self._decode_payload(full_payload, final_fill, is_vdo=is_vdo)
             except Exception:
                 pass
 
     def _parse_coord(self, raw, hemi):
         if "." not in raw or hemi not in ("N", "S", "E", "W"):
             return None
-        val = float(raw)
-        deg = int(val / 100)
-        minutes = val - (deg * 100)
+        deg_digits = 2 if hemi in ("N", "S") else 3
+        dot = raw.find(".")
+        if dot < deg_digits + 2:
+            return None
+        try:
+            deg = int(raw[:deg_digits])
+            minutes = float(raw[deg_digits:])
+        except ValueError:
+            return None
+        max_deg = 90 if hemi in ("N", "S") else 180
+        if not (math.isfinite(minutes) and 0 <= deg <= max_deg and 0.0 <= minutes < 60.0):
+            return None
         dec = deg + (minutes / 60.0)
+        if dec > max_deg:
+            return None
         return -dec if hemi in ("S", "W") else dec
 
     def _unarmour(self, armoured, fill_bits=0):
@@ -1148,13 +1330,18 @@ class AisDecoder:
             out.append(chr(c + 64 if c < 32 else c))
         return "".join(out).strip("@").strip()
 
-    def _decode_payload(self, payload, fill_bits=0):
+    def _decode_payload(self, payload, fill_bits=0, is_vdo=False):
         bits = self._unarmour(payload, fill_bits)
         if len(bits) < 38:
             return
 
         msg_type = self._get_u(bits, 0, 6)
         mmsi = self._get_u(bits, 8, 30)
+        if is_vdo and self.own_resolver:
+            own_mmsi, own_name = self.own_resolver()
+            mmsi = own_mmsi
+        else:
+            own_name = None
 
         # Type 1, 2, 3: Class A Position Report
         if msg_type in (1, 2, 3) and len(bits) >= 137:
@@ -1166,8 +1353,7 @@ class AisDecoder:
             cog = (raw_cog / 10.0) if raw_cog < 3600 else None
             hdg = self._get_u(bits, 128, 9)
             hdg = hdg if hdg < 360 else cog
-            with self._lock:
-                name = self.names.get(mmsi, None)
+            name = own_name or self._get_name(mmsi)
             if -90 <= lat <= 90 and -180 <= lon <= 180 and not (lat == 0.0 and lon == 0.0):
                 self.callback(mmsi=mmsi, name=name, lat=lat, lon=lon, sog=sog, cog=cog, heading=hdg)
 
@@ -1181,8 +1367,7 @@ class AisDecoder:
             cog = (raw_cog / 10.0) if raw_cog < 3600 else None
             hdg = self._get_u(bits, 124, 9)
             hdg = hdg if hdg < 360 else cog
-            with self._lock:
-                name = self.names.get(mmsi, None)
+            name = own_name or self._get_name(mmsi)
             if -90 <= lat <= 90 and -180 <= lon <= 180 and not (lat == 0.0 and lon == 0.0):
                 self.callback(mmsi=mmsi, name=name, lat=lat, lon=lon, sog=sog, cog=cog, heading=hdg)
 
@@ -1190,9 +1375,17 @@ class AisDecoder:
         elif msg_type == 5 and len(bits) >= 232:
             vessel_name = self._get_ascii(bits, 112, 20)
             if vessel_name:
-                with self._lock:
-                    self.names[mmsi] = vessel_name
+                self._put_name(mmsi, vessel_name)
                 self.callback(mmsi=mmsi, name=vessel_name, lat=None, lon=None, sog=None, cog=None, heading=None)
+
+        # Type 21: Aid-to-Navigation Report (e.g. Windward Mark buoy)
+        elif msg_type == 21 and len(bits) >= 219:
+            aton_name = self._get_ascii(bits, 43, 20)
+            lon = self._get_s(bits, 164, 28) / 600000.0
+            lat = self._get_s(bits, 192, 27) / 600000.0
+            if -90 <= lat <= 90 and -180 <= lon <= 180 and not (lat == 0.0 and lon == 0.0):
+                if self.mark_callback and (mmsi == 993680001 or "WINDWARD" in aton_name.upper()):
+                    self.mark_callback("windward", lat, lon)
 
         # Type 24A: Class B Static Name
         elif msg_type == 24 and len(bits) >= 160:
@@ -1200,8 +1393,7 @@ class AisDecoder:
             if part == 0:
                 vessel_name = self._get_ascii(bits, 40, 20)
                 if vessel_name:
-                    with self._lock:
-                        self.names[mmsi] = vessel_name
+                    self._put_name(mmsi, vessel_name)
                     self.callback(mmsi=mmsi, name=vessel_name, lat=None, lon=None, sog=None, cog=None, heading=None)
 
 
@@ -1256,15 +1448,18 @@ def save_server_config():
 
 class WebHandler(http.server.BaseHTTPRequestHandler):
     def _send_bytes(self, status, ctype, data, head_only=False, extra_headers=None):
-        self.send_response(status)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        if extra_headers:
-            for k, v in extra_headers.items():
-                self.send_header(k, v)
-        self.end_headers()
-        if not head_only and data is not None:
-            self.wfile.write(data)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+            if not head_only and data is not None:
+                self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def _send_json(self, status, obj, head_only=False):
         data = json.dumps(obj).encode("utf-8")
@@ -1272,11 +1467,14 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                          extra_headers={"Cache-Control": "no-store"})
 
     def do_OPTIONS(self):
-        self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.end_headers()
+        try:
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            self.end_headers()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def do_GET(self, head_only=False):
         parsed = urllib.parse.urlparse(self.path)
@@ -1339,8 +1537,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                 return
             png_data = fetch_nautical_chart(norm_bbox, width, height)
             if png_data is None:
-                self._send_bytes(204, "image/png", b"", head_only=True,
-                                 extra_headers={"Cache-Control": "no-store"})
+                self._send_json(404, {"error": "chart unavailable"}, head_only=head_only)
             else:
                 self._send_bytes(200, "image/png", png_data, head_only=head_only,
                                  extra_headers={"Cache-Control": "public, max-age=86400"})
@@ -1466,14 +1663,28 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                     if "venue" in merged and merged["venue"] in VENUES:
                         SERVER_CONFIG["venue"] = merged["venue"]
                         venue_to_apply = merged["venue"]
+                    fleet_reset = bool(updates.get("custom_fleet_reset"))
+                    fleet_updated = False
+                    if fleet_reset:
+                        SERVER_CONFIG["custom_fleet"] = {}
+                        fleet_updated = True
                     if isinstance(updates.get("custom_fleet"), dict):
-                        SERVER_CONFIG["custom_fleet"].update(updates["custom_fleet"])
+                        if updates.get("custom_fleet_replace"):
+                            SERVER_CONFIG["custom_fleet"] = dict(updates["custom_fleet"])
+                        else:
+                            SERVER_CONFIG["custom_fleet"].update(updates["custom_fleet"])
+                        fleet_updated = True
+                    cf_snapshot = dict(SERVER_CONFIG["custom_fleet"])
                     save_server_config()
                     resp_bytes = json.dumps({"status": "ok", "config": SERVER_CONFIG}).encode("utf-8")
-                if venue_to_apply and sim_instance:
+                if sim_instance:
                     with sim_instance.lock:
-                        if sim_instance.venue_id != venue_to_apply:
+                        if venue_to_apply and sim_instance.venue_id != venue_to_apply:
                             sim_instance.set_venue(venue_to_apply)
+                        elif fleet_reset:
+                            sim_instance.set_venue(sim_instance.venue_id)
+                        elif fleet_updated:
+                            sim_instance.apply_custom_fleet(cf_snapshot)
                 self._send_bytes(200, "application/json", resp_bytes,
                                  extra_headers={"Cache-Control": "no-store"})
                 return
@@ -1569,6 +1780,17 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                     raise ValueError("lat/lon out of bounds")
                 res = sim_instance.ping_line(end, lat, lon) if sim_instance else {}
                 self._send_json(200, {"status": "ok", "end": end, "course": res})
+                return
+            except Exception as e:
+                self._send_json(400, {"error": str(e)})
+                return
+
+        if clean_path == "/api/course":
+            try:
+                data = json.loads(body) if body else {}
+                leg = str(data.get("leg", "toggle"))
+                active_leg = sim_instance.set_active_leg(leg) if sim_instance else "windward"
+                self._send_json(200, {"status": "ok", "leg": active_leg})
                 return
             except Exception as e:
                 self._send_json(400, {"error": str(e)})
@@ -1686,7 +1908,8 @@ def main():
     initial_venue = args.venue or SERVER_CONFIG.get("venue", "manchester")
     sim_instance = RaceSim(venue=initial_venue, center_lat=args.lat, center_lon=args.lon)
     sim_decoder = AisDecoder(lambda **kw: sim_instance.ingest_live_target(**kw),
-                             own_resolver=lambda: sim_instance.get_own_identity())
+                             own_resolver=lambda: sim_instance.get_own_identity(),
+                             mark_callback=lambda end, lat, lon: sim_instance.ping_line(end, lat, lon))
 
     # Optional Live AIS Ingestion threads
     if args.ais_in_udp:

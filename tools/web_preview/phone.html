@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>SailSight — Rail HUD &amp; Tactical Companion</title>
+  <title>Rail HUD | SailSight</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="theme-color" content="#080c12">
+  <meta name="theme-color" content="#0f0f10">
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="apple-touch-icon" href="/icon.svg">
@@ -15,58 +15,67 @@
   <style>
     :root {
       color-scheme: dark;
-      --bg: #080c12;
-      --surface: #111721;
-      --surface-raised: #17202e;
-      --surface-hover: #1e293b;
-      --border: #222e40;
-      --border-strong: #33455c;
-      --fg: #eef3f8;
-      --fg-muted: #8b9bb0;
-      --accent: #38bdf8;
-      --accent-fill: #0284c7;
-      --accent-fg: #ffffff;
-      --saving: #10b981;
-      --saving-soft: rgba(16, 185, 129, 0.14);
-      --losing: #f43f5e;
-      --losing-soft: rgba(244, 63, 94, 0.14);
-      --tie: #f59e0b;
-      --tie-soft: rgba(245, 158, 11, 0.14);
-      --accent-soft: rgba(56, 189, 248, 0.14);
-      --nav-bg: #0c1118;
-      --toast-bg: #121923;
-      --toast-fg: #f1f5f9;
-      --toast-border: #2b384a;
-      --target-size: 38px;
+      --bg: #0f0f10;
+      --surface: #141415;
+      --surface-raised: #19191b;
+      --surface-hover: #232325;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --fg: #f4f4f6;
+      --fg-muted: #9898a0;
+      --accent: #74c69d;
+      --accent-hover: #8fd4b2;
+      --accent-soft: rgba(116, 198, 157, 0.14);
+      --accent-fg: #0c1f17;
+      --btn-primary-bg: #74c69d;
+      --btn-primary-border: #74c69d;
+      --saving: #4cc38a;
+      --saving-soft: rgba(76, 195, 138, 0.13);
+      --losing: #e5484d;
+      --losing-soft: rgba(229, 72, 77, 0.13);
+      --tie: #e5a000;
+      --tie-soft: rgba(229, 160, 0, 0.13);
+      --nav-bg: #121214;
+      --toast-bg: #19191b;
+      --toast-fg: #f4f4f6;
+      --toast-border: rgba(255, 255, 255, 0.14);
+      --scrollbar-thumb: #71717a;
+      --scrollbar-track: #141415;
+      --target-size: 36px;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
       accent-color: var(--accent);
-      scrollbar-color: #33455c #111721;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
     }
 
     :root.sunlight-mode {
       color-scheme: light;
-      --bg: #edf1f6;
+      --bg: #f4f4f5;
       --surface: #ffffff;
-      --surface-raised: #f4f7fa;
-      --surface-hover: #e6eef6;
-      --border: #cfdbe6;
-      --border-strong: #94a9be;
-      --fg: #0f172a;
-      --fg-muted: #475569;
-      --accent: #0284c7;
-      --accent-fill: #0284c7;
+      --surface-raised: #fafafa;
+      --surface-hover: #f0f0f2;
+      --border: rgba(0, 0, 0, 0.09);
+      --border-strong: rgba(0, 0, 0, 0.22);
+      --fg: #111113;
+      --fg-muted: #55555e;
+      --accent: #2d6a4f;
+      --accent-hover: #23533d;
+      --accent-soft: rgba(45, 106, 79, 0.11);
       --accent-fg: #ffffff;
-      --saving: #047857;
-      --saving-soft: rgba(4, 120, 87, 0.12);
-      --losing: #dc2626;
-      --losing-soft: rgba(220, 38, 38, 0.12);
-      --tie: #b45309;
-      --tie-soft: rgba(180, 83, 9, 0.12);
-      --accent-soft: rgba(2, 132, 199, 0.12);
+      --btn-primary-bg: #2d6a4f;
+      --btn-primary-border: #2d6a4f;
+      --saving: #16794c;
+      --saving-soft: rgba(22, 121, 76, 0.11);
+      --losing: #c92a2a;
+      --losing-soft: rgba(201, 42, 42, 0.11);
+      --tie: #a16207;
+      --tie-soft: rgba(161, 98, 7, 0.11);
       --nav-bg: #ffffff;
       --toast-bg: #ffffff;
-      --toast-fg: #0f172a;
-      --toast-border: #cbd5e1;
-      scrollbar-color: #94a9be #f4f7fa;
+      --toast-fg: #111113;
+      --toast-border: rgba(0, 0, 0, 0.15);
+      --scrollbar-thumb: #71717a;
+      --scrollbar-track: #fafafa;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
     }
 
     :root.nvis-mode {
@@ -80,20 +89,41 @@
       --fg: #ff4545;
       --fg-muted: #b32626;
       --accent: #ff3b30;
-      --accent-fill: #851212;
+      --accent-hover: #ff5247;
+      --accent-soft: rgba(255, 59, 48, 0.16);
       --accent-fg: #ffe5e5;
+      --btn-primary-bg: #851212;
+      --btn-primary-border: #ff3b30;
       --saving: #ef4444;
       --saving-soft: rgba(239, 68, 68, 0.14);
       --losing: #ff2424;
       --losing-soft: rgba(255, 36, 36, 0.18);
       --tie: #cc2222;
       --tie-soft: rgba(204, 34, 34, 0.16);
-      --accent-soft: rgba(255, 59, 48, 0.16);
       --nav-bg: #0c0101;
       --toast-bg: #170303;
       --toast-fg: #ff4545;
       --toast-border: #5c0d0d;
-      scrollbar-color: #6b1111 #130202;
+      --scrollbar-thumb: #851212;
+      --scrollbar-track: #130202;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+
+    @media (prefers-contrast: more) {
+      :root {
+        --border: rgba(255, 255, 255, 0.22);
+        --border-strong: rgba(255, 255, 255, 0.38);
+      }
+      :root.sunlight-mode {
+        --border: rgba(0, 0, 0, 0.24);
+        --border-strong: rgba(0, 0, 0, 0.42);
+      }
+    }
+
+    @supports not (scrollbar-color: auto) {
+      ::-webkit-scrollbar { width: 10px; height: 10px; }
+      ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 4px; }
+      ::-webkit-scrollbar-track { background: var(--scrollbar-track); }
     }
 
     @media (pointer: coarse) {
@@ -101,7 +131,7 @@
     }
 
     html {
-      scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+      scroll-padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
     }
 
     * {
@@ -111,6 +141,10 @@
       -webkit-tap-highlight-color: transparent;
     }
 
+    b, strong {
+      font-weight: 600;
+    }
+
     body {
       background-color: var(--bg);
       color: var(--fg);
@@ -118,21 +152,29 @@
       min-height: 100dvh;
       display: flex;
       flex-direction: column;
-      padding: max(10px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 74px) max(12px, env(safe-area-inset-left, 0px));
+      padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 76px) max(12px, env(safe-area-inset-left, 0px));
       overflow-wrap: break-word;
       -webkit-font-smoothing: antialiased;
     }
 
-    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+    :where(a, code) {
+      overflow-wrap: anywhere;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    a:focus-visible,
+    .table-wrapper:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
 
     .icon-svg {
-      width: 15px;
-      height: 15px;
+      width: 18px;
+      height: 18px;
       stroke: currentColor;
-      stroke-width: 2;
+      stroke-width: 1.5;
       stroke-linecap: round;
       stroke-linejoin: round;
       fill: none;
@@ -144,36 +186,39 @@
     header.marine-header {
       display: flex;
       justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      padding-bottom: 10px;
-      margin-bottom: 10px;
+      align-items: safe center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding-bottom: 12px;
+      margin-bottom: 12px;
       border-bottom: 1px solid var(--border);
     }
 
     .boat-id {
       display: flex;
       flex-direction: column;
-      min-width: 0;
-      gap: 2px;
+      min-inline-size: 0;
+      gap: 4px;
     }
 
-    .boat-name {
+    h1.boat-name {
       font-size: 1rem;
       font-weight: 600;
       color: var(--fg);
       display: flex;
       align-items: center;
-      gap: 6px;
+      flex-wrap: wrap;
+      gap: 8px;
       line-height: 1.2;
+      text-wrap: balance;
     }
 
     .own-tag {
-      font-size: 0.65rem;
+      font-size: 0.68rem;
       font-weight: 600;
       color: var(--accent);
       background: var(--accent-soft);
-      padding: 1px 5px;
+      padding: 2px 6px;
       border-radius: 4px;
     }
 
@@ -185,15 +230,17 @@
     }
 
     .boat-sub {
-      font-size: 0.74rem;
+      font-size: 0.75rem;
       color: var(--fg-muted);
-      line-height: 1.2;
+      line-height: 1.25;
+      font-variant-numeric: tabular-nums;
     }
 
     .header-actions {
       display: flex;
       align-items: center;
-      gap: 6px;
+      flex-wrap: wrap;
+      gap: 8px;
       flex-shrink: 0;
     }
 
@@ -201,10 +248,11 @@
       background: var(--surface);
       border: 1px solid var(--border);
       color: var(--fg);
-      font-size: 0.74rem;
+      font-size: 0.75rem;
       font-weight: 500;
-      padding: 0 10px;
-      min-block-size: 36px;
+      padding: 0 12px;
+      min-block-size: var(--target-size);
+      min-inline-size: var(--target-size);
       border-radius: 8px;
       display: inline-flex;
       align-items: center;
@@ -212,7 +260,7 @@
       gap: 6px;
       cursor: pointer;
       white-space: nowrap;
-      transition: background 0.12s ease, border-color 0.12s ease;
+      transition: background-color 0.14s var(--ease-out), border-color 0.14s var(--ease-out), color 0.14s var(--ease-out);
     }
     .marine-pill:hover {
       background: var(--surface-hover);
@@ -221,11 +269,12 @@
     .marine-pill.is-on {
       border-color: var(--accent);
       color: var(--accent);
+      background: var(--accent-soft);
     }
 
     .status-dot {
-      width: 7px;
-      height: 7px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       flex-shrink: 0;
     }
@@ -237,15 +286,15 @@
     .stale-banner {
       display: none;
       width: 100%;
-      background: #451a03;
-      color: #fde68a;
-      border: 1px solid #b45309;
-      border-radius: 8px;
+      background: var(--tie-soft);
+      color: var(--fg);
+      border: 1px solid var(--tie);
+      border-radius: 12px;
       padding: 8px 12px;
       font-size: 0.78rem;
       font-weight: 500;
       text-align: center;
-      margin-bottom: 10px;
+      margin-bottom: 12px;
     }
     .stale-banner.visible { display: block; }
 
@@ -254,13 +303,13 @@
       flex: 1;
       display: flex;
       flex-direction: column;
-      min-height: 0;
+      min-block-size: 0;
     }
 
     .tab-pane {
       display: none;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
       flex: 1;
     }
     .tab-pane.active {
@@ -271,62 +320,88 @@
     .cockpit-workspace {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
       flex: 1;
+    }
+    .cockpit-workspace.is-hidden {
+      display: none !important;
     }
 
     @media (min-width: 760px) {
       .cockpit-workspace.split-active {
         display: grid;
-        grid-template-columns: minmax(300px, 355px) 1fr;
+        grid-template-columns: minmax(308px, 360px) 1fr;
         gap: 12px;
         align-items: stretch;
-        height: calc(100dvh - 142px);
+        block-size: calc(100dvh - 164px);
+        min-block-size: 460px;
       }
-      .cockpit-workspace.split-active #tab-rail,
+      .cockpit-workspace.split-active #tab-rail {
+        display: flex !important;
+        min-block-size: 0;
+        gap: 8px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding-right: 2px;
+      }
       .cockpit-workspace.split-active #tab-tactics {
         display: flex !important;
-        min-height: 0;
+        min-block-size: 0;
         gap: 8px;
       }
       .cockpit-workspace.split-active #tab-rail .tile {
-        padding: 10px 13px;
+        padding: 8px 12px;
+        flex: 0 0 auto;
+      }
+      .cockpit-workspace.split-active #tab-rail .tile-header {
+        margin-bottom: 4px;
       }
       .cockpit-workspace.split-active #tab-rail .hero-num {
-        font-size: 2.35rem;
+        font-size: 1.9rem;
+      }
+      .cockpit-workspace.split-active #tab-rail .hero-side-val {
+        font-size: 1.15rem;
       }
       .cockpit-workspace.split-active #tab-rail .tile-narrative {
         margin-top: 6px;
         padding-top: 6px;
-        font-size: 0.74rem;
+        font-size: 0.72rem;
       }
       .cockpit-workspace.split-active #tab-rail .wind-strip {
-        margin-top: 8px;
+        margin-top: 6px;
         padding-top: 6px;
       }
-      /* Avoid duplicating Telemetry tile next to Rail HUD in split bulkhead mode */
+      .cockpit-workspace.split-active #tab-rail .gauge-track,
+      .cockpit-workspace.split-active #tab-rail .shift-track {
+        margin-top: 6px;
+      }
+      .cockpit-workspace.split-active #tab-rail .wind-trend-svg {
+        height: 54px;
+        margin-top: 4px;
+        padding-top: 4px;
+      }
       .cockpit-workspace.split-active .tactics-telemetry-tile {
         display: none;
       }
       .cockpit-workspace.split-active .chart-tile {
         display: flex;
         flex-direction: column;
-        flex: 1;
-        min-height: 0;
+        flex: 1 1 0;
+        min-block-size: 0;
       }
       .cockpit-workspace.split-active canvas#chartCanvas {
-        height: auto;
-        min-height: 0;
-        flex: 1;
+        height: 0;
+        min-block-size: 180px;
+        flex: 1 1 0;
       }
     }
 
-    /* Instrument Cards */
+    /* Instrument Cards (16px outer radius -> 8px inner radius on 8px/12px padding) */
     .tile {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 13px 15px;
+      border-radius: 16px;
+      padding: 12px 16px;
     }
     .tile-grow {
       flex: 1;
@@ -338,15 +413,17 @@
     .tile-header {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: safe center;
+      flex-wrap: wrap;
       gap: 8px;
-      margin-bottom: 6px;
+      margin-bottom: 8px;
     }
 
-    .tile-lbl {
+    h2.tile-lbl, .tile-lbl {
       font-size: 0.78rem;
       font-weight: 500;
       color: var(--fg-muted);
+      line-height: 1.3;
     }
 
     .tile-badge {
@@ -362,16 +439,36 @@
     .badge-tie { background: var(--tie-soft); color: var(--tie); }
     .badge-muted { background: var(--surface-raised); color: var(--fg-muted); border: 1px solid var(--border); }
 
+    .leg-switch-btn {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid transparent;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      min-block-size: 28px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background-color 0.14s var(--ease-out), border-color 0.14s var(--ease-out);
+    }
+    .leg-switch-btn:hover {
+      border-color: var(--accent);
+    }
+
     .hero-number-row {
       display: flex;
       justify-content: space-between;
       align-items: baseline;
-      gap: 12px;
+      flex-wrap: wrap;
+      gap: 8px 12px;
     }
 
     .hero-num {
-      font-size: clamp(2.8rem, 11vw, 3.6rem);
-      font-weight: 700;
+      font-size: clamp(2.25rem, 9.5vw, 3.25rem);
+      font-weight: 500;
       font-variant-numeric: tabular-nums;
       color: var(--fg);
       line-height: 1;
@@ -393,11 +490,12 @@
       display: flex;
       flex-direction: column;
       align-items: flex-end;
-      gap: 3px;
+      gap: 4px;
+      min-inline-size: 0;
     }
 
     .hero-side-val {
-      font-size: 1.5rem;
+      font-size: 1.45rem;
       font-weight: 600;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-variant-numeric: tabular-nums;
@@ -420,7 +518,8 @@
       color: var(--fg-muted);
       font-size: 0.76rem;
       cursor: pointer;
-      padding: 2px 0;
+      padding: 4px 0;
+      min-block-size: 28px;
       text-align: right;
       text-decoration: underline;
       text-decoration-style: dotted;
@@ -431,10 +530,10 @@
     .tile-narrative {
       font-size: 0.78rem;
       color: var(--fg-muted);
-      margin-top: 10px;
+      margin-top: 12px;
       border-top: 1px solid var(--border);
       padding-top: 8px;
-      line-height: 1.4;
+      line-height: 1.45;
       text-wrap: pretty;
     }
 
@@ -444,7 +543,7 @@
       grid-template-columns: repeat(3, 1fr);
       gap: 8px;
       margin-top: 12px;
-      padding-top: 10px;
+      padding-top: 8px;
       border-top: 1px solid var(--border);
     }
     .wind-cell {
@@ -452,7 +551,7 @@
       flex-direction: column;
       gap: 2px;
     }
-    .wind-lbl { font-size: 0.7rem; color: var(--fg-muted); }
+    .wind-lbl { font-size: 0.72rem; color: var(--fg-muted); }
     .wind-val {
       font-size: 0.92rem;
       font-weight: 600;
@@ -461,12 +560,12 @@
       color: var(--fg);
     }
 
-    /* Polar Gauge & Shift Bar */
+    /* Compositor-only Polar Gauge & Wind Shift Track */
     .polar-delta-badge {
       font-size: 0.72rem;
       font-weight: 600;
       padding: 2px 6px;
-      border-radius: 5px;
+      border-radius: 4px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-variant-numeric: tabular-nums;
     }
@@ -475,26 +574,31 @@
 
     .gauge-track {
       position: relative;
-      height: 6px;
+      height: 8px;
       background: var(--surface-raised);
-      border-radius: 3px;
-      overflow: hidden;
-      margin-top: 10px;
+      border-radius: 4px;
+      overflow: clip;
+      margin-top: 12px;
     }
     .gauge-bar {
+      width: 100%;
       height: 100%;
       background: var(--saving);
-      border-radius: 3px;
-      transition: width 0.25s ease;
+      border-radius: 4px;
+      transform-origin: left center;
+      transform: scaleX(0.98);
+      @media (prefers-reduced-motion: no-preference) {
+        transition: transform 0.2s var(--ease-out), background-color 0.2s var(--ease-out);
+      }
     }
 
     .shift-track {
-      height: 10px;
+      height: 8px;
       background: var(--surface-raised);
       border: 1px solid var(--border);
-      border-radius: 5px;
+      border-radius: 4px;
       position: relative;
-      margin-top: 10px;
+      margin-top: 12px;
     }
     .shift-center-mark {
       position: absolute;
@@ -504,23 +608,41 @@
       background: var(--border-strong);
       transform: translateX(-50%);
     }
+    .shift-needle-carrier {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      transform: translateX(0%);
+      @media (prefers-reduced-motion: no-preference) {
+        transition: transform 0.2s var(--ease-out);
+      }
+    }
     .shift-indicator {
       position: absolute;
-      top: -3px;
+      left: 50%;
+      top: -4px;
       width: 8px;
       height: 14px;
       background: var(--fg);
       border-radius: 2px;
       transform: translateX(-50%);
-      transition: left 0.25s ease;
     }
     .shift-labels {
       display: flex;
       justify-content: space-between;
-      font-size: 0.7rem;
+      gap: 8px;
+      font-size: 0.72rem;
       color: var(--fg-muted);
-      margin-top: 5px;
+      margin-top: 6px;
       font-variant-numeric: tabular-nums;
+    }
+    .wind-trend-svg {
+      width: 100%;
+      height: 76px;
+      display: block;
+      margin-top: 8px;
+      border-top: 1px solid var(--border);
+      padding-top: 6px;
     }
 
     /* Buttons */
@@ -534,9 +656,9 @@
       background: var(--surface);
       border: 1px solid var(--border);
       color: var(--fg);
-      padding: 10px 14px;
+      padding: 8px 12px;
       min-block-size: var(--target-size);
-      border-radius: 9px;
+      border-radius: 8px;
       font-size: 0.84rem;
       font-weight: 500;
       cursor: pointer;
@@ -544,21 +666,29 @@
       align-items: center;
       justify-content: center;
       gap: 8px;
-      transition: background 0.12s ease, border-color 0.12s ease;
+      transition: background-color 0.14s var(--ease-out), border-color 0.14s var(--ease-out), color 0.14s var(--ease-out);
     }
     .marine-btn:hover {
       background: var(--surface-hover);
       border-color: var(--border-strong);
     }
     .marine-btn.primary {
-      background: var(--accent-fill);
-      border-color: var(--accent);
+      background: var(--btn-primary-bg);
+      border-color: var(--btn-primary-border);
       color: var(--accent-fg);
       font-weight: 600;
     }
+    .marine-btn.primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+    :root.nvis-mode .marine-btn.primary:hover {
+      background: #9e1717;
+      border-color: var(--accent);
+    }
     .marine-btn.active-opt {
       border-color: var(--accent);
-      background: var(--surface-raised);
+      background: var(--accent-soft);
       color: var(--accent);
       font-weight: 600;
     }
@@ -573,16 +703,17 @@
     .marine-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 6px;
+      gap: 8px;
     }
     .grid-cell {
       background: var(--surface-raised);
       border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 8px 6px;
+      border-radius: 8px;
+      padding: 8px;
       text-align: center;
+      min-inline-size: 0;
     }
-    .grid-lbl { font-size: 0.68rem; color: var(--fg-muted); }
+    .grid-lbl { font-size: 0.7rem; color: var(--fg-muted); }
     .grid-val {
       font-size: 1.15rem;
       font-weight: 600;
@@ -593,22 +724,23 @@
     }
     .grid-val.pos { color: var(--accent); }
     .grid-val.green { color: var(--saving); }
-    .grid-sub { font-size: 0.68rem; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+    .grid-sub { font-size: 0.7rem; color: var(--fg-muted); font-variant-numeric: tabular-nums; margin-top: 2px; }
 
     .interval-bar {
       display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      gap: 6px;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
       background: var(--surface-raised);
       border: 1px solid var(--border);
-      border-radius: 7px;
+      border-radius: 8px;
       padding: 8px;
       margin-top: 8px;
       text-align: center;
     }
+    .interval-item { min-inline-size: 0; }
     .interval-item span:first-child {
       display: block;
-      font-size: 0.68rem;
+      font-size: 0.7rem;
       color: var(--fg-muted);
     }
     .interval-item span:last-child {
@@ -625,9 +757,9 @@
     .chart-tile { padding: 8px; }
     canvas#chartCanvas {
       width: 100%;
-      height: clamp(270px, 39vh, 380px);
+      height: clamp(272px, 40vh, 384px);
       background: var(--bg);
-      border-radius: 7px;
+      border-radius: 8px;
       border: 1px solid var(--border);
       display: block;
       touch-action: none;
@@ -636,48 +768,55 @@
     .chart-inspector {
       display: none;
       margin-top: 8px;
-      padding: 9px 11px;
+      padding: 8px 12px;
       background: var(--surface-raised);
       border: 1px solid var(--border-strong);
       border-radius: 8px;
-      align-items: center;
+      align-items: safe center;
       justify-content: space-between;
       gap: 8px;
       flex-wrap: wrap;
     }
     .chart-inspector.visible { display: flex; }
-    .ci-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .ci-info { display: flex; flex-direction: column; gap: 2px; min-inline-size: 0; }
     .ci-title { font-size: 0.84rem; font-weight: 600; color: var(--fg); }
     .ci-sub { font-size: 0.72rem; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
-    .ci-actions { display: flex; align-items: center; gap: 6px; }
+    .ci-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
     .canvas-ctrls {
       margin-top: 8px;
       display: flex;
-      gap: 6px;
+      flex-wrap: wrap;
+      gap: 8px;
     }
     .ctrl-btn {
-      flex: 1;
+      flex: 1 1 auto;
       background: var(--surface-raised);
       border: 1px solid var(--border);
       color: var(--fg);
       font-size: 0.76rem;
       font-weight: 500;
       min-block-size: var(--target-size);
+      min-inline-size: var(--target-size);
       padding: 0 8px;
-      border-radius: 7px;
+      border-radius: 8px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
+      gap: 6px;
+      transition: background-color 0.14s var(--ease-out), border-color 0.14s var(--ease-out);
+    }
+    .ctrl-btn:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
     }
     .ctrl-btn .ind-dot {
       width: 6px;
       height: 6px;
       border-radius: 50%;
       background: var(--fg-muted);
-      opacity: 0.4;
+      opacity: 0.45;
     }
     .ctrl-btn.is-on {
       border-color: var(--border-strong);
@@ -692,6 +831,8 @@
     .table-wrapper {
       overflow-x: auto;
       max-inline-size: 100%;
+      container-type: inline-size;
+      overscroll-behavior-x: contain;
     }
     table.marine-table {
       width: 100%;
@@ -699,16 +840,22 @@
       font-size: 0.82rem;
       font-variant-numeric: tabular-nums;
     }
+    table.marine-table thead {
+      position: sticky;
+      inset-block-start: 0;
+      background: var(--surface);
+      z-index: 1;
+    }
     table.marine-table th {
       text-align: left;
       font-size: 0.72rem;
       font-weight: 600;
       color: var(--fg-muted);
-      padding: 8px 8px;
+      padding: 8px;
       border-bottom: 1px solid var(--border);
     }
     table.marine-table td {
-      padding: 9px 8px;
+      padding: 8px;
       border-bottom: 1px solid var(--border);
       color: var(--fg);
     }
@@ -719,39 +866,51 @@
     }
 
     /* Forms & Switches */
-    .form-group { margin-bottom: 10px; }
+    .form-group { margin-bottom: 12px; }
     .form-lbl {
       display: block;
-      font-size: 0.74rem;
+      font-size: 0.75rem;
       font-weight: 500;
       color: var(--fg-muted);
       margin-bottom: 4px;
     }
+    .form-hint {
+      display: block;
+      font-size: 0.7rem;
+      color: var(--fg-muted);
+      margin-bottom: 6px;
+      line-height: 1.35;
+    }
     .form-input {
       width: 100%;
       background: var(--surface-raised);
-      border: 1px solid var(--border);
-      border-radius: 7px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
       color: var(--fg);
-      padding: 9px 10px;
+      padding: 8px 12px;
       min-block-size: var(--target-size);
       font-size: 0.86rem;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    select.form-input {
+      font-family: inherit;
+      font-size: 0.79rem;
+      padding-inline: 8px 22px;
     }
 
     .flag-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 11px 0;
+      padding: 12px 0;
       border-bottom: 1px solid var(--border);
-      gap: 14px;
+      gap: 16px;
       cursor: pointer;
     }
-    .flag-row:last-child { border-bottom: none; padding-bottom: 2px; }
-    .flag-info { flex: 1; min-width: 0; }
+    .flag-row:last-child { border-bottom: none; padding-bottom: 4px; }
+    .flag-info { flex: 1; min-inline-size: 0; }
     .flag-title { font-weight: 500; font-size: 0.85rem; color: var(--fg); display: block; }
-    .flag-desc { font-size: 0.73rem; color: var(--fg-muted); margin-top: 2px; line-height: 1.38; display: block; text-wrap: pretty; }
+    .flag-desc { font-size: 0.74rem; color: var(--fg-muted); margin-top: 2px; line-height: 1.4; display: block; text-wrap: pretty; }
 
     .marine-switch {
       position: relative;
@@ -772,9 +931,10 @@
     .marine-slider {
       position: absolute;
       inset: 0;
-      background-color: var(--border-strong);
-      transition: background-color 0.16s ease;
-      border-radius: 24px;
+      background-color: var(--surface-hover);
+      border: 1px solid var(--border-strong);
+      transition: background-color 0.16s var(--ease-out), border-color 0.16s var(--ease-out);
+      border-radius: 12px;
       pointer-events: none;
     }
     .marine-slider::before {
@@ -782,20 +942,32 @@
       content: "";
       height: 18px;
       width: 18px;
-      left: 3px;
-      top: 3px;
+      left: 2px;
+      top: 2px;
       background-color: var(--fg);
-      transition: transform 0.16s ease;
       border-radius: 50%;
+      @media (prefers-reduced-motion: no-preference) {
+        transition: transform 0.16s var(--ease-out), background-color 0.16s var(--ease-out);
+      }
     }
-    .marine-switch input:checked + .marine-slider { background-color: var(--accent-fill); }
+    .marine-switch input:checked + .marine-slider {
+      background-color: var(--btn-primary-bg);
+      border-color: var(--btn-primary-border);
+    }
     .marine-switch input:checked + .marine-slider::before {
       transform: translateX(20px);
-      background-color: #ffffff;
+      background-color: var(--accent-fg);
     }
     .marine-switch input:focus-visible + .marine-slider {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
+    }
+
+    @media (forced-colors: active) {
+      .marine-slider { border: 1px solid ButtonText; }
+      .marine-slider::before { background-color: ButtonText; }
+      .marine-switch input:checked + .marine-slider { background-color: Highlight; border-color: Highlight; }
+      .marine-switch input:checked + .marine-slider::before { background-color: HighlightText; }
     }
 
     .calc-result-card {
@@ -806,12 +978,20 @@
       margin-top: 8px;
     }
 
+    .calc-big-val {
+      font-size: 1.65rem;
+      font-weight: 600;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      margin-top: 4px;
+    }
+
     .inline-editor-card {
       background: var(--surface-raised);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 12px;
-      margin-bottom: 10px;
+      margin-bottom: 12px;
       display: none;
     }
     .inline-editor-card.open { display: block; }
@@ -819,17 +999,18 @@
     /* Start Clock */
     .start-clock {
       text-align: center;
-      padding: 18px 12px;
+      padding: 16px 12px;
       background: var(--surface-raised);
-      border-radius: 9px;
+      border-radius: 8px;
       border: 1px solid var(--border);
-      margin-bottom: 10px;
+      margin-bottom: 12px;
     }
     .start-digits {
-      font-size: 3.6rem;
-      font-weight: 700;
+      font-size: 3.5rem;
+      font-weight: 500;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-variant-numeric: tabular-nums;
+      letter-spacing: -0.03em;
       color: var(--accent);
       line-height: 1;
     }
@@ -845,7 +1026,8 @@
       border-top: 1px solid var(--border);
       display: flex;
       justify-content: space-around;
-      padding: 6px max(6px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(6px, env(safe-area-inset-left, 0px));
+      gap: 4px;
+      padding: 8px max(8px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
       z-index: 50;
     }
 
@@ -853,54 +1035,78 @@
       background: transparent;
       border: none;
       color: var(--fg-muted);
-      font-size: 0.7rem;
+      font-size: 0.72rem;
       font-weight: 500;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 3px;
+      gap: 4px;
       cursor: pointer;
       flex: 1;
       min-block-size: 48px;
       border-radius: 8px;
+      transition: color 0.14s var(--ease-out), background-color 0.14s var(--ease-out);
+    }
+    .nav-tab:hover {
+      color: var(--fg);
+      background: var(--surface-hover);
     }
     .nav-tab.active {
       color: var(--accent);
       font-weight: 600;
     }
     .tab-icon svg {
-      width: 20px;
-      height: 20px;
+      width: 18px;
+      height: 18px;
       stroke: currentColor;
-      stroke-width: 1.9;
+      stroke-width: 1.5;
       stroke-linecap: round;
       stroke-linejoin: round;
       fill: none;
       display: block;
     }
 
-    .opt-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .helm-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.82rem;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 8px;
+    }
+    .helm-link:hover {
+      background: var(--accent-soft);
+    }
+
+    .opt-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
     .opt-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+
+    @media (max-width: 380px) {
+      .opt-grid-3 { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
 
   <header class="marine-header">
     <div class="boat-id">
-      <div id="hdr-boat-name" class="boat-name">
+      <h1 id="hdr-boat-name" class="boat-name">
         <span class="own-tag">Own</span>
         <span id="hdr-boat-name-txt">Kahala</span>
         <span id="hdr-sail-no" class="sail-no">USA 228</span>
-      </div>
+      </h1>
       <div id="hdr-boat-sub" class="boat-sub">Sabre 36-2 · PHRF 108</div>
     </div>
     <div class="header-actions">
-      <button type="button" id="btn-status" class="marine-pill" onclick="switchTab('config')" aria-label="Telemetry feed settings">
+      <button type="button" id="btn-status" class="marine-pill" onclick="switchTab('config')" aria-label="Telemetry feed: Sim">
         <span id="status-dot" class="status-dot dot-demo" aria-hidden="true"></span>
         <span id="status-label">Sim</span>
       </button>
-      <button type="button" id="btn-theme-quick" class="marine-pill" onclick="cycleQuickTheme()" aria-label="Cycle display lighting mode">
+      <button type="button" id="btn-theme-quick" class="marine-pill" onclick="cycleQuickTheme()" aria-label="Display mode: Dark">
         <span id="theme-quick-lbl">Dark</span>
       </button>
       <button type="button" id="btn-hdr-config" class="marine-pill" onclick="switchTab('config')" aria-label="Open settings">
@@ -918,7 +1124,7 @@
       <section id="tab-rail" class="tab-pane active" aria-label="Rail HUD telemetry">
         <div class="tile tile-grow">
           <div class="tile-header">
-            <span id="rail-speed-lbl" class="tile-lbl">Boat speed</span>
+            <h2 id="rail-speed-lbl" class="tile-lbl">Boat speed</h2>
             <span id="rail-tack-badge" class="tile-badge badge-stbd">Starboard</span>
           </div>
           <div class="hero-number-row">
@@ -935,13 +1141,13 @@
             </div>
           </div>
           <div id="rail-polar-gauge" class="gauge-track" style="display:none;">
-            <div id="rail-polar-bar" class="gauge-bar" style="width:98%;"></div>
+            <div id="rail-polar-bar" class="gauge-bar"></div>
           </div>
         </div>
 
         <div id="rail-handicap-card" class="tile tile-grow">
           <div class="tile-header">
-            <span class="tile-lbl">PHRF handicap standing</span>
+            <h2 class="tile-lbl">PHRF handicap standing</h2>
             <span id="rail-val-rank" class="tile-badge badge-accent">P2 of 5</span>
           </div>
           <div class="hero-number-row">
@@ -950,38 +1156,43 @@
             </div>
             <div class="hero-side">
               <span id="rail-status-tag" class="tile-badge badge-stbd">Saving time</span>
-              <button type="button" id="rail-comp-name" class="rival-btn" onclick="cyclePinnedRival()" title="Tap to switch comparison rival">vs Osprey (C&amp;C 44)</button>
+              <button type="button" id="rail-comp-name" class="rival-btn" onclick="cyclePinnedRival()">vs Osprey (C&amp;C 44)</button>
             </div>
           </div>
-          <div id="rail-handicap-narrative" class="tile-narrative">
+          <p id="rail-handicap-narrative" class="tile-narrative">
             Osprey owes Kahala 39 s/nm. Currently 18s ahead of required handicap pace.
-          </div>
+          </p>
         </div>
 
         <div id="rail-shift-card" class="tile" style="display:none;">
           <div class="tile-header">
-            <span class="tile-lbl">Wind shift</span>
+            <h2 class="tile-lbl">Wind shift oscillation</h2>
             <span id="rail-val-hdg" class="tile-badge badge-muted">HDG 332°</span>
           </div>
           <div class="hero-number-row">
-            <div id="rail-shift-val" style="font-size:1.5rem; font-weight:600; font-family:ui-monospace, monospace; color:var(--saving);">Lift +5°</div>
+            <div id="rail-shift-val" style="font-size:1.45rem; font-weight:600; font-family:ui-monospace, SFMono-Regular, monospace; font-variant-numeric:tabular-nums; color:var(--saving);">Lift +5°</div>
             <div id="rail-shift-tip" class="hero-side-sub">Ride the lift</div>
           </div>
           <div class="shift-track">
             <div class="shift-center-mark"></div>
-            <div id="shift-meter-needle" class="shift-indicator" style="left:66.6%;"></div>
+            <div id="shift-meter-carrier" class="shift-needle-carrier">
+              <div class="shift-indicator"></div>
+            </div>
           </div>
           <div class="shift-labels">
             <span>-15° Header</span>
-            <span id="rail-shift-target">Target 327°</span>
+            <span id="rail-shift-target">Med 010° · Tgt 328°</span>
             <span>+15° Lift</span>
           </div>
+          <svg id="rail-wind-svg" class="wind-trend-svg" aria-label="Wind shift oscillation trend"></svg>
         </div>
 
         <div class="tile tile-grow">
           <div class="tile-header">
-            <span class="tile-lbl">VMC to active mark</span>
-            <span id="rail-val-mark" class="tile-badge badge-accent">House Island</span>
+            <h2 class="tile-lbl">VMC to active mark</h2>
+            <button type="button" id="rail-val-mark" class="leg-switch-btn" onclick="toggleCourseLeg()">
+              <span id="rail-val-mark-txt">Windward · House Island</span>
+            </button>
           </div>
           <div class="hero-number-row">
             <div>
@@ -1011,16 +1222,16 @@
 
         <div class="action-grid" id="rail-actions-grid">
           <button type="button" id="btn-rail-sync" class="marine-btn primary" style="grid-column:1 / -1;" onclick="syncGun()">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="13" r="8"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="13" x2="15" y2="15"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="10" y1="2" x2="14" y2="2"/>
             </svg>
             <div style="text-align:left;">
               <div>Sync gun</div>
-              <div id="rail-timer-sub" style="font-size:0.72rem; opacity:0.88; font-weight:400;">04:32 to start</div>
+              <div id="rail-timer-sub" style="font-size:0.72rem; opacity:0.88; font-weight:400;">04:32 to gun</div>
             </div>
           </button>
           <button type="button" id="btn-rail-voice" class="marine-btn" style="display:none;" onclick="toggleVoiceCoach()">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>
             </svg>
             <div style="text-align:left;">
@@ -1033,9 +1244,9 @@
 
       <!-- TAB 1: TACTICAL CHART -->
       <section id="tab-tactics" class="tab-pane" aria-label="Tactical chart">
-        <div class="tile tactics-telemetry-tile" style="padding:10px 12px;">
+        <div class="tile tactics-telemetry-tile" style="padding:12px;">
           <div class="tile-header">
-            <span class="tile-lbl">Telemetry</span>
+            <h2 class="tile-lbl">Telemetry</h2>
             <span id="txt-tack" class="tile-badge badge-stbd">Starboard tack</span>
           </div>
           <div class="marine-grid">
@@ -1097,7 +1308,7 @@
             </div>
             <div class="ci-actions">
               <button type="button" id="btn-ci-pin" class="marine-pill is-on" onclick="pinInspectedBoat()">Watch on HUD</button>
-              <button type="button" class="marine-pill" onclick="clearChartSelection()" aria-label="Close boat details">Close</button>
+              <button type="button" class="marine-pill" onclick="clearChartSelection()">Close</button>
             </div>
           </div>
 
@@ -1122,7 +1333,7 @@
     <section id="tab-leaderboard" class="tab-pane" aria-label="Fleet handicap leaderboard">
       <div class="tile">
         <div class="tile-header">
-          <span class="tile-lbl">Fleet scratch sheet</span>
+          <h2 class="tile-lbl">Fleet scratch sheet</h2>
           <span class="tile-badge badge-accent">PHRF-NE ToD</span>
         </div>
         <div id="fleet-list" class="table-wrapper" tabindex="0" role="region" aria-label="Fleet standings table"></div>
@@ -1133,7 +1344,7 @@
     <section id="tab-calc" class="tab-pane" aria-label="PHRF handicap calculator">
       <div class="tile">
         <div class="tile-header">
-          <span class="tile-lbl">PHRF what-if calculator</span>
+          <h2 class="tile-lbl">PHRF what-if calculator</h2>
           <span class="tile-badge badge-muted">Standalone</span>
         </div>
 
@@ -1169,24 +1380,41 @@
 
         <div class="calc-result-card">
           <div class="tile-lbl">Required time allowance</div>
-          <div id="calc-allowance-val" style="font-size:1.7rem; font-weight:700; font-family:ui-monospace, monospace; color:var(--saving); margin-top:4px;">+3m 07s</div>
-          <div id="calc-allowance-desc" style="font-size:0.78rem; color:var(--fg-muted); margin-top:4px; line-height:1.4;">
+          <div id="calc-allowance-val" class="calc-big-val" style="color:var(--saving);">+3m 07s</div>
+          <p id="calc-allowance-desc" style="font-size:0.78rem; color:var(--fg-muted); margin-top:4px; line-height:1.4; text-wrap:pretty;">
             Osprey owes Kahala 39 s/nm over 4.8 nm.
-          </div>
+          </p>
         </div>
 
         <div style="margin-top:12px;">
-          <label class="form-lbl" for="calc-comp-time">Competitor elapsed or finish time</label>
-          <div style="display:flex; gap:6px;">
-            <input id="calc-comp-time" type="text" class="form-input" value="00:52:00" placeholder="HH:MM:SS" oninput="runCalculator()">
-            <button type="button" class="marine-btn" style="flex-shrink:0;" onclick="setCompTimeNow()">Now</button>
-          </div>
-          <div id="calc-deadline-box" class="calc-result-card">
-            <div class="tile-lbl">Target finish deadline</div>
-            <div id="calc-deadline-val" style="font-size:1.7rem; font-weight:700; font-family:ui-monospace, monospace; color:var(--accent); margin-top:4px;">00:55:07</div>
-            <div id="calc-deadline-desc" style="font-size:0.78rem; color:var(--fg-muted); margin-top:4px;">
-              Finish before 00:55:07 to win on handicap.
+          <div class="opt-grid-2">
+            <div class="form-group">
+              <label class="form-lbl" for="calc-time-mode">Timing mode</label>
+              <select id="calc-time-mode" class="form-input" onchange="onCalcTimeModeChange()">
+                <option value="elapsed">Elapsed time</option>
+                <option value="clock">Finish clock</option>
+              </select>
             </div>
+            <div class="form-group" id="calc-start-wrap" style="display:none;">
+              <label class="form-lbl" for="calc-start-time">Start gun clock</label>
+              <input id="calc-start-time" type="text" class="form-input" value="13:00:00" placeholder="HH:MM:SS" oninput="runCalculator()">
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-lbl" id="calc-comp-time-lbl" for="calc-comp-time">Competitor elapsed duration</label>
+            <div style="display:flex; gap:8px;">
+              <input id="calc-comp-time" type="text" class="form-input" value="00:52:00" placeholder="HH:MM:SS" oninput="runCalculator()">
+              <button type="button" id="btn-calc-now" class="marine-btn" style="flex-shrink:0;" onclick="setCompTimeNow()">Stamp finish</button>
+            </div>
+          </div>
+
+          <div id="calc-deadline-box" class="calc-result-card">
+            <div id="calc-deadline-lbl" class="tile-lbl">Target elapsed deadline</div>
+            <div id="calc-deadline-val" class="calc-big-val" style="color:var(--accent);">00:55:07</div>
+            <p id="calc-deadline-desc" style="font-size:0.78rem; color:var(--fg-muted); margin-top:4px; line-height:1.4; text-wrap:pretty;">
+              Finish in 00:55:07 or faster to win on handicap.
+            </p>
           </div>
         </div>
       </div>
@@ -1196,7 +1424,7 @@
     <section id="tab-start" class="tab-pane" aria-label="Start sequence and line bias">
       <div class="tile">
         <div class="tile-header">
-          <span class="tile-lbl">Start sequence</span>
+          <h2 class="tile-lbl">Start sequence</h2>
           <button type="button" id="btn-sound" class="marine-pill is-on" aria-pressed="true" onclick="toggleSound()">
             <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
             <span id="sound-label">Audio on</span>
@@ -1207,7 +1435,7 @@
           <div class="start-sub">Countdown to start gun</div>
         </div>
         <button type="button" class="marine-btn primary" style="width:100%;" onclick="syncGun()">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="13" x2="15" y2="15"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="10" y1="2" x2="14" y2="2"/></svg>
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="13" x2="15" y2="15"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="10" y1="2" x2="14" y2="2"/></svg>
           <span>Sync gun (round minute)</span>
         </button>
         <div class="opt-grid-3" style="margin-top:8px;">
@@ -1219,10 +1447,10 @@
 
       <div id="start-pinger-card" class="tile" style="display:none;">
         <div class="tile-header">
-          <span class="tile-lbl">Start line bias (GPS ping)</span>
+          <h2 class="tile-lbl">Start line and mark GPS ping</h2>
           <span class="tile-badge badge-accent">GPS ping</span>
         </div>
-        <div class="opt-grid-2" style="margin-bottom:10px;">
+        <div class="opt-grid-3" style="margin-bottom:12px;">
           <button type="button" class="marine-btn" onclick="pingMark('rc')">
             <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
             <span>Ping RC</span>
@@ -1231,22 +1459,26 @@
             <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="3" x2="12" y2="7"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
             <span>Ping Pin</span>
           </button>
+          <button type="button" class="marine-btn" onclick="pingMark('windward')">
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 19 21 12 17 5 21 12 2"/></svg>
+            <span>Ping Mark</span>
+          </button>
         </div>
         <div class="opt-grid-2">
-          <div class="grid-cell" style="text-align:left; padding:10px;">
+          <div class="grid-cell" style="text-align:left; padding:12px;">
             <div class="grid-lbl">Favored end</div>
-            <div id="bias-name" style="font-size:1.05rem; font-weight:600; color:var(--accent); margin-top:3px;">Pin +4°</div>
+            <div id="bias-name" style="font-size:1.05rem; font-weight:600; color:var(--accent); margin-top:4px;">Pin +4°</div>
             <div id="bias-adv" class="grid-sub" style="color:var(--saving);">12 m advantage</div>
           </div>
-          <div class="grid-cell" style="text-align:left; padding:10px;">
+          <div class="grid-cell" style="text-align:left; padding:12px;">
             <div class="grid-lbl">Distance to line</div>
-            <div id="line-dist" style="font-size:1.05rem; font-weight:600; margin-top:3px;">145 m</div>
+            <div id="line-dist" style="font-size:1.05rem; font-weight:600; margin-top:4px;">145 m</div>
             <div id="line-burn" class="grid-sub">Burn: +8s</div>
           </div>
         </div>
-        <div id="bias-tactics-text" class="tile-narrative">
+        <p id="bias-tactics-text" class="tile-narrative">
           Line is 185 m. Wind 010° favors the Pin end.
-        </div>
+        </p>
       </div>
     </section>
 
@@ -1254,14 +1486,14 @@
     <section id="tab-config" class="tab-pane" aria-label="Settings and feature flags">
       <div class="tile">
         <div class="tile-header">
-          <span class="tile-lbl">Tactical overlays and modules</span>
+          <h2 class="tile-lbl">Tactical overlays and modules</h2>
           <span class="tile-badge badge-accent" id="flags-active-count">1 active</span>
         </div>
 
         <label class="flag-row" for="flag-laylines">
           <span class="flag-info">
             <span class="flag-title">Laylines and tack cones</span>
-            <span class="flag-desc">Project port and starboard laylines and shaded approach cone from the active mark.</span>
+            <span class="flag-desc">Project port and starboard laylines and shaded approach cone from the active mark</span>
           </span>
           <span class="marine-switch">
             <input type="checkbox" role="switch" id="flag-laylines" onchange="toggleFlag('laylines', this.checked)">
@@ -1272,7 +1504,7 @@
         <label class="flag-row" for="flag-tidal_current">
           <span class="flag-info">
             <span class="flag-title">Tidal current vector</span>
-            <span class="flag-desc">Display tidal set direction arrow and drift speed on the chart.</span>
+            <span class="flag-desc">Display tidal set direction and drift speed on the tactical chart</span>
           </span>
           <span class="marine-switch">
             <input type="checkbox" role="switch" id="flag-tidal_current" onchange="toggleFlag('tidal_current', this.checked)">
@@ -1283,7 +1515,7 @@
         <label class="flag-row" for="flag-cpa_warnings">
           <span class="flag-info">
             <span class="flag-title">Collision hazard rings (CPA / TCPA)</span>
-            <span class="flag-desc">Ring vessels with closest approach under 0.25 nm within 15 minutes.</span>
+            <span class="flag-desc">Highlight vessels with closest approach under 0.25 nm within 15 minutes</span>
           </span>
           <span class="marine-switch">
             <input type="checkbox" role="switch" id="flag-cpa_warnings" onchange="toggleFlag('cpa_warnings', this.checked)">
@@ -1293,8 +1525,8 @@
 
         <label class="flag-row" for="flag-wind_shift">
           <span class="flag-info">
-            <span class="flag-title">Wind shift meter</span>
-            <span class="flag-desc">Show lift and header gauge on the Rail HUD relative to target tack angle.</span>
+            <span class="flag-title">Wind shift meter and trend chart</span>
+            <span class="flag-desc">Show meteorological lift/header gauge and 15-minute oscillation trend on the Rail HUD</span>
           </span>
           <span class="marine-switch">
             <input type="checkbox" role="switch" id="flag-wind_shift" onchange="toggleFlag('wind_shift', this.checked)">
@@ -1305,7 +1537,7 @@
         <label class="flag-row" for="flag-polars">
           <span class="flag-info">
             <span class="flag-title">Polar target speed</span>
-            <span class="flag-desc">Display target boat speed percentage and bar gauge on the Rail HUD.</span>
+            <span class="flag-desc">Display target boat speed percentage and bar gauge on the Rail HUD</span>
           </span>
           <span class="marine-switch">
             <input type="checkbox" role="switch" id="flag-polars" onchange="toggleFlag('polars', this.checked)">
@@ -1316,7 +1548,7 @@
         <label class="flag-row" for="flag-voice_coach">
           <span class="flag-info">
             <span class="flag-title">Voice coach audio callouts</span>
-            <span class="flag-desc">Spoken countdown, tack, and major wind-shift callouts.</span>
+            <span class="flag-desc">Spoken countdown, tack, and wind-shift callouts</span>
           </span>
           <span class="marine-switch">
             <input type="checkbox" role="switch" id="flag-voice_coach" onchange="toggleFlag('voice_coach', this.checked)">
@@ -1327,7 +1559,7 @@
         <label class="flag-row" for="flag-start_pinger">
           <span class="flag-info">
             <span class="flag-title">Start line GPS pinger</span>
-            <span class="flag-desc">Show Ping RC and Ping Pin line-bias calibration tools in the Start tab.</span>
+            <span class="flag-desc">Show Ping RC, Ping Pin, and Ping Mark calibration tools in the Start tab</span>
           </span>
           <span class="marine-switch">
             <input type="checkbox" role="switch" id="flag-start_pinger" onchange="toggleFlag('start_pinger', this.checked)">
@@ -1338,7 +1570,7 @@
         <label class="flag-row" for="flag-calculator">
           <span class="flag-info">
             <span class="flag-title">PHRF what-if calculator tab</span>
-            <span class="flag-desc">Show standalone ToD/ToT handicap calculator tab in bottom navigation.</span>
+            <span class="flag-desc">Show standalone ToD/ToT handicap calculator tab in bottom navigation</span>
           </span>
           <span class="marine-switch">
             <input type="checkbox" role="switch" id="flag-calculator" onchange="toggleFlag('calculator', this.checked)">
@@ -1349,9 +1581,9 @@
 
       <div class="tile">
         <div class="tile-header">
-          <span class="tile-lbl">Display and night vision</span>
+          <h2 class="tile-lbl">Display and night vision</h2>
         </div>
-        <div class="opt-grid-3" style="margin-bottom:10px;">
+        <div class="opt-grid-3" style="margin-bottom:12px;">
           <button type="button" id="btn-theme-dark" class="marine-btn active-opt" style="flex-direction:column; gap:2px;" onclick="setThemeMode('dark')">
             <span>Dark cockpit</span>
             <span style="font-size:0.68rem; color:var(--fg-muted); font-weight:400;">Standard</span>
@@ -1369,7 +1601,7 @@
         <label class="flag-row" for="cfg-wakelock">
           <span class="flag-info">
             <span class="flag-title">Keep screen awake</span>
-            <span class="flag-desc">Prevent screen dimming or sleep while racing (requires HTTPS).</span>
+            <span class="flag-desc">Prevent screen dimming or sleep while racing (requires HTTPS)</span>
           </span>
           <span class="marine-switch">
             <input type="checkbox" role="switch" id="cfg-wakelock" onchange="toggleWakeLockConfig(this.checked)">
@@ -1380,16 +1612,16 @@
 
       <div class="tile">
         <div class="tile-header">
-          <span class="tile-lbl">Telemetry source</span>
+          <h2 class="tile-lbl">Telemetry source</h2>
           <span id="cfg-telemetry-badge" class="tile-badge badge-accent">Simulated fleet</span>
         </div>
-        <div class="opt-grid-3" style="margin-bottom:10px;">
+        <div class="opt-grid-3" style="margin-bottom:12px;">
           <button type="button" id="btn-src-demo" class="marine-btn active-opt" onclick="setSourceMode('demo')">Sim fleet</button>
           <button type="button" id="btn-src-gps" class="marine-btn" onclick="setSourceMode('gps')">Phone GPS</button>
           <button type="button" id="btn-src-http" class="marine-btn" onclick="setSourceMode('http')">ESP32 HTTP</button>
         </div>
 
-        <div id="cfg-gps-status-box" style="display:flex; justify-content:space-between; align-items:center; gap:10px; background:var(--surface-raised); border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:10px;">
+        <div id="cfg-gps-status-box" style="display:flex; justify-content:space-between; align-items:safe center; flex-wrap:wrap; gap:12px; background:var(--surface-raised); border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:12px;">
           <div>
             <div style="font-weight:500; font-size:0.82rem;">Device GPS sensor</div>
             <div id="gps-sensor-status" style="font-size:0.72rem; color:var(--fg-muted);">Idle · requires HTTPS on mobile</div>
@@ -1397,10 +1629,16 @@
           <button type="button" id="btn-toggle-gps" class="marine-pill" onclick="toggleGPS()">Enable GPS</button>
         </div>
 
-        <div class="form-group" style="margin-bottom:0;">
+        <div class="form-group">
           <label class="form-lbl" for="inp-server-url">ESP32 or NMEA server URL</label>
-          <div style="display:flex; gap:6px;">
-            <input id="inp-server-url" type="text" class="form-input" placeholder="http://192.168.4.1">
+          <input id="inp-server-url" type="url" class="form-input" placeholder="http://192.168.4.1">
+        </div>
+
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-lbl" for="inp-server-pass">ESP32 admin password</label>
+          <span id="srv-pass-hint" class="form-hint">Optional HTTP Basic Auth password when connecting to a protected ESP32 display</span>
+          <div style="display:flex; gap:8px;">
+            <input id="inp-server-pass" type="password" class="form-input" aria-describedby="srv-pass-hint" autocomplete="current-password" placeholder="Leave blank if open">
             <button type="button" class="marine-btn primary" style="flex-shrink:0;" onclick="saveServerUrl()">Connect</button>
           </div>
         </div>
@@ -1408,7 +1646,7 @@
 
       <div class="tile">
         <div class="tile-header">
-          <span class="tile-lbl">Track replay and offline charts</span>
+          <h2 class="tile-lbl">Track replay and offline charts</h2>
           <span id="phone-replay-badge" class="tile-badge badge-muted">Idle</span>
         </div>
         <div class="opt-grid-3" style="margin-bottom:8px;">
@@ -1421,7 +1659,7 @@
 
       <div class="tile">
         <div class="tile-header">
-          <span class="tile-lbl">Regatta venue</span>
+          <h2 class="tile-lbl">Regatta venue</h2>
           <span id="venue-badge" class="tile-badge badge-accent">Manchester, MA</span>
         </div>
         <div class="opt-grid-2">
@@ -1438,10 +1676,10 @@
 
       <div class="tile">
         <div class="tile-header">
-          <span class="tile-lbl">Manage fleet</span>
-          <div style="display:flex; gap:6px;">
+          <h2 class="tile-lbl">Manage fleet</h2>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="marine-pill" onclick="resetFleetDefaults()">Reset defaults</button>
-            <button type="button" class="marine-pill is-on" onclick="toggleAddBoatForm()">+ Add boat</button>
+            <button type="button" class="marine-pill is-on" onclick="toggleAddBoatForm()">Add boat</button>
           </div>
         </div>
 
@@ -1451,14 +1689,14 @@
           <div class="opt-grid-2" style="margin-bottom:8px;">
             <div>
               <label class="form-lbl" for="inp-boat-name">Boat name</label>
-              <input id="inp-boat-name" type="text" class="form-input" placeholder="e.g. Zephyr">
+              <input id="inp-boat-name" type="text" class="form-input" placeholder="Zephyr">
             </div>
             <div>
               <label class="form-lbl" for="inp-boat-sail">Sail number</label>
               <input id="inp-boat-sail" type="text" class="form-input" placeholder="USA 450">
             </div>
           </div>
-          <div class="opt-grid-2" style="margin-bottom:10px;">
+          <div class="opt-grid-2" style="margin-bottom:12px;">
             <div>
               <label class="form-lbl" for="inp-boat-model">Boat model</label>
               <input id="inp-boat-model" type="text" class="form-input" placeholder="J/105">
@@ -1474,11 +1712,14 @@
           </div>
         </div>
 
-        <div id="manage-fleet-list" class="table-wrapper"></div>
+        <div id="manage-fleet-list" class="table-wrapper" tabindex="0" role="region" aria-label="Configured fleet table"></div>
       </div>
 
-      <div style="text-align:center; padding:6px 0 12px;">
-        <a href="/" style="color:var(--accent); text-decoration:none; font-size:0.82rem; font-weight:500;">Open 800×800 helm display ↗</a>
+      <div style="text-align:center; padding:4px 0 12px;">
+        <a href="/" class="helm-link">
+          <span>Open 800x800 helm display</span>
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>
+        </a>
       </div>
     </section>
   </main>
@@ -1559,7 +1800,21 @@
     let lastTimerAudioSec = -1;
     let currentMode = 'demo';
     let serverBase = localStorage.getItem('marine_server_base') || '';
+    let serverPass = localStorage.getItem('marine_server_pass') || '';
     chartMgr.setApiBase(serverBase);
+
+    function apiHeaders(extra) {
+      return MS.buildAuthHeaders(extra, serverPass);
+    }
+
+    function isExternalHardwareServer() {
+      if (!serverBase) return false;
+      try {
+        return new URL(serverBase, window.location.origin).origin !== window.location.origin;
+      } catch (e) {
+        return true;
+      }
+    }
 
     let courseUp = true;
     let autoZoom = true;
@@ -1612,9 +1867,10 @@
 
     function saveAppConfig() {
       try { localStorage.setItem('marine_config', JSON.stringify(appConfig)); } catch (e) {}
+      if (isExternalHardwareServer()) return;
       fetch(`${serverBase}/api/config`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(appConfig)
       }).catch(() => {});
     }
@@ -1623,12 +1879,13 @@
       appConfig.flags[flagName] = !!enabled;
       saveAppConfig();
       applyConfig();
+      updateRailHUD();
       markChartDirty();
       const names = {
         laylines: 'Laylines',
         tidal_current: 'Tidal current',
         cpa_warnings: 'CPA rings',
-        wind_shift: 'Wind shift meter',
+        wind_shift: 'Wind shift trend',
         polars: 'Polar target',
         voice_coach: 'Voice coach',
         start_pinger: 'Start pinger',
@@ -1641,6 +1898,7 @@
       appConfig.theme = theme;
       saveAppConfig();
       applyConfig();
+      updateRailHUD();
       markChartDirty();
       const names = { dark: 'Dark cockpit', sunlight: 'Sunlight mode', nvis: 'Red NVIS night mode' };
       showToast(names[theme] || theme);
@@ -1708,10 +1966,12 @@
 
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
-        metaTheme.content = appConfig.theme === 'sunlight' ? '#edf1f6' : (appConfig.theme === 'nvis' ? '#080101' : '#080c12');
+        metaTheme.content = appConfig.theme === 'sunlight' ? '#f4f4f5' : (appConfig.theme === 'nvis' ? '#080101' : '#0f0f10');
       }
       const quickLbl = { dark: 'Dark', sunlight: 'Sun', nvis: 'NVIS' }[appConfig.theme] || 'Dark';
       setTextIfChanged('theme-quick-lbl', quickLbl);
+      const qBtn = document.getElementById('btn-theme-quick');
+      if (qBtn) qBtn.setAttribute('aria-label', `Display mode: ${quickLbl}`);
 
       ['dark', 'sunlight', 'nvis'].forEach(t => {
         const btn = document.getElementById(`btn-theme-${t}`);
@@ -1730,6 +1990,8 @@
 
       const srvInp = document.getElementById('inp-server-url');
       if (srvInp && serverBase && !srvInp.value) srvInp.value = serverBase;
+      const passInp = document.getElementById('inp-server-pass');
+      if (passInp && serverPass && !passInp.value) passInp.value = serverPass;
 
       updatePhoneReplayButtons();
     }
@@ -1737,19 +1999,149 @@
     function ptLat(m) { return Array.isArray(m) ? Number(m[0]) : Number(m && m.lat != null ? m.lat : 0); }
     function ptLon(m) { return Array.isArray(m) ? Number(m[1]) : Number(m && m.lon != null ? m.lon : 0); }
     function courseTargetMark() {
-      return (state.course && (state.course.active_target || state.course.windward)) || { lat: 42.5695, lon: -70.7720, name: 'Mark' };
+      const c = state.course || {};
+      const leg = c.leg || 'windward';
+      const fallbackMarks = (MS.REGATTA_VENUES[currentVenue] || MS.REGATTA_VENUES.manchester).marks;
+      if (c.active_target) {
+        const def = leg === 'leeward' ? fallbackMarks.leeward : fallbackMarks.windward;
+        return MS.normMark(c.active_target, def);
+      }
+      if (leg === 'leeward' && c.leeward) return MS.normMark(c.leeward, fallbackMarks.leeward);
+      return MS.normMark(c.windward, fallbackMarks.windward);
     }
 
     let currentVenue = localStorage.getItem('myc_venue') || appConfig.venue || 'manchester';
     if (!MS.REGATTA_VENUES[currentVenue]) currentVenue = 'manchester';
 
+    function loadCustomFleetMap(venueId) {
+      try {
+        const raw = localStorage.getItem(`myc_custom_fleet_${venueId}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') return parsed;
+        }
+      } catch (e) {}
+      return {};
+    }
+
+    let customFleetMap = loadCustomFleetMap(currentVenue);
+
     let state = {
       twd: MS.REGATTA_VENUES[currentVenue].twd,
+      twd_median: MS.REGATTA_VENUES[currentVenue].twd,
+      twd_shift: 0,
+      wind_history: [],
       tws: MS.REGATTA_VENUES[currentVenue].tws,
       current: { set: 132, drift: 0.8 },
-      course: JSON.parse(JSON.stringify(MS.REGATTA_VENUES[currentVenue].marks)),
+      course: Object.assign({ leg: 'windward' }, JSON.parse(JSON.stringify(MS.REGATTA_VENUES[currentVenue].marks))),
       fleet: JSON.parse(localStorage.getItem(`myc_fleet_${currentVenue}`)) || JSON.parse(JSON.stringify(MS.REGATTA_VENUES[currentVenue].fleet))
     };
+
+    function applyCustomFleetToState() {
+      if (!customFleetMap || typeof customFleetMap !== 'object') return;
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      for (const [rawKey, entry] of Object.entries(customFleetMap)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const mmsi = Number(entry.mmsi || rawKey);
+        if (!Number.isFinite(mmsi) || mmsi <= 0) continue;
+        const idx = state.fleet.findIndex(b => Number(b.mmsi) === mmsi);
+        if (entry.deleted) {
+          if (idx >= 0 && !state.fleet[idx].is_own_ship) {
+            state.fleet.splice(idx, 1);
+          }
+          continue;
+        }
+        if (idx >= 0) {
+          if (entry.name) state.fleet[idx].name = entry.name;
+          if (entry.sail_no) state.fleet[idx].sail_no = entry.sail_no;
+          if (entry.model) state.fleet[idx].model = entry.model;
+          if (entry.phrf != null && Number.isFinite(Number(entry.phrf))) {
+            state.fleet[idx].phrf = Number(entry.phrf);
+          }
+        } else if (own) {
+          state.fleet.push({
+            mmsi,
+            sail_no: entry.sail_no || 'USA',
+            name: entry.name || `Boat ${mmsi % 1000}`,
+            model: entry.model || 'Sloop',
+            phrf: Number.isFinite(Number(entry.phrf)) ? Number(entry.phrf) : 100,
+            lat: own.lat - 0.002,
+            lon: own.lon - 0.001,
+            sog: 6.0,
+            cog: own.cog || 330.0,
+            heading: own.heading || 332.0,
+            is_own_ship: false,
+            starboard_tack: true,
+            leg_idx: own.leg_idx || 0,
+            dtm: own.dtm || 0.75,
+            vmc: 5.4,
+            dist_delta_m: -100,
+            corrected_delta_s: 0,
+            status: 'TIE',
+            rank: state.fleet.length + 1
+          });
+        }
+      }
+    }
+
+    function syncCustomFleetToServer(resetAll = false, editedOwn = null) {
+      try {
+        if (resetAll) {
+          localStorage.removeItem(`myc_custom_fleet_${currentVenue}`);
+          localStorage.removeItem(`myc_fleet_${currentVenue}`);
+        } else {
+          localStorage.setItem(`myc_custom_fleet_${currentVenue}`, JSON.stringify(customFleetMap));
+          localStorage.setItem(`myc_fleet_${currentVenue}`, JSON.stringify(state.fleet));
+        }
+      } catch (e) {}
+
+      if (isExternalHardwareServer()) {
+        if (editedOwn && editedOwn.is_own_ship) {
+          fetch(`${serverBase}/api/config`, {
+            method: 'POST',
+            headers: apiHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ own_mmsi: Number(editedOwn.mmsi), own_phrf: Number(editedOwn.phrf) })
+          }).catch(() => {});
+        }
+        return;
+      }
+
+      const payload = resetAll
+        ? { custom_fleet_reset: true }
+        : { custom_fleet: customFleetMap, custom_fleet_replace: true };
+
+      fetch(`${serverBase}/api/config`, {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload)
+      }).catch(() => {});
+    }
+
+    function toggleCourseLeg() {
+      if (!state.course) state.course = {};
+      const vMarks = (MS.REGATTA_VENUES[currentVenue] || MS.REGATTA_VENUES.manchester).marks;
+      const nextLeg = (state.course.leg === 'leeward') ? 'windward' : 'leeward';
+      state.course.leg = nextLeg;
+      state.course.active_target = nextLeg === 'leeward'
+        ? MS.normMark(state.course.leeward, vMarks.leeward)
+        : MS.normMark(state.course.windward, vMarks.windward);
+      for (const b of state.fleet) {
+        const wantEven = (nextLeg === 'windward');
+        if (((b.leg_idx || 0) % 2 === 0) !== wantEven) b.leg_idx = (b.leg_idx || 0) + 1;
+      }
+
+      if (!isExternalHardwareServer()) {
+        fetch(`${serverBase}/api/course`, {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ leg: nextLeg })
+        }).catch(() => {});
+      }
+
+      updateHUD();
+      markChartDirty();
+      showToast(`Active leg: ${nextLeg === 'windward' ? 'Windward' : 'Leeward'}`);
+    }
 
     function updatePhoneReplayButtons() {
       const recBtn = document.getElementById('phone-rec-btn');
@@ -1771,7 +2163,7 @@
       try {
         const res = await fetch(`${serverBase}/api/replay`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(payload)
         });
         if (res.ok) {
@@ -1801,6 +2193,12 @@
       showToast(count > 0 ? `Cached ${count} chart zoom tiles offline` : 'Offline chart cache checked');
     }
 
+    function updateStatusBtnA11y(lbl) {
+      setTextIfChanged('status-label', lbl);
+      const btn = document.getElementById('btn-status');
+      if (btn) btn.setAttribute('aria-label', `Telemetry feed: ${lbl}`);
+    }
+
     function setMode(mode) {
       if (mode === 'live') mode = 'http';
       currentMode = mode;
@@ -1817,20 +2215,20 @@
       if (mode === 'gps') {
         enablePhoneGPS();
         document.getElementById('status-dot').className = 'status-dot dot-gps';
-        setTextIfChanged('status-label', 'GPS');
+        updateStatusBtnA11y('GPS');
         setTextIfChanged('cfg-telemetry-badge', 'Phone GPS');
         showToast('Device GPS active');
       } else if (mode === 'http') {
         disablePhoneGPS();
         pollServer();
         document.getElementById('status-dot').className = 'status-dot dot-live';
-        setTextIfChanged('status-label', 'Live');
+        updateStatusBtnA11y('Live');
         setTextIfChanged('cfg-telemetry-badge', 'ESP32 HTTP');
         showToast('ESP32 telemetry feed active');
       } else {
         disablePhoneGPS();
         document.getElementById('status-dot').className = 'status-dot dot-demo';
-        setTextIfChanged('status-label', 'Sim');
+        updateStatusBtnA11y('Sim');
         setTextIfChanged('cfg-telemetry-badge', 'Simulated fleet');
         showToast('Simulated regatta fleet active');
       }
@@ -1850,6 +2248,7 @@
         gpsActive = true;
         const coords = pos.coords;
         const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+        own._gpsControlled = true;
         own.lat = coords.latitude;
         own.lon = coords.longitude;
         if (coords.speed !== null && !isNaN(coords.speed)) own.sog = coords.speed * 1.94384;
@@ -1859,7 +2258,7 @@
         }
         fetch(`${serverBase}/api/gps`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ lat: coords.latitude, lon: coords.longitude, sog: own.sog, cog: own.cog, heading: own.heading })
         }).catch(() => {});
 
@@ -1873,6 +2272,7 @@
         const btn = document.getElementById('btn-toggle-gps');
         if (btn) { btn.textContent = 'Disable GPS'; btn.classList.add('is-on'); }
         updateHUD();
+        markChartDirty();
       }, (err) => {
         const msg = err.code === 1 ? 'GPS permission denied (HTTPS required)' : `GPS error: ${err.message}`;
         setTextIfChanged('gps-sensor-status', msg);
@@ -1888,6 +2288,8 @@
         gpsWatchId = null;
       }
       gpsActive = false;
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      if (own) own._gpsControlled = false;
       setTextIfChanged('gps-sensor-status', 'Idle · requires HTTPS on mobile');
       const btn = document.getElementById('btn-toggle-gps');
       if (btn) { btn.textContent = 'Enable GPS'; btn.classList.remove('is-on'); }
@@ -1942,7 +2344,9 @@
     function syncWorkspaceLayout() {
       const ws = document.getElementById('cockpit-workspace');
       if (!ws) return;
-      const showSplit = isSplitViewport() && (activeTab === 'rail' || activeTab === 'tactics');
+      const inCockpit = (activeTab === 'rail' || activeTab === 'tactics');
+      ws.classList.toggle('is-hidden', !inCockpit);
+      const showSplit = isSplitViewport() && inCockpit;
       ws.classList.toggle('split-active', showSplit);
       if (isChartVisible()) startChartLoop();
       else stopChartLoop();
@@ -2086,7 +2490,7 @@
       updateTimerDisplay(false);
       fetch(`${serverBase}/api/countdown`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ action: 'sync' })
       }).catch(() => {});
       playBeep(880, 0.3, 'triangle');
@@ -2098,7 +2502,7 @@
       updateTimerDisplay(false);
       fetch(`${serverBase}/api/countdown`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ action: 'reset', seconds: s })
       }).catch(() => {});
       playBeep(580, 0.2);
@@ -2124,17 +2528,25 @@
       if (type === 'rc') {
         state.course.rc = { name: 'RC Boat', lat: own.lat, lon: own.lon };
         showToast(`RC boat pinged (${own.lat.toFixed(4)}, ${own.lon.toFixed(4)})`);
+      } else if (type === 'windward') {
+        state.course.windward = { name: 'Windward Mark', lat: own.lat, lon: own.lon };
+        if (state.course.leg !== 'leeward') state.course.active_target = state.course.windward;
+        showToast(`Windward mark pinged (${own.lat.toFixed(4)}, ${own.lon.toFixed(4)})`);
       } else {
         state.course.pin = { name: 'Pin End', lat: own.lat, lon: own.lon };
         showToast(`Pin end pinged (${own.lat.toFixed(4)}, ${own.lon.toFixed(4)})`);
       }
       fetch(`${serverBase}/api/ping_line`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ end: type, lat: own.lat, lon: own.lon })
       }).catch(() => {});
-      if (voiceEnabled) speakTactical(`${type === 'pin' ? 'Pin' : 'Race Committee'} end recorded.`);
+      if (voiceEnabled) {
+        const spoken = type === 'pin' ? 'Pin end' : (type === 'windward' ? 'Windward mark' : 'Race Committee');
+        speakTactical(`${spoken} recorded.`);
+      }
       computeLineBias();
+      updateHUD();
       markChartDirty();
       playBeep(780, 0.2);
     }
@@ -2188,7 +2600,7 @@
       }
       box.classList.add('visible');
       setTextIfChanged('ci-title', b.is_own_ship ? `${b.name} (Own boat)` : `${b.name} · ${b.sail_no || ''}`);
-      const cpaTxt = (!b.is_own_ship && b.cpa_nm != null && b.tcpa_s > 0) ? ` · CPA ${Number(b.cpa_nm).toFixed(2)} nm` : '';
+      const cpaTxt = (!b.is_own_ship && b.cpa_nm != null && b.tcpa_s >= 0) ? ` · CPA ${Number(b.cpa_nm).toFixed(2)} nm` : '';
       setTextIfChanged('ci-sub', `${b.model || 'AIS'} · PHRF ${b.phrf} · ${Number(b.sog).toFixed(1)} kn · ${b.is_own_ship ? `P${b.rank || 1}` : MS.formatDelta(b.corrected_delta_s)}${cpaTxt}`);
       const pinBtn = document.getElementById('btn-ci-pin');
       if (pinBtn) {
@@ -2212,20 +2624,28 @@
       markChartDirty();
     }
 
-    // Standalone PHRF What-If Calculator
+    // Standalone PHRF What-If Calculator (supports both Elapsed duration and Finish clock time)
     function initCalcTab() {
       const sel = document.getElementById('calc-comp-select');
       if (!sel) return;
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      const ownInp = document.getElementById('calc-own-phrf');
+      if (ownInp && own && document.activeElement !== ownInp) {
+        ownInp.value = String(own.phrf);
+      }
       const prev = sel.value;
       sel.innerHTML = '';
       state.fleet.filter(b => !b.is_own_ship).forEach(b => {
         const opt = document.createElement('option');
-        opt.value = b.phrf;
+        opt.value = String(b.phrf);
         opt.textContent = `${b.name} (${b.model || 'Boat'} · PHRF ${b.phrf})`;
         sel.appendChild(opt);
       });
       if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
-      runCalculator();
+      else if (sel.options.length > 0) {
+        document.getElementById('calc-comp-phrf').value = sel.options[0].value;
+      }
+      onCalcTimeModeChange(false);
     }
 
     function loadSelectedComp() {
@@ -2234,13 +2654,45 @@
       runCalculator();
     }
 
+    function formatClockStr(secOfDay) {
+      const s = ((Math.round(secOfDay) % 86400) + 86400) % 86400;
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      return [h, m, r].map(n => String(n).padStart(2, '0')).join(':');
+    }
+
+    function onCalcTimeModeChange(recalc = true) {
+      const mode = (document.getElementById('calc-time-mode') || {}).value || 'elapsed';
+      const startWrap = document.getElementById('calc-start-wrap');
+      if (startWrap) startWrap.style.display = mode === 'clock' ? 'block' : 'none';
+      setTextIfChanged('calc-comp-time-lbl', mode === 'clock' ? 'Competitor finish clock time' : 'Competitor elapsed duration');
+      setTextIfChanged('calc-deadline-lbl', mode === 'clock' ? 'Target finish clock deadline' : 'Target elapsed deadline');
+      if (recalc) runCalculator();
+    }
+
     function setCompTimeNow() {
+      const modeSel = document.getElementById('calc-time-mode');
+      const startInp = document.getElementById('calc-start-time');
+      const compInp = document.getElementById('calc-comp-time');
       const now = new Date();
-      const timeStr = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
-      const el = document.getElementById('calc-comp-time');
-      if (el) el.value = timeStr;
+      const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+      const timeStr = formatClockStr(nowSec);
+
+      if (modeSel && modeSel.value !== 'clock') {
+        modeSel.value = 'clock';
+        onCalcTimeModeChange(false);
+      }
+      if (startInp) {
+        const curStart = parseTimeStr(startInp.value);
+        if (!Number.isFinite(curStart) || ((nowSec - curStart + 86400) % 86400) > 43200 || nowSec === curStart) {
+          const dist = Math.max(0.1, readNumInput('calc-dist', 4.8));
+          startInp.value = formatClockStr(nowSec - Math.round(dist * 560));
+        }
+      }
+      if (compInp) compInp.value = timeStr;
       runCalculator();
-      showToast(`Competitor time set to ${timeStr}`);
+      showToast(`Finish stamped at ${timeStr}`);
     }
 
     function parseTimeStr(str) {
@@ -2276,9 +2728,23 @@
       const compPhrf = readNumInput('calc-comp-phrf', 69);
       const dist = Math.max(0.1, readNumInput('calc-dist', 4.8));
       const formula = (document.getElementById('calc-formula') || {}).value || 'tod';
-      const parsedCompSec = parseTimeStr((document.getElementById('calc-comp-time') || {}).value || '');
-      const hasValidCompTime = Number.isFinite(parsedCompSec) && parsedCompSec > 0;
-      const compSec = hasValidCompTime ? parsedCompSec : dist * 600;
+      const mode = (document.getElementById('calc-time-mode') || {}).value || 'elapsed';
+
+      const rawCompSec = parseTimeStr((document.getElementById('calc-comp-time') || {}).value || '');
+      const rawStartSec = parseTimeStr((document.getElementById('calc-start-time') || {}).value || '');
+
+      let compElapsedSec = NaN;
+      if (mode === 'clock') {
+        if (Number.isFinite(rawCompSec) && Number.isFinite(rawStartSec)) {
+          compElapsedSec = ((rawCompSec - rawStartSec) % 86400 + 86400) % 86400;
+          if (compElapsedSec === 0) compElapsedSec = 60;
+        }
+      } else {
+        compElapsedSec = rawCompSec;
+      }
+
+      const hasValidCompTime = Number.isFinite(compElapsedSec) && compElapsedSec > 0;
+      const compSec = hasValidCompTime ? compElapsedSec : dist * 600;
 
       let allowanceSec = 0;
       if (formula === 'tod') {
@@ -2308,13 +2774,20 @@
       setTextIfChanged('calc-allowance-desc', desc);
 
       if (hasValidCompTime) {
-        const deadlineSec = compSec - allowanceSec;
-        setTextIfChanged('calc-deadline-val', formatSecs(deadlineSec));
-        if (deadlineSec > 0) {
-          const targetSpd = (dist / (deadlineSec / 3600)).toFixed(1);
-          setTextIfChanged('calc-deadline-desc', `Finish in ${formatSecs(deadlineSec)} or faster to win on handicap (target pace ${targetSpd} kn).`);
+        const deadlineElapsedSec = compSec - allowanceSec;
+        if (deadlineElapsedSec > 0) {
+          const targetSpd = (dist / (deadlineElapsedSec / 3600)).toFixed(1);
+          if (mode === 'clock' && Number.isFinite(rawStartSec)) {
+            const deadlineClock = formatClockStr(rawStartSec + deadlineElapsedSec);
+            setTextIfChanged('calc-deadline-val', deadlineClock);
+            setTextIfChanged('calc-deadline-desc', `Cross finish before ${deadlineClock} (${formatSecs(deadlineElapsedSec)} max elapsed, target pace ${targetSpd} kn).`);
+          } else {
+            setTextIfChanged('calc-deadline-val', formatSecs(deadlineElapsedSec));
+            setTextIfChanged('calc-deadline-desc', `Finish in ${formatSecs(deadlineElapsedSec)} or faster to win on handicap (target pace ${targetSpd} kn).`);
+          }
         } else {
-          setTextIfChanged('calc-deadline-desc', `Allowance exceeds competitor elapsed time (${formatSecs(compSec)}).`);
+          setTextIfChanged('calc-deadline-val', '--:--');
+          setTextIfChanged('calc-deadline-desc', `Required lead exceeds competitor elapsed time (${formatSecs(compSec)}).`);
         }
       } else {
         setTextIfChanged('calc-deadline-val', '--:--');
@@ -2510,7 +2983,7 @@
         ctx.fillRect(rc.x - 4.5, rc.y - 9, 9, 18);
 
         ctx.font = '600 9.5px ui-monospace, monospace';
-        MS.drawHaloText(ctx, 'PIN', pin.x - 9, pin.y + 16, pal.labelPrimary, pal.labelHalo, 2.8);
+        MS.drawHaloText(ctx, 'Pin', pin.x - 9, pin.y + 16, pal.labelPrimary, pal.labelHalo, 2.8);
         MS.drawHaloText(ctx, 'RC', rc.x - 6, rc.y + 19, pal.labelPrimary, pal.labelHalo, 2.8);
       }
 
@@ -2568,7 +3041,7 @@
         }
       }
 
-      // Fleet Boats + Collision-Free Labels
+      // Fleet Boats + Collision-Free Labels (Own boat uses ivory/slate hull + milkweed green trim)
       lastProjectedBoats = [];
       const labelItems = [];
       for (const b of state.fleet) {
@@ -2599,8 +3072,12 @@
         }
 
         let col = pal.own;
+        let strokeCol = pal.ownTrim;
+        let strokeW = 2.2;
         let secCol = pal.labelSecondary;
         if (!b.is_own_ship) {
+          strokeCol = pal.markStroke;
+          strokeW = 1.4;
           if (b.status === 'SAVING TIME') { col = pal.saving; secCol = pal.saving; }
           else if (b.status === 'LOSING TIME') { col = pal.losing; secCol = pal.losing; }
           else { col = pal.tie; secCol = pal.tie; }
@@ -2623,8 +3100,8 @@
         ctx.translate(p.x, p.y);
         ctx.rotate(rad);
         ctx.fillStyle = col;
-        ctx.strokeStyle = pal.markStroke;
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = strokeW;
         ctx.beginPath();
         ctx.moveTo(0, -13); ctx.lineTo(5.5, -3); ctx.lineTo(4.5, 11);
         ctx.lineTo(-4.5, 11); ctx.lineTo(-5.5, -3); ctx.closePath();
@@ -2637,7 +3114,7 @@
           y: p.y,
           primary: b.is_own_ship ? `${b.name} (Own)` : b.name,
           secondary: b.is_own_ship ? `${b.sog.toFixed(1)}k` : `${b.sog.toFixed(1)}k · ${MS.formatDelta(b.corrected_delta_s)}`,
-          accentColor: col,
+          accentColor: b.is_own_ship ? pal.ownTrim : col,
           secondaryColor: secCol,
           isOwn: !!b.is_own_ship,
           isSelected
@@ -2671,7 +3148,7 @@
       ctx.font = '600 10px ui-monospace, monospace';
       ctx.fillText(MS.formatDeg(state.twd), windX - 16, windY - 2);
       ctx.fillStyle = pal.bubbleMuted;
-      ctx.font = '600 9.5px ui-monospace, monospace';
+      ctx.font = '500 9.5px ui-monospace, monospace';
       ctx.fillText(`${Math.round(state.tws)} kn`, windX - 16, windY + 10);
       ctx.restore();
 
@@ -2679,7 +3156,7 @@
       const scaleY = cssH - 22;
       ctx.save();
       const showTide = !!(appConfig.flags.tidal_current && state.current && state.current.drift > 0.05);
-      const pillW = showTide ? 204 : 112;
+      const pillW = showTide ? 208 : 112;
       ctx.fillStyle = pal.bubbleBg;
       ctx.strokeStyle = pal.bubbleBorder;
       ctx.lineWidth = 1;
@@ -2688,7 +3165,7 @@
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = pal.bubbleMuted;
-      ctx.font = '600 10px ui-monospace, monospace';
+      ctx.font = '500 10px ui-monospace, monospace';
       ctx.fillText(`${currentRadiusNm.toFixed(2)} nm ${autoZoom ? 'auto' : 'man'}`, 18, scaleY + 3);
       if (showTide) {
         ctx.fillStyle = pal.tide;
@@ -2748,10 +3225,6 @@
       }
     }
 
-    function saveCustomFleetStorage() {
-      try { localStorage.setItem(`myc_fleet_${currentVenue}`, JSON.stringify(state.fleet)); } catch (e) {}
-    }
-
     function renderFleetManager() {
       const container = document.getElementById('manage-fleet-list');
       if (!container) return;
@@ -2807,62 +3280,78 @@
       const sail = document.getElementById('inp-boat-sail').value.trim() || 'USA';
       const model = document.getElementById('inp-boat-model').value.trim() || 'Sloop';
       const parsedPhrf = parseInt(document.getElementById('inp-boat-phrf').value, 10);
-      const phrf = Number.isFinite(parsedPhrf) ? parsedPhrf : 100;
+      const phrf = Number.isFinite(parsedPhrf) ? Math.max(-150, Math.min(400, parsedPhrf)) : 100;
       if (!name) { showToast('Enter a boat name'); return; }
 
+      let editedBoat = null;
       if (idx >= 0 && state.fleet[idx]) {
-        state.fleet[idx].name = name;
-        state.fleet[idx].sail_no = sail;
-        state.fleet[idx].model = model;
-        state.fleet[idx].phrf = phrf;
+        const b = state.fleet[idx];
+        b.name = name;
+        b.sail_no = sail;
+        b.model = model;
+        b.phrf = phrf;
+        editedBoat = b;
+        customFleetMap[String(b.mmsi)] = { mmsi: b.mmsi, name, sail_no: sail, model, phrf };
         showToast(`Updated ${name} (PHRF ${phrf})`);
       } else {
         const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
-        state.fleet.push({
-          mmsi: 368000000 + state.fleet.length + 1,
+        let nextMmsi = 368090001;
+        const used = new Set(state.fleet.map(x => Number(x.mmsi)));
+        while (used.has(nextMmsi) || (customFleetMap[String(nextMmsi)] && !customFleetMap[String(nextMmsi)].deleted)) {
+          nextMmsi++;
+        }
+        const nb = {
+          mmsi: nextMmsi,
           sail_no: sail, name, model, phrf,
           lat: own.lat - 0.002, lon: own.lon - 0.001,
-          sog: 6.0, cog: 330.0, heading: 332.0,
-          is_own_ship: false, starboard_tack: true,
+          sog: 6.0, cog: own.cog || 330.0, heading: own.heading || 332.0,
+          is_own_ship: false, starboard_tack: true, leg_idx: own.leg_idx || 0,
           dtm: 0.8, vmc: 5.4, dist_delta_m: -100, corrected_delta_s: 0, status: 'TIE', rank: state.fleet.length + 1
-        });
+        };
+        state.fleet.push(nb);
+        customFleetMap[String(nextMmsi)] = { mmsi: nextMmsi, name, sail_no: sail, model, phrf };
         showToast(`Added ${name} (PHRF ${phrf})`);
       }
 
-      saveCustomFleetStorage();
+      syncCustomFleetToServer(false, editedBoat);
       closeBoatForm();
       lastFleetHtml = '';
       renderFleetManager();
       renderFleetList();
       initCalcTab();
       updateHUD();
+      markChartDirty();
     }
 
     function deleteBoat(idx) {
       const b = state.fleet[idx];
       if (!b || b.is_own_ship) return;
       state.fleet.splice(idx, 1);
+      customFleetMap[String(b.mmsi)] = { mmsi: b.mmsi, deleted: true };
       if (pinnedRivalMmsi === b.mmsi) pinnedRivalMmsi = null;
       if (inspectedBoatMmsi === b.mmsi) clearChartSelection();
-      saveCustomFleetStorage();
+      syncCustomFleetToServer(false, null);
       lastFleetHtml = '';
       renderFleetManager();
       renderFleetList();
       initCalcTab();
       updateHUD();
+      markChartDirty();
       showToast(`Removed ${b.name}`);
     }
 
     function resetFleetDefaults() {
-      localStorage.removeItem(`myc_fleet_${currentVenue}`);
+      customFleetMap = {};
       const venueDef = MS.REGATTA_VENUES[currentVenue] || MS.REGATTA_VENUES.manchester;
       state.fleet = JSON.parse(JSON.stringify(venueDef.fleet));
+      syncCustomFleetToServer(true, null);
       pinnedRivalMmsi = null;
       lastFleetHtml = '';
       renderFleetManager();
       renderFleetList();
       initCalcTab();
       updateHUD();
+      markChartDirty();
       showToast('Fleet reset to venue defaults');
     }
 
@@ -2870,6 +3359,7 @@
       const sorted = [...state.fleet].sort((a, b) => a.corrected_delta_s - b.corrected_delta_s);
       const ownIdx = sorted.findIndex(b => b.is_own_ship);
       const own = sorted[ownIdx >= 0 ? ownIdx : 0];
+      if (!own) return;
       const ownRank = ownIdx >= 0 ? ownIdx + 1 : 1;
 
       setTextIfChanged('rail-val-sog', own.sog.toFixed(1));
@@ -2889,8 +3379,8 @@
       if (pctEl && barEl) {
         pctEl.textContent = `${pct}%`;
         pctEl.className = `hero-side-val ${pct >= 95 ? 'green' : pct >= 88 ? 'amber' : 'red'}`;
-        barEl.style.width = `${Math.min(100, Math.max(0, pct))}%`;
-        barEl.style.background = pct >= 95 ? 'var(--saving)' : pct >= 88 ? 'var(--tie)' : 'var(--losing)';
+        barEl.style.transform = `scaleX(${Math.min(1, Math.max(0, pct / 100)).toFixed(3)})`;
+        barEl.style.backgroundColor = pct >= 95 ? 'var(--saving)' : pct >= 88 ? 'var(--tie)' : 'var(--losing)';
       }
 
       const tackBadge = document.getElementById('rail-tack-badge');
@@ -2899,32 +3389,37 @@
         tackBadge.className = `tile-badge ${own.starboard_tack ? 'badge-stbd' : 'badge-port'}`;
       }
 
-      const optTwa = (state.polars && state.polars.opt_upwind_twa) ? state.polars.opt_upwind_twa : 42;
-      const tackTargetHdg = own.starboard_tack ? MS.normDeg(state.twd - optTwa) : MS.normDeg(state.twd + optTwa);
-      const headingDiff = (own.heading - tackTargetHdg + 540) % 360 - 180;
-      const isLift = own.starboard_tack ? (headingDiff >= 0) : (headingDiff <= 0);
-      const shiftDeg = Math.round(Math.abs(headingDiff));
-
+      // True meteorological wind shift + 15-minute oscillation trend SVG
+      const ws = MS.computeTacticalWindShift(state, own);
       setTextIfChanged('rail-val-hdg', `HDG ${MS.formatDeg(own.heading)}`);
-      setTextIfChanged('rail-shift-target', `Target ${MS.formatDeg(tackTargetHdg)}`);
+      setTextIfChanged('rail-shift-target', `Med ${MS.formatDeg(ws.medianDeg)} · Tgt ${MS.formatDeg(ws.targetHdg)}`);
       const shiftValEl = document.getElementById('rail-shift-val');
       if (shiftValEl) {
-        if (shiftDeg <= 1) {
-          shiftValEl.textContent = 'On target';
+        if (ws.absDeg <= 1) {
+          shiftValEl.textContent = 'Steady 0\u00B0';
           shiftValEl.style.color = 'var(--accent)';
-        } else if (isLift) {
-          shiftValEl.textContent = `Lift +${shiftDeg}\u00B0`;
+        } else if (ws.isLift) {
+          shiftValEl.textContent = `Lift +${ws.absDeg}\u00B0`;
           shiftValEl.style.color = 'var(--saving)';
         } else {
-          shiftValEl.textContent = `Header -${shiftDeg}\u00B0`;
+          shiftValEl.textContent = `Header -${ws.absDeg}\u00B0`;
           shiftValEl.style.color = 'var(--losing)';
         }
       }
-      setTextIfChanged('rail-shift-tip', shiftDeg <= 1 ? 'Holding target angle' : (isLift ? 'Ride the lift' : `Tack to ${own.starboard_tack ? 'port' : 'starboard'}`));
-      const needleEl = document.getElementById('shift-meter-needle');
-      if (needleEl) {
-        const clamped = Math.max(-15, Math.min(15, isLift ? shiftDeg : -shiftDeg));
-        needleEl.style.left = `${50 + (clamped / 15) * 50}%`;
+      setTextIfChanged(
+        'rail-shift-tip',
+        ws.absDeg <= 1
+          ? 'On median wind'
+          : (ws.isLift ? 'Ride the lift' : `Tack to ${own.starboard_tack ? 'port' : 'starboard'} on header`)
+      );
+      const carrierEl = document.getElementById('shift-meter-carrier');
+      if (carrierEl) {
+        const clamped = Math.max(-15, Math.min(15, ws.tackSignedDeg));
+        carrierEl.style.transform = `translateX(${((clamped / 15) * 50).toFixed(1)}%)`;
+      }
+      if (appConfig.flags.wind_shift) {
+        const windSvg = document.getElementById('rail-wind-svg');
+        MS.renderWindTrendSvg(windSvg, state.wind_history, state.twd, state.twd_median, state.twd_shift, own.starboard_tack, appConfig.theme);
       }
 
       // Featured Rival (pinned boat if selected, otherwise #2 when 1st or leader #1 when trailing)
@@ -2964,7 +3459,9 @@
       }
 
       const tgt = courseTargetMark();
-      setTextIfChanged('rail-val-mark', (tgt && tgt.name) || MS.REGATTA_VENUES[currentVenue].marks.windward.name);
+      const legName = (state.course && state.course.leg === 'leeward') ? 'Leeward' : 'Windward';
+      const markName = (tgt && tgt.name) || MS.REGATTA_VENUES[currentVenue].marks.windward.name;
+      setTextIfChanged('rail-val-mark-txt', `${legName} · ${markName}`);
       setTextIfChanged('rail-val-vmc', (own.vmc != null ? own.vmc : own.sog).toFixed(1));
       setTextIfChanged('rail-val-dtm', `${(own.dtm != null ? own.dtm : 0).toFixed(2)} nm`);
       if (tgt) {
@@ -2982,7 +3479,12 @@
       const sorted = [...state.fleet].sort((a, b) => a.corrected_delta_s - b.corrected_delta_s);
       const ownIdx = sorted.findIndex(b => b.is_own_ship);
       const own = sorted[ownIdx >= 0 ? ownIdx : 0];
+      if (!own) return;
       const ownRank = ownIdx >= 0 ? ownIdx + 1 : 1;
+
+      setTextIfChanged('hdr-boat-name-txt', own.name || 'Own Ship');
+      setTextIfChanged('hdr-sail-no', own.sail_no || '');
+      setTextIfChanged('hdr-boat-sub', `${own.model || 'Yacht'} · PHRF ${own.phrf}`);
 
       setTextIfChanged('val-rank', `P${ownRank}/${sorted.length}`);
       setTextIfChanged('val-sog', own.sog.toFixed(1));
@@ -3027,12 +3529,9 @@
       currentVenue = venueId;
       appConfig.venue = venueId;
       localStorage.setItem('myc_venue', currentVenue);
+      customFleetMap = loadCustomFleetMap(currentVenue);
       const v = MS.REGATTA_VENUES[currentVenue];
 
-      const ownDef = (v.fleet && (v.fleet.find(b => b.is_own_ship) || v.fleet[0])) || { name: 'Own Ship', sail_no: '' };
-      setTextIfChanged('hdr-boat-name-txt', ownDef.name);
-      setTextIfChanged('hdr-sail-no', ownDef.sail_no || '');
-      setTextIfChanged('hdr-boat-sub', `${ownDef.model} · PHRF ${ownDef.phrf}`);
       setTextIfChanged('venue-badge', v.shortName);
 
       const btnM = document.getElementById('btn-venue-manchester');
@@ -3041,9 +3540,15 @@
       if (btnN) btnN.classList.toggle('active-opt', venueId === 'newport');
 
       state.twd = v.twd;
+      state.twd_median = v.twd;
+      state.twd_shift = 0;
+      state.wind_history = [];
+      state._baseTwd = v.twd;
       state.tws = v.tws;
-      state.course = JSON.parse(JSON.stringify(v.marks));
+      state.course = Object.assign({ leg: 'windward' }, JSON.parse(JSON.stringify(v.marks)));
       state.fleet = JSON.parse(localStorage.getItem(`myc_fleet_${currentVenue}`)) || JSON.parse(JSON.stringify(v.fleet));
+      applyCustomFleetToState();
+
       pinnedRivalMmsi = null;
       inspectedBoatMmsi = null;
       lastFleetHtml = '';
@@ -3052,7 +3557,12 @@
       markChartDirty();
 
       if (syncServer) {
-        fetch(`${serverBase}/api/race?venue=${currentVenue}`).catch(() => {});
+        if (!isExternalHardwareServer()) {
+          fetch(`${serverBase}/api/race?venue=${currentVenue}`, { headers: apiHeaders() }).catch(() => {});
+          if (Object.keys(customFleetMap).length > 0) {
+            syncCustomFleetToServer(false, null);
+          }
+        }
         saveAppConfig();
         showToast(v.name);
       }
@@ -3068,20 +3578,25 @@
       const banner = document.getElementById('stale-banner');
       if (currentMode === 'http' || currentMode === 'demo') {
         try {
-          const res = await fetch(`${serverBase}/api/race`);
+          const res = await fetch(`${serverBase}/api/race`, { headers: apiHeaders() });
           if (res.ok) {
             lastLiveOkMs = Date.now();
             if (banner) banner.classList.remove('visible');
             const data = await res.json();
             if (data.venue && data.venue !== currentVenue) setVenue(data.venue, false);
             if (data.twd != null) state.twd = data.twd;
-            if (data.tws != null) state.tws = data.tws;
+            if (data.twd_median != null) state.twd_median = data.twd_median;
             if (data.twd_shift !== undefined) state.twd_shift = data.twd_shift;
+            if (Array.isArray(data.wind_history)) state.wind_history = data.wind_history;
+            if (data.tws != null) state.tws = data.tws;
             if (data.current) state.current = data.current;
             if (data.polars) state.polars = data.polars;
             if (data.laylines) state.laylines = data.laylines;
             if (data.course) state.course = Object.assign({}, state.course, data.course);
-            if (Array.isArray(data.fleet) && data.fleet.length) state.fleet = data.fleet;
+            if (Array.isArray(data.fleet) && data.fleet.length) {
+              state.fleet = data.fleet;
+              if (isExternalHardwareServer()) applyCustomFleetToState();
+            }
             if (data.countdown != null && currentMode === 'http') countdownSec = data.countdown;
             if (data.replay) {
               replayState = data.replay;
@@ -3089,7 +3604,7 @@
             }
             if (currentMode === 'http') {
               document.getElementById('status-dot').className = 'status-dot dot-live';
-              setTextIfChanged('status-label', 'Live');
+              updateStatusBtnA11y('Live');
             }
           } else {
             throw new Error();
@@ -3097,11 +3612,13 @@
         } catch (e) {
           if (currentMode === 'http') {
             document.getElementById('status-dot').className = 'status-dot dot-demo';
-            setTextIfChanged('status-label', 'Retry');
+            updateStatusBtnA11y('Retry');
             if (banner && Date.now() - lastLiveOkMs > 5000) banner.classList.add('visible');
           }
           stepAutonomous();
         }
+      } else {
+        stepAutonomous();
       }
 
       if (currentMode !== 'http' && countdownSec > 0) countdownSec--;
@@ -3125,40 +3642,37 @@
           lastSpokenSec = countdownSec;
         }
         const ownShip = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
-        if (lastSpokenTack !== null && lastSpokenTack !== ownShip.starboard_tack) {
-          speakTactical(ownShip.starboard_tack ? 'Tacked to starboard.' : 'Tacked to port.');
-        }
-        lastSpokenTack = ownShip.starboard_tack;
-        const optTwa = (state.polars && state.polars.opt_upwind_twa) ? state.polars.opt_upwind_twa : 42;
-        const tackTargetHdg = ownShip.starboard_tack ? MS.normDeg(state.twd - optTwa) : MS.normDeg(state.twd + optTwa);
-        const hDiff = (ownShip.heading - tackTargetHdg + 540) % 360 - 180;
-        const isL = ownShip.starboard_tack ? (hDiff >= 0) : (hDiff <= 0);
-        const shiftType = isL ? 'lift' : 'header';
-        const sDeg = Math.round(Math.abs(hDiff));
-        if (sDeg >= 5 && (shiftType !== lastSpokenShiftType || Math.abs(sDeg - lastSpokenShiftDeg) >= 4)) {
-          speakTactical(isL ? `Lifted ${sDeg} degrees.` : `Header ${sDeg} degrees.`);
-          lastSpokenShiftType = shiftType;
-          lastSpokenShiftDeg = sDeg;
+        if (ownShip) {
+          if (lastSpokenTack !== null && lastSpokenTack !== ownShip.starboard_tack) {
+            speakTactical(ownShip.starboard_tack ? 'Tacked to starboard.' : 'Tacked to port.');
+          }
+          lastSpokenTack = ownShip.starboard_tack;
+          const ws = MS.computeTacticalWindShift(state, ownShip);
+          const shiftType = ws.isLift ? 'lift' : 'header';
+          if (ws.absDeg >= 5 && (shiftType !== lastSpokenShiftType || Math.abs(ws.absDeg - lastSpokenShiftDeg) >= 4)) {
+            speakTactical(ws.isLift ? `Lifted ${ws.absDeg} degrees.` : `Header ${ws.absDeg} degrees.`);
+            lastSpokenShiftType = shiftType;
+            lastSpokenShiftDeg = ws.absDeg;
+          }
         }
       }
       updateTimerDisplay(true);
     }
 
     function stepAutonomous() {
-      const tgt = courseTargetMark();
-      const tLat = ptLat(tgt), tLon = ptLon(tgt);
-      for (const b of state.fleet) {
-        const [nLat, nLon] = MS.stepLatLon(b.lat, b.lon, b.cog, b.sog, 1.0);
-        b.lat = nLat;
-        b.lon = nLon;
-        b.dtm = MS.geoDistNm(b.lat, b.lon, tLat, tLon);
-      }
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      if (own) own._gpsControlled = !!(gpsActive && currentMode === 'gps');
+      applyCustomFleetToState();
+      MS.stepSimulatedFleet(state, 1.0, currentVenue);
     }
 
     function saveServerUrl() {
       serverBase = document.getElementById('inp-server-url').value.trim().replace(/\/+$/, '');
       if (serverBase && !serverBase.startsWith('http')) serverBase = 'http://' + serverBase;
+      const passEl = document.getElementById('inp-server-pass');
+      serverPass = passEl ? passEl.value : '';
       localStorage.setItem('marine_server_base', serverBase);
+      localStorage.setItem('marine_server_pass', serverPass);
       chartMgr.setApiBase(serverBase);
       setSourceMode('http');
       switchTab('tactics');
@@ -3168,7 +3682,7 @@
     setVenue(currentVenue, false);
     applyConfig();
     syncWorkspaceLayout();
-    fetch(`${serverBase}/api/config`)
+    fetch(`${serverBase}/api/config`, { headers: apiHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(serverCfg => {
         if (!serverCfg) return;
@@ -3177,9 +3691,20 @@
         if (serverCfg.wake_lock !== undefined) appConfig.wake_lock = !!serverCfg.wake_lock;
         if (serverCfg.venue && serverCfg.venue !== currentVenue) setVenue(serverCfg.venue, false);
         if (serverCfg.source) appConfig.source = serverCfg.source;
+        if (!isExternalHardwareServer()) {
+          if (Object.keys(customFleetMap).length > 0) {
+            syncCustomFleetToServer(false, null);
+          } else if (serverCfg.custom_fleet && typeof serverCfg.custom_fleet === 'object' && Object.keys(serverCfg.custom_fleet).length > 0) {
+            customFleetMap = serverCfg.custom_fleet;
+            applyCustomFleetToState();
+            renderFleetManager();
+            renderFleetList();
+          }
+        }
         applyConfig();
+        updateHUD();
       }).catch(() => {});
-    fetch(`${serverBase}/api/replay`)
+    fetch(`${serverBase}/api/replay`, { headers: apiHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(rep => {
         if (rep) {

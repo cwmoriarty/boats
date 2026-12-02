@@ -1,6 +1,6 @@
 // SailSight Service Worker (PWA Offline Shell + Bounded LRU NOAA Chart Cache)
-const CACHE_NAME = 'sailsight-shell-v4';
-const CHART_CACHE = 'sailsight-charts-v2';
+const CACHE_NAME = 'sailsight-shell-v5';
+const CHART_CACHE = 'sailsight-charts-v3';
 const MAX_CHART_TILES = 96;
 const APP_SHELL = [
   '/',
@@ -43,21 +43,28 @@ async function trimChartCache(cache) {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Cache-first with bounded LRU storage for NOAA / Ocean WMS nautical chart tiles
+  // Cache-first with true LRU refresh for NOAA / Ocean WMS nautical chart tiles
   if (url.pathname === '/api/chart_wms' && event.request.method === 'GET') {
     event.respondWith(
-      caches.open(CHART_CACHE).then((cache) => {
-        return cache.match(event.request).then((cached) => {
-          if (cached) return cached;
-          return fetch(event.request).then((resp) => {
-            const ct = (resp && resp.headers && resp.headers.get('content-type')) || '';
-            if (resp && resp.status === 200 && ct.includes('image/png')) {
-              const copy = resp.clone();
-              cache.put(event.request, copy).then(() => trimChartCache(cache));
-            }
-            return resp;
-          }).catch(() => cached || new Response('', { status: 504 }));
-        });
+      caches.open(CHART_CACHE).then(async (cache) => {
+        const cached = await cache.match(event.request);
+        if (cached) {
+          event.waitUntil(
+            cache.delete(event.request).then(() => cache.put(event.request, cached.clone())).catch(() => {})
+          );
+          return cached;
+        }
+        try {
+          const resp = await fetch(event.request);
+          const ct = (resp && resp.headers && resp.headers.get('content-type')) || '';
+          if (resp && resp.status === 200 && ct.includes('image/png')) {
+            const copy = resp.clone();
+            event.waitUntil(cache.put(event.request, copy).then(() => trimChartCache(cache)));
+          }
+          return resp;
+        } catch (err) {
+          return new Response('', { status: 504 });
+        }
       })
     );
     return;
@@ -81,11 +88,14 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
         if (event.request.method === 'GET') {
-          fetch(event.request).then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse.clone()));
-            }
-          }).catch(() => {});
+          event.waitUntil(
+            fetch(event.request).then(async (networkResponse) => {
+              if (networkResponse && networkResponse.status === 200) {
+                const cache = await caches.open(CACHE_NAME);
+                await cache.put(event.request, networkResponse.clone());
+              }
+            }).catch(() => {})
+          );
         }
         return cachedResponse;
       }
@@ -93,13 +103,19 @@ self.addEventListener('fetch', (event) => {
       return fetch(event.request).then((networkResponse) => {
         if (networkResponse && networkResponse.status === 200 && event.request.method === 'GET') {
           const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseToCache));
+          event.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseToCache))
+          );
         }
         return networkResponse;
-      }).catch(() => {
+      }).catch(async () => {
         if (event.request.mode === 'navigate') {
-          return caches.match('/phone.html');
+          const wantHelm = url.pathname === '/' || url.pathname === '/index.html';
+          return (await caches.match(wantHelm ? '/index.html' : '/phone.html'))
+            || (await caches.match('/'))
+            || new Response('Offline', { status: 503 });
         }
+        return new Response('', { status: 504 });
       });
     })
   );

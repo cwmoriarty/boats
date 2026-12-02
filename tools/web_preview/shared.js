@@ -1,10 +1,11 @@
-// SailSight shared tactical sailing math, NOAA ENC projection, collision-free label engine & UI helpers
-// Used by both the 800x800 helm display (index.html) and mobile/tablet companion (phone.html).
+// SailSight shared tactical sailing math, NOAA ENC projection, collision-free label engine,
+// offline simulation physics, wind-shift trend SVG renderer, and UI helpers.
 (function (global) {
   'use strict';
 
   const EARTH_RADIUS_NM = 3440.065;
   const MERC_RADIUS_M = 6378137.0;
+  const METERS_PER_NM = 1852.0;
 
   function escapeHtml(str) {
     if (str == null) return '';
@@ -47,19 +48,23 @@
   }
 
   function geoDistNm(lat1, lon1, lat2, lon2) {
-    const dLat = (lat2 - lat1) * 60.0;
-    const cosMeanLat = Math.cos(((lat1 + lat2) * 0.5 * Math.PI) / 180.0);
-    const dLonDeg = ((lon2 - lon1 + 540.0) % 360.0) - 180.0;
-    const dLon = dLonDeg * 60.0 * cosMeanLat;
-    return Math.hypot(dLat, dLon);
+    const p1 = (lat1 * Math.PI) / 180.0;
+    const p2 = (lat2 * Math.PI) / 180.0;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180.0;
+    const dLon = ((((lon2 - lon1 + 540.0) % 360.0) - 180.0) * Math.PI) / 180.0;
+    const s1 = Math.sin(dLat * 0.5);
+    const s2 = Math.sin(dLon * 0.5);
+    const a = Math.max(0, Math.min(1, s1 * s1 + Math.cos(p1) * Math.cos(p2) * s2 * s2));
+    return 2.0 * EARTH_RADIUS_NM * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
   }
 
   function geoBearingDeg(lat1, lon1, lat2, lon2) {
-    const meanLatRad = ((lat1 + lat2) * 0.5 * Math.PI) / 180.0;
-    const dLat = lat2 - lat1;
-    let dLon = ((lon2 - lon1 + 540.0) % 360.0) - 180.0;
-    dLon *= Math.cos(meanLatRad);
-    return normDeg((Math.atan2(dLon, dLat) * 180.0) / Math.PI);
+    const p1 = (lat1 * Math.PI) / 180.0;
+    const p2 = (lat2 * Math.PI) / 180.0;
+    const dLon = ((((lon2 - lon1 + 540.0) % 360.0) - 180.0) * Math.PI) / 180.0;
+    const y = Math.sin(dLon) * Math.cos(p2);
+    const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dLon);
+    return normDeg((Math.atan2(y, x) * 180.0) / Math.PI);
   }
 
   function stepLatLon(lat, lon, cogDeg, sogKn, dtSec) {
@@ -80,11 +85,21 @@
     return MERC_RADIUS_M * Math.log(Math.tan(Math.PI / 4.0 + (clamped * Math.PI) / 360.0));
   }
 
+  function mercXToLon(x) {
+    const raw = (x / MERC_RADIUS_M) * (180.0 / Math.PI);
+    return (((raw + 180.0) % 360.0) + 360.0) % 360.0 - 180.0;
+  }
+
+  function mercYToLat(y) {
+    const lat = (2.0 * Math.atan(Math.exp(y / MERC_RADIUS_M)) - Math.PI / 2.0) * (180.0 / Math.PI);
+    return Math.max(-85.0, Math.min(85.0, lat));
+  }
+
   // Ping-order-invariant line bias via projection of (Pin - RC) onto wind unit vector
   function calcStartLineBias(pinLat, pinLon, rcLat, rcLon, twdDeg, ownLat, ownLon, sogKn, countdownRemS) {
     const midLat = (pinLat + rcLat) * 0.5;
     const cosLat = Math.cos((midLat * Math.PI) / 180.0);
-    const mPerDeg = (Math.PI / 180.0) * EARTH_RADIUS_NM * 1852.0;
+    const mPerDeg = (Math.PI / 180.0) * EARTH_RADIUS_NM * METERS_PER_NM;
 
     const dx = (((pinLon - rcLon + 540.0) % 360.0) - 180.0) * mPerDeg * cosLat;
     const dy = (pinLat - rcLat) * mPerDeg;
@@ -110,7 +125,6 @@
     if (ownLat != null && ownLon != null) {
       const tx = dx / lineLenM;
       const ty = dy / lineLenM;
-      // Course-side normal: whichever perpendicular points into wind vector (wx, wy)
       let nx = ty, ny = -tx;
       if (nx * wx + ny * wy < 0) {
         nx = -nx;
@@ -119,7 +133,7 @@
       const bx = (((ownLon - rcLon + 540.0) % 360.0) - 180.0) * mPerDeg * cosLat;
       const by = (ownLat - rcLat) * mPerDeg;
       const s = bx * tx + by * ty;
-      const dCourse = bx * nx + by * ny; // positive = course side (OCS), negative = pre-start
+      const dCourse = bx * nx + by * ny;
       isOcs = dCourse > 0;
       const dPerp = Math.abs(dCourse);
       if (s >= 0 && s <= lineLenM) {
@@ -145,6 +159,28 @@
     return { lineLenM, biasDeg, biasM, pinFavored, distToLineM, isOcs, burnS };
   }
 
+  function calcCpa(ownLat, ownLon, ownSog, ownCog, tgtLat, tgtLon, tgtSog, tgtCog) {
+    const midLat = (ownLat + tgtLat) * 0.5;
+    const cosLat = Math.cos((midLat * Math.PI) / 180.0);
+    const dLon = ((tgtLon - ownLon + 540.0) % 360.0) - 180.0;
+    const dx = dLon * 60.0 * cosLat;
+    const dy = (tgtLat - ownLat) * 60.0;
+    const dist = Math.hypot(dx, dy);
+
+    const ownRad = (ownCog * Math.PI) / 180.0;
+    const tgtRad = (tgtCog * Math.PI) / 180.0;
+    const vxRel = tgtSog * Math.sin(tgtRad) - ownSog * Math.sin(ownRad);
+    const vyRel = tgtSog * Math.cos(tgtRad) - ownSog * Math.cos(ownRad);
+    const vSq = vxRel * vxRel + vyRel * vyRel;
+    if (vSq < 0.0001) return { cpaNm: dist, tcpaS: 0 };
+    const tHr = -(dx * vxRel + dy * vyRel) / vSq;
+    if (tHr < 0) return { cpaNm: dist, tcpaS: 0 };
+    return {
+      cpaNm: Math.hypot(dx + vxRel * tHr, dy + vyRel * tHr),
+      tcpaS: tHr * 3600.0
+    };
+  }
+
   function computeAutoZoom(fleet, own) {
     if (!fleet || !own || fleet.length === 0) return 0.5;
     let maxDist = 0.16;
@@ -156,55 +192,87 @@
     return Math.max(0.32, maxDist * 1.38);
   }
 
-  // Theme-consistent marine chart palette for Dark Cockpit, High-Contrast Sunlight, and Red NVIS
+  // Meteorological wind-shift calculation relative to running median (with tack lift/header sign)
+  function computeTacticalWindShift(state, own) {
+    const stbd = !!(own && own.starboard_tack);
+    const optTwa = (state && state.polars && state.polars.opt_upwind_twa) || 42;
+    const twd = (state && state.twd != null) ? Number(state.twd) : 0;
+    const median = (state && state.twd_median != null) ? Number(state.twd_median) : twd;
+    const targetHdg = stbd ? normDeg(twd - optTwa) : normDeg(twd + optTwa);
+
+    // Positive metShift = wind veered right (clockwise); Negative = wind backed left
+    let metShift = (state && state.twd_shift != null)
+      ? Number(state.twd_shift)
+      : (((twd - median + 540.0) % 360.0) - 180.0);
+
+    // On Starboard tack, a right shift (veering, +) lifts the boat toward the windward mark.
+    // On Port tack, a left shift (backing, -) lifts the boat toward the windward mark.
+    const tackSignedDeg = stbd ? metShift : -metShift;
+    const absDeg = Math.round(Math.abs(tackSignedDeg));
+    const isLift = tackSignedDeg >= 0;
+    return {
+      metShiftDeg: metShift,
+      tackSignedDeg,
+      absDeg,
+      isLift,
+      medianDeg: median,
+      targetHdg
+    };
+  }
+
+  // Theme-consistent marine chart palette using milkweed.app green + neutral graphite surfaces.
+  // Own boat hull uses high-contrast ivory (dark) / slate (sunlight) with a milkweed accent trim
+  // so it never blends into green "Saving time" competitors.
   function getChartPalette(theme) {
     if (theme === 'sunlight') {
       return {
-        water: '#dceef8',
-        ring: 'rgba(15, 23, 42, 0.15)',
-        own: '#0284c7',
-        saving: '#059669',
-        losing: '#dc2626',
-        tie: '#d97706',
-        selectedRing: '#0284c7',
-        vector: 'rgba(15, 23, 42, 0.58)',
-        labelPrimary: '#0f172a',
-        labelSecondary: '#334155',
-        labelHalo: 'rgba(255, 255, 255, 0.92)',
-        labelBg: 'rgba(255, 255, 255, 0.86)',
-        labelBorder: 'rgba(15, 23, 42, 0.18)',
-        startLine: '#dc2626',
-        pin: '#ea580c',
-        rc: '#2563eb',
-        mark: '#ca8a04',
-        markStroke: '#0f172a',
-        leeward: '#0284c7',
-        layFill: 'rgba(5, 150, 105, 0.08)',
-        layPort: 'rgba(220, 38, 38, 0.65)',
-        layStbd: 'rgba(5, 150, 105, 0.65)',
-        bubbleBg: 'rgba(255, 255, 255, 0.94)',
-        bubbleBorder: 'rgba(15, 23, 42, 0.18)',
-        bubbleText: '#0f172a',
-        bubbleMuted: '#475569',
-        accent: '#0284c7',
-        accentSoft: 'rgba(2, 132, 199, 0.14)',
-        savingSoft: 'rgba(5, 150, 105, 0.14)',
-        losingSoft: 'rgba(220, 38, 38, 0.14)',
-        windArrow: '#d97706',
-        markBug: '#be185d',
-        compassTick: 'rgba(15, 23, 42, 0.38)',
-        compassText: '#334155',
-        compassCard: '#0284c7',
-        bezel: '#cbd5e1',
-        tide: '#0284c7',
-        hazard: '#dc2626'
+        water: '#dfeef6',
+        ring: 'rgba(17, 17, 19, 0.14)',
+        own: '#111113',
+        ownTrim: '#2d6a4f',
+        saving: '#16794c',
+        losing: '#c92a2a',
+        tie: '#a16207',
+        selectedRing: '#2d6a4f',
+        vector: 'rgba(17, 17, 19, 0.55)',
+        labelPrimary: '#111113',
+        labelSecondary: '#55555e',
+        labelHalo: 'rgba(255, 255, 255, 0.94)',
+        labelBg: 'rgba(255, 255, 255, 0.90)',
+        labelBorder: 'rgba(0, 0, 0, 0.16)',
+        startLine: '#c92a2a',
+        pin: '#c2410c',
+        rc: '#2d6a4f',
+        mark: '#b45309',
+        markStroke: '#111113',
+        leeward: '#2d6a4f',
+        layFill: 'rgba(45, 106, 79, 0.08)',
+        layPort: 'rgba(201, 42, 42, 0.62)',
+        layStbd: 'rgba(22, 121, 76, 0.62)',
+        bubbleBg: 'rgba(255, 255, 255, 0.95)',
+        bubbleBorder: 'rgba(0, 0, 0, 0.15)',
+        bubbleText: '#111113',
+        bubbleMuted: '#55555e',
+        accent: '#2d6a4f',
+        accentSoft: 'rgba(45, 106, 79, 0.11)',
+        savingSoft: 'rgba(22, 121, 76, 0.12)',
+        losingSoft: 'rgba(201, 42, 42, 0.12)',
+        windArrow: '#b45309',
+        markBug: '#2d6a4f',
+        compassTick: 'rgba(17, 17, 19, 0.34)',
+        compassText: '#55555e',
+        compassCard: '#2d6a4f',
+        bezel: '#d4d4d8',
+        tide: '#2d6a4f',
+        hazard: '#c92a2a'
       };
     }
     if (theme === 'nvis') {
       return {
         water: '#080101',
         ring: 'rgba(185, 28, 28, 0.24)',
-        own: '#ff4d4d',
+        own: '#ff6b6b',
+        ownTrim: '#ff3b30',
         saving: '#dc2626',
         losing: '#ff2424',
         tie: '#b91c1c',
@@ -242,46 +310,47 @@
         hazard: '#ff2424'
       };
     }
-    // Dark Cockpit (default)
+    // Dark Cockpit (neutral graphite + milkweed.app green)
     return {
-      water: '#080e17',
-      ring: 'rgba(148, 163, 184, 0.14)',
-      own: '#38bdf8',
-      saving: '#10b981',
-      losing: '#f43f5e',
-      tie: '#f59e0b',
-      selectedRing: '#e2e8f0',
-      vector: 'rgba(226, 232, 240, 0.58)',
-      labelPrimary: '#f8fafc',
-      labelSecondary: '#cbd5e1',
-      labelHalo: 'rgba(8, 14, 23, 0.94)',
-      labelBg: 'rgba(11, 17, 26, 0.84)',
-      labelBorder: 'rgba(51, 65, 85, 0.65)',
-      startLine: '#f43f5e',
-      pin: '#f97316',
-      rc: '#3b82f6',
-      mark: '#facc15',
-      markStroke: '#090d12',
-      leeward: '#38bdf8',
-      layFill: 'rgba(16, 185, 129, 0.10)',
-      layPort: 'rgba(244, 63, 94, 0.55)',
-      layStbd: 'rgba(16, 185, 129, 0.55)',
-      bubbleBg: 'rgba(11, 17, 26, 0.92)',
-      bubbleBorder: 'rgba(51, 65, 85, 0.7)',
-      bubbleText: '#f1f5f9',
-      bubbleMuted: '#94a3b8',
-      accent: '#38bdf8',
-      accentSoft: 'rgba(56, 189, 248, 0.16)',
-      savingSoft: 'rgba(16, 185, 129, 0.14)',
-      losingSoft: 'rgba(244, 63, 94, 0.14)',
-      windArrow: '#facc15',
-      markBug: '#f472b6',
-      compassTick: 'rgba(148, 163, 184, 0.35)',
-      compassText: '#94a3b8',
-      compassCard: '#38bdf8',
-      bezel: '#253142',
-      tide: '#38bdf8',
-      hazard: '#f43f5e'
+      water: '#0c1012',
+      ring: 'rgba(255, 255, 255, 0.11)',
+      own: '#f4f4f6',
+      ownTrim: '#74c69d',
+      saving: '#4cc38a',
+      losing: '#e5484d',
+      tie: '#e5a000',
+      selectedRing: '#74c69d',
+      vector: 'rgba(244, 244, 246, 0.56)',
+      labelPrimary: '#f4f4f6',
+      labelSecondary: '#9898a0',
+      labelHalo: 'rgba(12, 16, 18, 0.94)',
+      labelBg: 'rgba(20, 20, 21, 0.88)',
+      labelBorder: 'rgba(255, 255, 255, 0.14)',
+      startLine: '#e5484d',
+      pin: '#ea580c',
+      rc: '#74c69d',
+      mark: '#e5a000',
+      markStroke: '#0f0f10',
+      leeward: '#74c69d',
+      layFill: 'rgba(116, 198, 157, 0.09)',
+      layPort: 'rgba(229, 72, 77, 0.56)',
+      layStbd: 'rgba(76, 195, 138, 0.56)',
+      bubbleBg: 'rgba(20, 20, 21, 0.94)',
+      bubbleBorder: 'rgba(255, 255, 255, 0.14)',
+      bubbleText: '#f4f4f6',
+      bubbleMuted: '#9898a0',
+      accent: '#74c69d',
+      accentSoft: 'rgba(116, 198, 157, 0.14)',
+      savingSoft: 'rgba(76, 195, 138, 0.14)',
+      losingSoft: 'rgba(229, 72, 77, 0.14)',
+      windArrow: '#e5a000',
+      markBug: '#74c69d',
+      compassTick: 'rgba(255, 255, 255, 0.28)',
+      compassText: '#9898a0',
+      compassCard: '#74c69d',
+      bezel: '#27272a',
+      tide: '#74c69d',
+      hazard: '#e5484d'
     };
   }
 
@@ -297,16 +366,15 @@
     ctx.restore();
   }
 
-  // Screen-space collision-avoiding boat label layout + crisp pill/halo rendering
-  // items: [{ boat, x, y, primary, secondary, accentColor, isOwn, isSelected }]
+  // Screen-space collision-avoiding boat label layout + crisp 4px-grid pill rendering
   function drawBoatLabels(ctx, items, bounds, theme) {
     const pal = getChartPalette(theme);
-    const padX = 6;
-    const boxH = 27;
+    const padX = 8;
+    const boxH = 28;
     const placed = [];
 
     function overlaps(a, b) {
-      return !(a.x + a.w + 3 < b.x || b.x + b.w + 3 < a.x || a.y + a.h + 3 < b.y || b.y + b.h + 3 < a.y);
+      return !(a.x + a.w + 4 < b.x || b.x + b.w + 4 < a.x || a.y + a.h + 4 < b.y || b.y + b.h + 4 < a.y);
     }
 
     function inBounds(r) {
@@ -325,10 +393,8 @@
       return true;
     }
 
-    // Reserve small boxes around hull icons so labels don't sit directly on top of another hull
     const hullBoxes = items.map(it => ({ x: it.x - 10, y: it.y - 10, w: 20, h: 20 }));
 
-    // Prioritize selected boat, then own ship, then race rank
     const ordered = [...items].sort((a, b) => {
       if (a.isSelected !== b.isSelected) return a.isSelected ? -1 : 1;
       if (a.isOwn !== b.isOwn) return a.isOwn ? -1 : 1;
@@ -342,26 +408,25 @@
     for (const it of ordered) {
       ctx.font = '600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       const w1 = ctx.measureText(it.primary).width;
-      ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.font = '500 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
       const w2 = ctx.measureText(it.secondary).width;
       const boxW = Math.ceil(Math.max(w1, w2) + padX * 2 + 4);
 
       const candidates = [
-        { x: it.x + 14, y: it.y - boxH / 2 },
-        { x: it.x - boxW - 14, y: it.y - boxH / 2 },
+        { x: it.x + 16, y: it.y - boxH / 2 },
+        { x: it.x - boxW - 16, y: it.y - boxH / 2 },
         { x: it.x - boxW / 2, y: it.y - boxH - 16 },
         { x: it.x - boxW / 2, y: it.y + 16 },
         { x: it.x + 12, y: it.y - boxH - 12 },
         { x: it.x + 12, y: it.y + 12 },
         { x: it.x - boxW - 12, y: it.y - boxH - 12 },
         { x: it.x - boxW - 12, y: it.y + 12 },
-        // Second ring for tightly bunched starts (connected with crisp leader line)
         { x: it.x - boxW / 2, y: it.y + 44 },
         { x: it.x - boxW / 2, y: it.y - boxH - 44 },
-        { x: it.x + 24, y: it.y + 34 },
-        { x: it.x - boxW - 24, y: it.y + 34 },
-        { x: it.x + 24, y: it.y - boxH - 34 },
-        { x: it.x - boxW - 24, y: it.y - boxH - 34 }
+        { x: it.x + 24, y: it.y + 32 },
+        { x: it.x - boxW - 24, y: it.y + 32 },
+        { x: it.x + 24, y: it.y - boxH - 32 },
+        { x: it.x - boxW - 24, y: it.y - boxH - 32 }
       ];
 
       let chosen = null;
@@ -389,7 +454,7 @@
 
       if (!chosen) {
         chosen = {
-          x: Math.round(Math.max(8, Math.min(bounds.w - boxW - 8, it.x + 14))),
+          x: Math.round(Math.max(8, Math.min(bounds.w - boxW - 8, it.x + 16))),
           y: Math.round(Math.max(8, Math.min(bounds.h - boxH - 8, it.y - boxH / 2))),
           w: boxW,
           h: boxH
@@ -397,7 +462,6 @@
       }
       placed.push(chosen);
 
-      // Subtle leader line if nudged farther than default offset
       const cxBox = chosen.x + chosen.w / 2;
       const cyBox = chosen.y + chosen.h / 2;
       if (Math.hypot(cxBox - it.x, cyBox - it.y) > boxW * 0.5 + 18) {
@@ -412,24 +476,22 @@
         ctx.stroke();
       }
 
-      // Crisp rounded label chip with subtle color edge
       ctx.fillStyle = pal.labelBg;
       ctx.strokeStyle = it.isSelected ? pal.accent : pal.labelBorder;
       ctx.lineWidth = it.isSelected ? 1.5 : 1;
       ctx.beginPath();
-      ctx.roundRect(chosen.x, chosen.y, chosen.w, chosen.h, 4);
+      ctx.roundRect(chosen.x, chosen.y, chosen.w, chosen.h, 6);
       ctx.fill();
       ctx.stroke();
 
-      // Left semantic accent bar (2.5px)
-      ctx.fillStyle = it.accentColor || pal.accent;
-      ctx.fillRect(chosen.x + 1, chosen.y + 3, 2.5, chosen.h - 6);
+      ctx.fillStyle = it.isOwn ? pal.ownTrim : (it.accentColor || pal.accent);
+      ctx.fillRect(chosen.x + 2, chosen.y + 4, 2.5, chosen.h - 8);
 
       ctx.font = '600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       ctx.fillStyle = pal.labelPrimary;
-      ctx.fillText(it.primary, chosen.x + padX + 2, chosen.y + 3);
+      ctx.fillText(it.primary, chosen.x + padX + 2, chosen.y + 4);
 
-      ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.font = '500 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.fillStyle = it.secondaryColor || pal.labelSecondary;
       ctx.fillText(it.secondary, chosen.x + padX + 2, chosen.y + 15);
     }
@@ -451,86 +513,259 @@
     return best;
   }
 
-  // Authoritative Fleet & Course Defaults (Manchester, MA & Newport, RI)
   const REGATTA_VENUES = {
     manchester: {
-      id: "manchester",
-      name: "Manchester YC Patton Bowl",
-      shortName: "Manchester, MA",
-      subtitle: "Sabre 36-2 \u00B7 PHRF 108 \u00B7 Manchester",
+      id: 'manchester',
+      name: 'Manchester YC Patton Bowl',
+      shortName: 'Manchester, MA',
+      subtitle: 'Sabre 36-2 \u00B7 PHRF 108 \u00B7 Manchester',
       twd: 10.0,
       tws: 14.0,
       center: [42.5535, -70.7710],
       marks: {
-        windward: { name: "House Island", lat: 42.5695, lon: -70.7720 },
-        leeward:  { name: "Gales Ledge Gate", lat: 42.5450, lon: -70.7720 },
-        rc:       { name: "RC Gales", lat: 42.5535, lon: -70.7685 },
-        pin:      { name: "Pin Gales", lat: 42.5535, lon: -70.7745 }
+        windward: { name: 'House Island', lat: 42.5695, lon: -70.7720 },
+        leeward:  { name: 'Gales Ledge Gate', lat: 42.5450, lon: -70.7720 },
+        rc:       { name: 'RC Gales', lat: 42.5535, lon: -70.7685 },
+        pin:      { name: 'Pin Gales', lat: 42.5535, lon: -70.7745 }
       },
       fleet: [
-        { mmsi: 368000001, sail_no: "USA 228", name: "Kahala", model: "Sabre 36-2", phrf: 108,
+        { mmsi: 368000001, sail_no: 'USA 228', name: 'Kahala', model: 'Sabre 36-2', phrf: 108,
           lat: 42.5585, lon: -70.7715, sog: 6.5, cog: 328.0, heading: 332.0, is_own_ship: true,
-          starboard_tack: true, dtm: 0.69, vmc: 5.9, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 2 },
-        { mmsi: 368000002, sail_no: "USA 32767", name: "Osprey", model: "C&C 44", phrf: 69,
+          starboard_tack: true, leg_idx: 0, dtm: 0.69, vmc: 5.9, dist_delta_m: 0, corrected_delta_s: 0, status: 'TIE', rank: 2 },
+        { mmsi: 368000002, sail_no: 'USA 32767', name: 'Osprey', model: 'C&C 44', phrf: 69,
           lat: 42.5608, lon: -70.7735, sog: 7.2, cog: 330.0, heading: 334.0, is_own_ship: false,
-          starboard_tack: true, dtm: 0.58, vmc: 6.6, dist_delta_m: -200, corrected_delta_s: -26, status: "LOSING TIME", rank: 1 },
-        { mmsi: 368000003, sail_no: "USA 73335", name: "Mischief", model: "Frers 38", phrf: 81,
+          starboard_tack: true, leg_idx: 0, dtm: 0.58, vmc: 6.6, dist_delta_m: -200, corrected_delta_s: -26, status: 'LOSING TIME', rank: 1 },
+        { mmsi: 368000003, sail_no: 'USA 73335', name: 'Mischief', model: 'Frers 38', phrf: 81,
           lat: 42.5592, lon: -70.7695, sog: 6.9, cog: 48.0, heading: 44.0, is_own_ship: false,
-          starboard_tack: false, dtm: 0.66, vmc: 6.1, dist_delta_m: -55, corrected_delta_s: 12, status: "TIE", rank: 3 },
-        { mmsi: 368000004, sail_no: "USA 30493", name: "Incentive", model: "Peterson 34", phrf: 120,
+          starboard_tack: false, leg_idx: 0, dtm: 0.66, vmc: 6.1, dist_delta_m: -55, corrected_delta_s: 12, status: 'TIE', rank: 3 },
+        { mmsi: 368000004, sail_no: 'USA 30493', name: 'Incentive', model: 'Peterson 34', phrf: 120,
           lat: 42.5570, lon: -70.7705, sog: 6.1, cog: 329.0, heading: 333.0, is_own_ship: false,
-          starboard_tack: true, dtm: 0.78, vmc: 5.5, dist_delta_m: 165, corrected_delta_s: 34, status: "SAVING TIME", rank: 4 },
-        { mmsi: 368000005, sail_no: "USA 227", name: "Puffin", model: "Pearson 10M", phrf: 150,
+          starboard_tack: true, leg_idx: 0, dtm: 0.78, vmc: 5.5, dist_delta_m: 165, corrected_delta_s: 34, status: 'SAVING TIME', rank: 4 },
+        { mmsi: 368000005, sail_no: 'USA 227', name: 'Puffin', model: 'Pearson 10M', phrf: 150,
           lat: 42.5552, lon: -70.7725, sog: 5.4, cog: 46.0, heading: 42.0, is_own_ship: false,
-          starboard_tack: false, dtm: 0.89, vmc: 4.7, dist_delta_m: 370, corrected_delta_s: 68, status: "SAVING TIME", rank: 5 }
+          starboard_tack: false, leg_idx: 0, dtm: 0.89, vmc: 4.7, dist_delta_m: 370, corrected_delta_s: 68, status: 'SAVING TIME', rank: 5 }
       ]
     },
     newport: {
-      id: "newport",
-      name: "Newport Grand Prix",
-      shortName: "Newport, RI",
-      subtitle: "Botin 44 \u00B7 PHRF -18 \u00B7 Newport",
+      id: 'newport',
+      name: 'Newport Grand Prix',
+      shortName: 'Newport, RI',
+      subtitle: 'Botin 44 \u00B7 PHRF -18 \u00B7 Newport',
       twd: 20.0,
       tws: 16.0,
       center: [41.4720, -71.3550],
       marks: {
-        windward: { name: "Rose Island", lat: 41.4920, lon: -71.3520 },
-        leeward:  { name: "Brenton Cove", lat: 41.4580, lon: -71.3550 },
-        rc:       { name: "RC Brenton", lat: 41.4680, lon: -71.3580 },
-        pin:      { name: "Pin Brenton", lat: 41.4680, lon: -71.3650 }
+        windward: { name: 'Rose Island', lat: 41.4920, lon: -71.3520 },
+        leeward:  { name: 'Brenton Cove', lat: 41.4580, lon: -71.3550 },
+        rc:       { name: 'RC Brenton', lat: 41.4680, lon: -71.3580 },
+        pin:      { name: 'Pin Brenton', lat: 41.4680, lon: -71.3650 }
       },
       fleet: [
-        { mmsi: 368154000, sail_no: "USA 4401", name: "Interlodge IV", model: "Botin 44 IRC", phrf: -18,
+        { mmsi: 368154000, sail_no: 'USA 4401', name: 'Interlodge IV', model: 'Botin 44 IRC', phrf: -18,
           lat: 41.4720, lon: -71.3580, sog: 7.8, cog: 339.0, heading: 341.0, is_own_ship: true,
-          starboard_tack: true, dtm: 1.25, vmc: 7.4, dist_delta_m: 0, corrected_delta_s: 0, status: "TIE", rank: 2 },
-        { mmsi: 368214000, sail_no: "USA 52001", name: "Vesper", model: "TP52", phrf: -66,
+          starboard_tack: true, leg_idx: 0, dtm: 1.25, vmc: 7.4, dist_delta_m: 0, corrected_delta_s: 0, status: 'TIE', rank: 2 },
+        { mmsi: 368214000, sail_no: 'USA 52001', name: 'Vesper', model: 'TP52', phrf: -66,
           lat: 41.4760, lon: -71.3550, sog: 8.5, cog: 341.0, heading: 343.0, is_own_ship: false,
-          starboard_tack: true, dtm: 1.02, vmc: 8.1, dist_delta_m: -425, corrected_delta_s: -42, status: "LOSING TIME", rank: 1 },
-        { mmsi: 367741230, sail_no: "USA 4210", name: "Spackler", model: "Swan 42 Club", phrf: 30,
+          starboard_tack: true, leg_idx: 0, dtm: 1.02, vmc: 8.1, dist_delta_m: -425, corrected_delta_s: -42, status: 'LOSING TIME', rank: 1 },
+        { mmsi: 367741230, sail_no: 'USA 4210', name: 'Spackler', model: 'Swan 42 Club', phrf: 30,
           lat: 41.4705, lon: -71.3610, sog: 7.3, cog: 62.0, heading: 59.0, is_own_ship: false,
-          starboard_tack: false, dtm: 1.38, vmc: 6.4, dist_delta_m: 240, corrected_delta_s: 38, status: "SAVING TIME", rank: 4 },
-        { mmsi: 367469000, sail_no: "USA 7201", name: "Bella Mente", model: "Maxi 72", phrf: -90,
+          starboard_tack: false, leg_idx: 0, dtm: 1.38, vmc: 6.4, dist_delta_m: 240, corrected_delta_s: 38, status: 'SAVING TIME', rank: 4 },
+        { mmsi: 367469000, sail_no: 'USA 7201', name: 'Bella Mente', model: 'Maxi 72', phrf: -90,
           lat: 41.4810, lon: -71.3520, sog: 9.4, cog: 342.0, heading: 344.0, is_own_ship: false,
-          starboard_tack: true, dtm: 0.72, vmc: 9.0, dist_delta_m: -980, corrected_delta_s: 15, status: "TIE", rank: 3 },
-        { mmsi: 368001200, sail_no: "US 26", name: "Courageous", model: "12-Metre", phrf: 12,
+          starboard_tack: true, leg_idx: 0, dtm: 0.72, vmc: 9.0, dist_delta_m: -980, corrected_delta_s: 15, status: 'TIE', rank: 3 },
+        { mmsi: 368001200, sail_no: 'US 26', name: 'Courageous', model: '12-Metre', phrf: 12,
           lat: 41.4680, lon: -71.3590, sog: 7.5, cog: 64.0, heading: 61.0, is_own_ship: false,
-          starboard_tack: false, dtm: 1.45, vmc: 6.5, dist_delta_m: 370, corrected_delta_s: 52, status: "SAVING TIME", rank: 5 }
+          starboard_tack: false, leg_idx: 0, dtm: 1.45, vmc: 6.5, dist_delta_m: 370, corrected_delta_s: 52, status: 'SAVING TIME', rank: 5 }
       ]
     }
   };
 
+  // Full client-side simulation fallback when offline or disconnected from race_sim.py
+  function stepSimulatedFleet(state, dtSec, venueId) {
+    const dt = Number.isFinite(dtSec) && dtSec > 0 ? dtSec : 1.0;
+    const vDef = REGATTA_VENUES[venueId] || REGATTA_VENUES.manchester;
+    const marks = state.marks || state.course || vDef.marks;
+    const ww = normMark(marks.windward, vDef.marks.windward);
+    const lw = normMark(marks.leeward, vDef.marks.leeward);
+    const pin = normMark(marks.pin, vDef.marks.pin);
+    const rc = normMark(marks.rc, vDef.marks.rc);
+
+    state._simT = (state._simT || 0) + dt;
+    const baseTwd = state._baseTwd != null ? state._baseTwd : (vDef.twd || 10.0);
+    state._baseTwd = baseTwd;
+    state.twd = normDeg(baseTwd + 8.0 * Math.sin(state._simT / 15.0));
+    if (state.twd_median == null) state.twd_median = state.twd;
+    else {
+      const diff = ((state.twd - state.twd_median + 540.0) % 360.0) - 180.0;
+      state.twd_median = normDeg(state.twd_median + diff * 0.02);
+    }
+    state.twd_shift = Math.round((((state.twd - state.twd_median + 540.0) % 360.0) - 180.0) * 10) / 10;
+
+    if (!Array.isArray(state.wind_history)) state.wind_history = [];
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!state._lastHistSec || nowSec - state._lastHistSec >= 5) {
+      state._lastHistSec = nowSec;
+      state.wind_history.push({ t: nowSec, twd: Math.round(state.twd * 10) / 10, shift: state.twd_shift });
+      if (state.wind_history.length > 180) state.wind_history.shift();
+    }
+
+    const setDeg = (state.current && state.current.set != null) ? state.current.set : 132.0;
+    const driftKn = (state.current && state.current.drift != null) ? state.current.drift : 0.6;
+
+    for (const b of state.fleet) {
+      if (b.leg_idx == null) b.leg_idx = 0;
+      const upwind = (b.leg_idx % 2 === 0);
+      const tgt = upwind ? ww : lw;
+      const brgToMark = geoBearingDeg(b.lat, b.lon, tgt.lat, tgt.lon);
+
+      if (!b._gpsControlled) {
+        const targetTwa = upwind ? 42.0 : 144.0;
+        const baseSpd = Math.max(4.4, Math.min(10.2, 6.5 - ((b.phrf || 100) - 108) * 0.013)) * (upwind ? 1.0 : 1.15);
+        b.heading = b.starboard_tack ? normDeg(state.twd - targetTwa) : normDeg(state.twd + targetTwa);
+        const axis = upwind ? state.twd : normDeg(state.twd + 180.0);
+        const cross = ((brgToMark - axis + 540.0) % 360.0) - 180.0;
+        if (upwind) {
+          if ((b.starboard_tack && cross > 30) || (!b.starboard_tack && cross < -30)) b.starboard_tack = !b.starboard_tack;
+        } else {
+          if ((b.starboard_tack && cross < -35) || (!b.starboard_tack && cross > 35)) b.starboard_tack = !b.starboard_tack;
+        }
+        const leeway = b.starboard_tack ? -3.0 : 3.0;
+        const wtRad = (normDeg(b.heading + leeway) * Math.PI) / 180.0;
+        const setRad = (setDeg * Math.PI) / 180.0;
+        const gx = baseSpd * Math.sin(wtRad) + driftKn * Math.sin(setRad);
+        const gy = baseSpd * Math.cos(wtRad) + driftKn * Math.cos(setRad);
+        b.sog = Math.round(Math.hypot(gx, gy) * 10) / 10;
+        b.cog = normDeg((Math.atan2(gx, gy) * 180.0) / Math.PI);
+        const [nLat, nLon] = stepLatLon(b.lat, b.lon, b.cog, b.sog, dt);
+        b.lat = nLat;
+        b.lon = nLon;
+      }
+
+      b.dtm = geoDistNm(b.lat, b.lon, tgt.lat, tgt.lon);
+      if (b.dtm < 0.025) {
+        b.leg_idx += 1;
+        const nextTgt = (b.leg_idx % 2 === 0) ? ww : lw;
+        b.dtm = geoDistNm(b.lat, b.lon, nextTgt.lat, nextTgt.lon);
+      }
+      const curTgt = (b.leg_idx % 2 === 0) ? ww : lw;
+      const curBrg = geoBearingDeg(b.lat, b.lon, curTgt.lat, curTgt.lon);
+      b.vmc = Math.round(b.sog * Math.cos(((b.cog - curBrg) * Math.PI) / 180.0) * 10) / 10;
+    }
+
+    const own = state.fleet.find(x => x.is_own_ship) || state.fleet[0];
+    if (!own) return;
+    const ownUpwind = ((own.leg_idx || 0) % 2 === 0);
+    state.course = Object.assign({}, state.course || {}, {
+      pin, rc, windward: ww, leeward: lw,
+      leg: ownUpwind ? 'windward' : 'leeward',
+      active_target: ownUpwind ? ww : lw
+    });
+
+    const legLenNm = Math.max(0.25, geoDistNm(lw.lat, lw.lon, ww.lat, ww.lon));
+    const midLat = (pin.lat + rc.lat) * 0.5, midLon = (pin.lon + rc.lon) * 0.5;
+    const firstLegNm = Math.max(0.25, geoDistNm(midLat, midLon, ww.lat, ww.lon));
+    const topLeg = Math.max(...state.fleet.map(x => x.leg_idx || 0));
+    const totalCourseNm = firstLegNm + topLeg * legLenNm;
+    const ownRemNm = own.dtm + (topLeg - (own.leg_idx || 0)) * legLenNm;
+
+    for (const b of state.fleet) {
+      if (b === own) {
+        b.dist_delta_m = 0;
+        b.corrected_delta_s = 0;
+        b.status = 'TIE';
+        b.cpa_nm = 0;
+        b.tcpa_s = 0;
+        b.is_collision_hazard = false;
+        continue;
+      }
+      const compRemNm = b.dtm + (topLeg - (b.leg_idx || 0)) * legLenNm;
+      b.dist_delta_m = Math.round((compRemNm - ownRemNm) * METERS_PER_NM);
+      const allowDist = Math.max(totalCourseNm, ownRemNm, compRemNm);
+      const allowanceS = ((b.phrf || 0) - (own.phrf || 0)) * allowDist;
+      const waterLeadS = (compRemNm / Math.max(b.sog, 0.2) - ownRemNm / Math.max(own.sog, 0.2)) * 3600.0;
+      b.corrected_delta_s = Math.round(waterLeadS - allowanceS);
+      b.status = b.corrected_delta_s > 15 ? 'SAVING TIME' : (b.corrected_delta_s < -15 ? 'LOSING TIME' : 'TIE');
+      const cpa = calcCpa(own.lat, own.lon, own.sog, own.cog, b.lat, b.lon, b.sog, b.cog);
+      b.cpa_nm = Math.round(cpa.cpaNm * 100) / 100;
+      b.tcpa_s = Math.round(cpa.tcpaS);
+      b.is_collision_hazard = (cpa.cpaNm < 0.25 && cpa.tcpaS >= 0 && cpa.tcpaS < 900);
+    }
+
+    const sorted = [...state.fleet].sort((a, b) => a.corrected_delta_s - b.corrected_delta_s);
+    sorted.forEach((b, idx) => { b.rank = idx + 1; });
+  }
+
+  // Real 15-minute Wind Shift Oscillation Trend Chart (SVG data visualization)
+  function renderWindTrendSvg(svgEl, history, twd, twdMedian, twdShift, starboardTack, theme) {
+    if (!svgEl) return;
+    const pal = getChartPalette(theme);
+    const W = 320, H = 76;
+    const padL = 32, padR = 10, padT = 10, padB = 16;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const midY = padT + plotH / 2;
+
+    const pts = Array.isArray(history) && history.length >= 2
+      ? history.slice(-90)
+      : [
+          { shift: Number(twdShift || 0) * 0.6 },
+          { shift: Number(twdShift || 0) }
+        ];
+
+    const maxAbs = Math.max(10, ...pts.map(p => Math.abs(Number(p.shift) || 0)));
+    const scaleMax = Math.ceil(maxAbs / 4) * 4;
+    const tackSign = starboardTack ? 1 : -1;
+
+    const coords = pts.map((p, idx) => {
+      const x = padL + (pts.length === 1 ? plotW : (idx / (pts.length - 1)) * plotW);
+      const val = (Number(p.shift) || 0) * tackSign;
+      const clamped = Math.max(-scaleMax, Math.min(scaleMax, val));
+      const y = midY - (clamped / scaleMax) * (plotH / 2);
+      return [x, y, val];
+    });
+
+    const lineD = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+    const areaD = `${lineD} L${coords[coords.length - 1][0].toFixed(1)},${midY.toFixed(1)} L${coords[0][0].toFixed(1)},${midY.toFixed(1)} Z`;
+    const last = coords[coords.length - 1];
+    const lastColor = last[2] >= 1 ? pal.saving : (last[2] <= -1 ? pal.losing : pal.accent);
+
+    svgEl.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svgEl.setAttribute('role', 'img');
+    svgEl.setAttribute(
+      'aria-label',
+      `Wind shift trend over recent race history, median ${formatDeg(twdMedian ?? twd)}, current ${last[2] >= 0 ? 'lift' : 'header'} ${Math.abs(Math.round(last[2]))} degrees`
+    );
+
+    const gridColor = theme === 'sunlight' ? 'rgba(0,0,0,0.08)' : (theme === 'nvis' ? 'rgba(185,28,28,0.28)' : 'rgba(255,255,255,0.08)');
+    const axisText = pal.bubbleMuted;
+
+    svgEl.innerHTML = [
+      `<line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="${gridColor}" stroke-width="1"/>`,
+      `<line x1="${padL}" y1="${midY}" x2="${W - padR}" y2="${midY}" stroke="${pal.compassTick}" stroke-width="1" stroke-dasharray="3 3"/>`,
+      `<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="${gridColor}" stroke-width="1"/>`,
+      `<path d="${areaD}" fill="${pal.accentSoft}"/>`,
+      `<path d="${lineD}" fill="none" stroke="${pal.accent}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`,
+      `<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="3" fill="${lastColor}"/>`,
+      `<text x="${padL - 4}" y="${padT + 3}" text-anchor="end" fill="${axisText}" font-size="9" font-family="ui-monospace, SFMono-Regular, monospace">+${scaleMax}\u00B0</text>`,
+      `<text x="${padL - 4}" y="${midY + 3}" text-anchor="end" fill="${axisText}" font-size="9" font-family="ui-monospace, SFMono-Regular, monospace">0\u00B0</text>`,
+      `<text x="${padL - 4}" y="${padT + plotH + 2}" text-anchor="end" fill="${axisText}" font-size="9" font-family="ui-monospace, SFMono-Regular, monospace">-${scaleMax}\u00B0</text>`,
+      `<text x="${padL}" y="${H - 3}" text-anchor="start" fill="${axisText}" font-size="8.5" font-family="ui-monospace, SFMono-Regular, monospace">Med ${formatDeg(twdMedian ?? twd)}</text>`,
+      `<text x="${W - padR}" y="${H - 3}" text-anchor="end" fill="${axisText}" font-size="8.5" font-family="ui-monospace, SFMono-Regular, monospace">Now ${formatDeg(twd)}</text>`
+    ].join('');
+  }
+
   // Marine Vector Chart Polygons (Offline S-52 ENC Backup)
   const VENUE_CHARTS = {
     manchester: {
-      name: "Manchester Harbor & Salem Sound",
+      name: 'Manchester Harbor & Salem Sound',
       center: [42.5535, -70.7710],
       islands: [
-        { name: "House Island", coords: [[42.5710,-70.7745],[42.5720,-70.7725],[42.5715,-70.7705],[42.5695,-70.7695],[42.5680,-70.7715],[42.5685,-70.7740]] },
-        { name: "Ram Island", coords: [[42.5655,-70.7680],[42.5660,-70.7665],[42.5645,-70.7655],[42.5635,-70.7670]] },
-        { name: "Little Misery", coords: [[42.5545,-70.7980],[42.5550,-70.7950],[42.5530,-70.7940],[42.5520,-70.7975]] },
-        { name: "Great Misery", coords: [[42.5535,-70.7925],[42.5540,-70.7875],[42.5505,-70.7865],[42.5480,-70.7895],[42.5495,-70.7935]] },
-        { name: "Bakers Island", coords: [[42.5395,-70.7885],[42.5400,-70.7830],[42.5355,-70.7815],[42.5330,-70.7850],[42.5350,-70.7895]] },
-        { name: "Proctor Pt", coords: [[42.5740,-70.7900],[42.5750,-70.7820],[42.5765,-70.7760],[42.5755,-70.7680],[42.5770,-70.7620],[42.5830,-70.7600],[42.5850,-70.7950]] }
+        { name: 'House Island', coords: [[42.5710,-70.7745],[42.5720,-70.7725],[42.5715,-70.7705],[42.5695,-70.7695],[42.5680,-70.7715],[42.5685,-70.7740]] },
+        { name: 'Ram Island', coords: [[42.5655,-70.7680],[42.5660,-70.7665],[42.5645,-70.7655],[42.5635,-70.7670]] },
+        { name: 'Little Misery', coords: [[42.5545,-70.7980],[42.5550,-70.7950],[42.5530,-70.7940],[42.5520,-70.7975]] },
+        { name: 'Great Misery', coords: [[42.5535,-70.7925],[42.5540,-70.7875],[42.5505,-70.7865],[42.5480,-70.7895],[42.5495,-70.7935]] },
+        { name: 'Bakers Island', coords: [[42.5395,-70.7885],[42.5400,-70.7830],[42.5355,-70.7815],[42.5330,-70.7850],[42.5350,-70.7895]] },
+        { name: 'Proctor Pt', coords: [[42.5740,-70.7900],[42.5750,-70.7820],[42.5765,-70.7760],[42.5755,-70.7680],[42.5770,-70.7620],[42.5830,-70.7600],[42.5850,-70.7950]] }
       ],
       shoals: [
         { coords: [[42.5730,-70.7770],[42.5735,-70.7680],[42.5670,-70.7675],[42.5665,-70.7765]] },
@@ -545,21 +780,21 @@
         { lat: 42.5380, lon: -70.7760, depth: 72 }
       ],
       buoys: [
-        { lat: 42.5620, lon: -70.7700, type: "green", label: 'G "1"' },
-        { lat: 42.5500, lon: -70.7640, type: "red",   label: 'R "2" Bell' },
-        { lat: 42.5670, lon: -70.7745, type: "can",   label: 'C "3"' },
-        { lat: 42.5520, lon: -70.7705, type: "nun",   label: 'N "4"' },
-        { lat: 42.5360, lon: -70.7860, type: "light", label: 'Bakers I. Lt' }
+        { lat: 42.5620, lon: -70.7700, type: 'green', label: 'G "1"' },
+        { lat: 42.5500, lon: -70.7640, type: 'red',   label: 'R "2" Bell' },
+        { lat: 42.5670, lon: -70.7745, type: 'can',   label: 'C "3"' },
+        { lat: 42.5520, lon: -70.7705, type: 'nun',   label: 'N "4"' },
+        { lat: 42.5360, lon: -70.7860, type: 'light', label: 'Bakers I. Lt' }
       ]
     },
     newport: {
-      name: "Newport Harbor & Narragansett Bay",
+      name: 'Newport Harbor & Narragansett Bay',
       center: [41.4720, -71.3550],
       islands: [
-        { name: "Fort Adams", coords: [[41.4550,-71.3550],[41.4620,-71.3630],[41.4750,-71.3580],[41.4780,-71.3480],[41.4820,-71.3380],[41.4720,-71.3280],[41.4550,-71.3320]] },
-        { name: "Rose Island", coords: [[41.4985,-71.3455],[41.4990,-71.3415],[41.4945,-71.3405],[41.4940,-71.3445]] },
-        { name: "Goat Island", coords: [[41.4910,-71.3290],[41.4915,-71.3265],[41.4835,-71.3260],[41.4830,-71.3285]] },
-        { name: "Jamestown", coords: [[41.4550,-71.3780],[41.4750,-71.3750],[41.5050,-71.3720],[41.5150,-71.3700],[41.5150,-71.3950],[41.4550,-71.3950]] }
+        { name: 'Fort Adams', coords: [[41.4550,-71.3550],[41.4620,-71.3630],[41.4750,-71.3580],[41.4780,-71.3480],[41.4820,-71.3380],[41.4720,-71.3280],[41.4550,-71.3320]] },
+        { name: 'Rose Island', coords: [[41.4985,-71.3455],[41.4990,-71.3415],[41.4945,-71.3405],[41.4940,-71.3445]] },
+        { name: 'Goat Island', coords: [[41.4910,-71.3290],[41.4915,-71.3265],[41.4835,-71.3260],[41.4830,-71.3285]] },
+        { name: 'Jamestown', coords: [[41.4550,-71.3780],[41.4750,-71.3750],[41.5050,-71.3720],[41.5150,-71.3700],[41.5150,-71.3950],[41.4550,-71.3950]] }
       ],
       shoals: [
         { coords: [[41.4580,-71.3700],[41.4585,-71.3580],[41.4480,-71.3570],[41.4475,-71.3690]] },
@@ -574,12 +809,12 @@
         { lat: 41.4780, lon: -71.3440, depth: 36 }
       ],
       buoys: [
-        { lat: 41.4520, lon: -71.3640, type: "red",   label: 'R "2" Bell' },
-        { lat: 41.4620, lon: -71.3620, type: "green", label: 'G "3"' },
-        { lat: 41.4760, lon: -71.3450, type: "can",   label: 'G "5" Gong' },
-        { lat: 41.4860, lon: -71.3350, type: "red",   label: 'R "6"' },
-        { lat: 41.4620, lon: -71.3630, type: "light", label: 'Castle Hill Lt' },
-        { lat: 41.4960, lon: -71.3430, type: "light", label: 'Rose I. Lt' }
+        { lat: 41.4520, lon: -71.3640, type: 'red',   label: 'R "2" Bell' },
+        { lat: 41.4620, lon: -71.3620, type: 'green', label: 'G "3"' },
+        { lat: 41.4760, lon: -71.3450, type: 'can',   label: 'G "5" Gong' },
+        { lat: 41.4860, lon: -71.3350, type: 'red',   label: 'R "6"' },
+        { lat: 41.4620, lon: -71.3630, type: 'light', label: 'Castle Hill Lt' },
+        { lat: 41.4960, lon: -71.3430, type: 'light', label: 'Rose I. Lt' }
       ]
     }
   };
@@ -594,7 +829,18 @@
     return fallback ? Object.assign({}, fallback) : { name: 'Mark', lat: 0, lon: 0 };
   }
 
-  // Accessible polite toast positioned in top-right on wide screens and above bottom nav on mobile
+  // Optional HTTP Basic Auth header builder for ESP32 AIS display endpoints
+  function buildAuthHeaders(extraHeaders, password) {
+    const h = Object.assign({}, extraHeaders || {});
+    if (password) {
+      try {
+        h.Authorization = 'Basic ' + btoa('admin:' + password);
+      } catch (e) {}
+    }
+    return h;
+  }
+
+  // Accessible polite toast positioned on a 4px grid
   function showToast(msg) {
     let toast = document.getElementById('marine-toast');
     if (!toast) {
@@ -604,19 +850,19 @@
       toast.setAttribute('aria-live', 'polite');
       toast.style.cssText = [
         'position:fixed',
-        'background:var(--toast-bg, #121923)',
-        'color:var(--toast-fg, #f1f5f9)',
-        'border:1px solid var(--toast-border, #2b384a)',
+        'background:var(--toast-bg, #19191b)',
+        'color:var(--toast-fg, #f4f4f6)',
+        'border:1px solid var(--toast-border, rgba(255,255,255,0.14))',
         'font-size:0.78rem',
         'font-weight:500',
-        'padding:7px 14px',
+        'padding:8px 16px',
         'border-radius:8px',
         'z-index:1000',
-        'box-shadow:0 8px 24px rgba(0,0,0,0.38)',
+        'box-shadow:0 8px 24px rgba(0,0,0,0.35)',
         'pointer-events:none',
-        'transition:opacity 0.16s ease',
+        'transition:opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1)',
         'opacity:0',
-        'max-width:min(88vw, 360px)',
+        'max-width:min(88%, 360px)',
         'text-align:center',
         'white-space:nowrap',
         'overflow:hidden',
@@ -625,7 +871,7 @@
       document.body.appendChild(toast);
     }
     if (window.innerWidth >= 700) {
-      toast.style.top = '14px';
+      toast.style.top = '16px';
       toast.style.right = '16px';
       toast.style.bottom = 'auto';
       toast.style.left = 'auto';
@@ -633,7 +879,7 @@
     } else {
       toast.style.top = 'auto';
       toast.style.right = 'auto';
-      toast.style.bottom = '82px';
+      toast.style.bottom = '80px';
       toast.style.left = '50%';
       toast.style.transform = 'translateX(-50%)';
     }
@@ -645,7 +891,7 @@
     }, 1800);
   }
 
-  // Aligned EPSG:3857 projection + snapped WMS tile manager
+  // Aligned EPSG:3857 projection + pan-aware WMS tile manager
   function createChartManager(optsOrBase) {
     let wmsImg = null;
     let tileMercX = 0;
@@ -678,20 +924,21 @@
       tileSpanM = 0;
     }
 
-    function maybeLoadTile(lat, lon, radiusNm) {
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(radiusNm)) return;
+    function maybeLoadTile(lat, lon, coverRadiusNm) {
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(coverRadiusNm)) return;
+      const safeRadNm = Math.max(0.05, coverRadiusNm);
       const cosLat = Math.max(0.1, Math.cos((lat * Math.PI) / 180.0));
       if (lastReqKey && tileSpanM > 0) {
         const driftNm = geoDistNm(lat, lon, tileLat, tileLon);
-        const relZoom = Math.abs(radiusNm - tileRadiusNm) / Math.max(tileRadiusNm, 0.1);
-        if (driftNm < radiusNm * 0.25 && relZoom < 0.18) {
+        const relZoom = Math.abs(safeRadNm - tileRadiusNm) / Math.max(tileRadiusNm, 0.1);
+        if (driftNm < safeRadNm * 0.25 && relZoom < 0.18) {
           return;
         }
       }
 
       const mercX = lonToMercX(lon);
       const mercY = latToMercY(lat);
-      const spanM = Math.round((radiusNm * 1852.0 * 1.45) / cosLat);
+      const spanM = Math.round((safeRadNm * METERS_PER_NM * 1.45) / cosLat);
       const bbox = `${(mercX - spanM).toFixed(0)},${(mercY - spanM).toFixed(0)},${(mercX + spanM).toFixed(0)},${(mercY + spanM).toFixed(0)}`;
       const key = `${bbox}_512_512`;
       if (key === lastReqKey) return;
@@ -709,7 +956,7 @@
         tileMercX = mercX;
         tileMercY = mercY;
         tileSpanM = spanM;
-        tileRadiusNm = radiusNm;
+        tileRadiusNm = safeRadNm;
         tileLat = lat;
         tileLon = lon;
         if (onLoadCb) onLoadCb();
@@ -745,7 +992,7 @@
       }
       const cx = width / 2, cy = height / 2;
       const cosLat = Math.max(0.1, Math.cos((cLat * Math.PI) / 180.0));
-      const mercPerScreenPx = (Math.min(width, height) * 0.44) / ((Math.max(0.05, rNm) * 1852.0) / cosLat);
+      const mercPerScreenPx = (Math.min(width, height) * 0.44) / ((Math.max(0.05, rNm) * METERS_PER_NM) / cosLat);
       let mx = (lonToMercX(lon) - lonToMercX(cLon)) * mercPerScreenPx;
       let my = -(latToMercY(lat) - latToMercY(cLat)) * mercPerScreenPx;
       if (cUp && rot) {
@@ -762,23 +1009,37 @@
       const {
         venueId, centerLat, centerLon, rotDeg, radiusNm, panX, panY, courseUp, theme
       } = opts;
+      const safeRadNm = Math.max(0.05, Number(radiusNm) || 0.5);
       const pal = getChartPalette(theme);
       const isSun = theme === 'sunlight';
       const isNvis = theme === 'nvis';
       const chart = VENUE_CHARTS[venueId] || VENUE_CHARTS.manchester;
 
-      maybeLoadTile(centerLat, centerLon, radiusNm);
+      // Compute true geographic center of the panned viewport + diagonal aspect coverage
+      const cosLat = Math.max(0.1, Math.cos((centerLat * Math.PI) / 180.0));
+      const mercPerScreenPx = (Math.min(w, h) * 0.44) / ((safeRadNm * METERS_PER_NM) / cosLat);
+      let offScreenX = -(panX || 0);
+      let offScreenY = -(panY || 0);
+      if (courseUp && rotDeg) {
+        const rad = (rotDeg * Math.PI) / 180.0;
+        const ux = offScreenX * Math.cos(rad) - offScreenY * Math.sin(rad);
+        const uy = offScreenX * Math.sin(rad) + offScreenY * Math.cos(rad);
+        offScreenX = ux;
+        offScreenY = uy;
+      }
+      const viewMercX = lonToMercX(centerLon) + offScreenX / mercPerScreenPx;
+      const viewMercY = latToMercY(centerLat) - offScreenY / mercPerScreenPx;
+      const viewLat = mercYToLat(viewMercY);
+      const viewLon = mercXToLon(viewMercX);
+      const aspectBoost = Math.max(1.0, Math.hypot(w, h) / Math.max(1, Math.min(w, h)) * 0.75);
+      maybeLoadTile(viewLat, viewLon, safeRadNm * aspectBoost);
 
-      // 1. Water Base
       ctx.fillStyle = pal.water;
       ctx.fillRect(0, 0, w, h);
 
       const hasWms = !!(wmsImg && wmsImg.complete && wmsImg.naturalWidth > 1 && tileSpanM > 0);
 
-      // 2. NOAA WMS Chart Tile (aligned pixel-for-pixel in EPSG:3857)
       if (hasWms) {
-        const cosLat = Math.max(0.1, Math.cos((centerLat * Math.PI) / 180.0));
-        const mercPerScreenPx = (Math.min(w, h) * 0.44) / ((radiusNm * 1852.0) / cosLat);
         const cx = w / 2 + (panX || 0);
         const cy = h / 2 + (panY || 0);
         const dx = (tileMercX - lonToMercX(centerLon)) * mercPerScreenPx;
@@ -794,18 +1055,17 @@
           ctx.filter = 'sepia(1) hue-rotate(-55deg) saturate(3) brightness(0.42)';
           ctx.globalAlpha = 0.65;
         } else {
-          ctx.globalAlpha = isSun ? 0.92 : 0.44;
+          ctx.globalAlpha = isSun ? 0.92 : 0.46;
         }
         ctx.drawImage(wmsImg, dx - halfPx, dy - halfPx, halfPx * 2, halfPx * 2);
         ctx.restore();
       }
 
-      const proj = (lat, lon) => project(lat, lon, centerLat, centerLon, rotDeg, w, h, radiusNm, panX, panY, courseUp);
+      const proj = (lat, lon) => project(lat, lon, centerLat, centerLon, rotDeg, w, h, safeRadNm, panX, panY, courseUp);
 
-      // 3. Offline S-52 Vector Backup ONLY when live WMS tile is not yet available
       if (!hasWms) {
-        ctx.fillStyle = isSun ? 'rgba(186, 226, 244, 0.7)' : (isNvis ? '#1b0404' : '#0c1f31');
-        ctx.strokeStyle = isSun ? '#7ab8d6' : (isNvis ? '#4a0b0b' : '#163b5a');
+        ctx.fillStyle = isSun ? 'rgba(186, 226, 244, 0.7)' : (isNvis ? '#1b0404' : '#122229');
+        ctx.strokeStyle = isSun ? '#7ab8d6' : (isNvis ? '#4a0b0b' : '#1f3e4a');
         ctx.lineWidth = 1.1;
         for (const s of chart.shoals) {
           ctx.beginPath();
@@ -819,9 +1079,9 @@
           ctx.stroke();
         }
 
-        const landFill = isSun ? '#e2d7ae' : (isNvis ? '#260606' : '#152016');
-        const landStroke = isSun ? '#85784c' : (isNvis ? '#7f1d1d' : '#2d4230');
-        const landText = isSun ? '#574a24' : (isNvis ? '#f87171' : '#7ba07a');
+        const landFill = isSun ? '#e2d7ae' : (isNvis ? '#260606' : '#18211b');
+        const landStroke = isSun ? '#85784c' : (isNvis ? '#7f1d1d' : '#2d4436');
+        const landText = isSun ? '#574a24' : (isNvis ? '#f87171' : '#85ad96');
         const labelPts = [];
         for (const isl of chart.islands) {
           ctx.fillStyle = landFill;
@@ -837,8 +1097,8 @@
           ctx.fill();
           ctx.stroke();
           const p0 = proj(isl.coords[0][0], isl.coords[0][1]);
-          if (p0.x > 25 && p0.x < w - 25 && p0.y > 25 && p0.y < h - 25) {
-            labelPts.push({ x: p0.x - 18, y: p0.y, name: isl.name });
+          if (p0.x > 24 && p0.x < w - 24 && p0.y > 24 && p0.y < h - 24) {
+            labelPts.push({ x: p0.x - 16, y: p0.y, name: isl.name });
           }
         }
         ctx.fillStyle = landText;
@@ -847,12 +1107,12 @@
           ctx.fillText(lbl.name, lbl.x, lbl.y);
         }
 
-        ctx.fillStyle = isSun ? '#3b6480' : (isNvis ? '#7f1d1d' : '#3a5773');
+        ctx.fillStyle = isSun ? '#3b6480' : (isNvis ? '#7f1d1d' : '#58717d');
         ctx.font = 'italic 10px ui-monospace, SFMono-Regular, monospace';
         for (const snd of chart.soundings) {
           const p = proj(snd.lat, snd.lon);
           if (p.x > 16 && p.x < w - 16 && p.y > 16 && p.y < h - 16) {
-            ctx.fillText(String(snd.depth), p.x - 5, p.y + 4);
+            ctx.fillText(String(snd.depth), p.x - 4, p.y + 4);
           }
         }
 
@@ -860,13 +1120,13 @@
           const p = proj(b.lat, b.lon);
           if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) continue;
           if (b.type === 'green' || b.type === 'can') {
-            ctx.fillStyle = isNvis ? '#991b1b' : '#10b981';
+            ctx.fillStyle = isNvis ? '#991b1b' : pal.saving;
             ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
             ctx.strokeStyle = '#000';
             ctx.lineWidth = 1.1;
             ctx.strokeRect(p.x - 4, p.y - 4, 8, 8);
           } else if (b.type === 'red' || b.type === 'nun') {
-            ctx.fillStyle = '#ef4444';
+            ctx.fillStyle = pal.losing;
             ctx.beginPath();
             ctx.moveTo(p.x, p.y - 7);
             ctx.lineTo(p.x + 5, p.y + 4);
@@ -877,21 +1137,20 @@
             ctx.lineWidth = 1.1;
             ctx.stroke();
           } else if (b.type === 'light') {
-            ctx.fillStyle = isNvis ? 'rgba(239,68,68,0.28)' : 'rgba(250,204,21,0.32)';
+            ctx.fillStyle = isNvis ? 'rgba(239,68,68,0.28)' : 'rgba(229,160,0,0.28)';
             ctx.beginPath();
             ctx.arc(p.x, p.y, 11, 0, Math.PI * 2);
             ctx.fill();
-            ctx.fillStyle = isNvis ? '#ef4444' : '#facc15';
+            ctx.fillStyle = isNvis ? '#ef4444' : pal.tie;
             ctx.beginPath();
             ctx.arc(p.x, p.y, 3.8, 0, Math.PI * 2);
             ctx.fill();
           }
-          ctx.font = '600 9px ui-monospace, SFMono-Regular, monospace';
+          ctx.font = '500 9px ui-monospace, SFMono-Regular, monospace';
           drawHaloText(ctx, b.label, p.x + 8, p.y + 3, pal.labelSecondary, pal.labelHalo, 2.5);
         }
       }
 
-      // 4. Radar Range Rings
       ctx.strokeStyle = pal.ring;
       ctx.lineWidth = 1.0;
       const rCx = w / 2, rCy = h / 2;
@@ -917,7 +1176,7 @@
     const radii = [0.5, 1.2, 2.5];
     let okCount = 0;
     for (const rNm of radii) {
-      const spanM = Math.round((rNm * 1852.0 * 1.45) / cosLat);
+      const spanM = Math.round((rNm * METERS_PER_NM * 1.45) / cosLat);
       const bbox = `${(mercX - spanM).toFixed(0)},${(mercY - spanM).toFixed(0)},${(mercX + spanM).toFixed(0)},${(mercY + spanM).toFixed(0)}`;
       try {
         const res = await fetch(`${base}/api/chart_wms?bbox=${bbox}&width=512&height=512`);
@@ -954,7 +1213,12 @@
     lonToMercX,
     latToMercY,
     calcStartLineBias,
+    calcCpa,
     computeAutoZoom,
+    computeTacticalWindShift,
+    stepSimulatedFleet,
+    renderWindTrendSvg,
+    buildAuthHeaders,
     getChartPalette,
     drawHaloText,
     drawBoatLabels,

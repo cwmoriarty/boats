@@ -837,15 +837,30 @@ static void tile_poll_cb(lv_timer_t *t)
     lv_obj_invalidate(s_maplayer);
 }
 
+static lv_timer_t *s_zoom_save_timer;
+
+static void zoom_save_cb(lv_timer_t *t)
+{
+    lv_timer_pause(t);
+    settings_t cfg;
+    settings_get(&cfg);
+    if (cfg.zoom_index != (uint8_t)s_zoom) {
+        cfg.zoom_index = (uint8_t)s_zoom;
+        settings_set(&cfg);
+    }
+}
+
 static void set_zoom(int z)
 {
     if (z < 0 || z >= s_view.nlevels || z == s_zoom) return;
     s_zoom = z;
-    settings_t cfg;
-    settings_get(&cfg);
-    cfg.zoom_index = (uint8_t)z;
-    settings_set(&cfg);
     update_view();
+    if (!s_zoom_save_timer) {
+        s_zoom_save_timer = lv_timer_create(zoom_save_cb, 2000, NULL);
+    } else {
+        lv_timer_reset(s_zoom_save_timer);
+        lv_timer_resume(s_zoom_save_timer);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2096,6 +2111,9 @@ static void update_border_text(void)
 
 static void refresh_timer_cb(lv_timer_t *t)
 {
+    static uint32_t s_vgen, s_mgen, s_agen, s_sgen, s_ticks;
+    static bool s_seeded;
+
     EventBits_t bits = xEventGroupClearBits(s_ev, SETTINGS_EV_MAP | SETTINGS_EV_CENTER | SETTINGS_EV_DISPLAY);
     if (bits & SETTINGS_EV_MAP) map_tiles_reload();
     if (bits & SETTINGS_EV_DISPLAY) {
@@ -2105,11 +2123,31 @@ static void refresh_timer_cb(lv_timer_t *t)
     }
     if (bits & SETTINGS_EV_CENTER) view_go_home();
 
-    s_nvessels = vessel_db_snapshot(s_vessels, VESSEL_MAX);
-    s_nmet = met_db_snapshot(s_met, MET_MAX);
-    s_nac = adsb_snapshot(s_ac, ADSB_MAX);
-    update_distress();
-    if (lv_screen_active() == s_scr) lv_obj_invalidate(s_overlay);
+    uint32_t vg = vessel_db_generation(), mg = met_db_generation(), ag = adsb_generation(), sg = vessel_db_safety_generation();
+    bool overlay_dirty = !s_seeded || (bits != 0) || (++s_ticks >= 10);
+    if (!s_seeded || vg != s_vgen) {
+        s_nvessels = vessel_db_snapshot(s_vessels, VESSEL_MAX);
+        s_vgen = vg;
+        overlay_dirty = true;
+    }
+    if (!s_seeded || mg != s_mgen || s_ticks >= 10) {
+        s_nmet = met_db_snapshot(s_met, MET_MAX);
+        s_mgen = mg;
+    }
+    if (!s_seeded || ag != s_agen) {
+        s_nac = adsb_snapshot(s_ac, ADSB_MAX);
+        s_agen = ag;
+        overlay_dirty = true;
+    }
+    if (!s_seeded || sg != s_sgen || s_ticks >= 10) {
+        update_distress();
+        s_sgen = sg;
+        overlay_dirty = true;
+    }
+    if (s_ticks >= 10) s_ticks = 0;
+    s_seeded = true;
+
+    if (overlay_dirty && lv_screen_active() == s_scr) lv_obj_invalidate(s_overlay);
     update_border_text();
     update_net_icon();
     update_weather();

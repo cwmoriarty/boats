@@ -82,7 +82,12 @@ static int fetch(const char *url, char *err, size_t errlen)
     total = 0;
     for (;;) {
         int n = esp_http_client_read(c, s_buf + total, RESP_MAX - total);
-        if (n <= 0) break;
+        if (n < 0) {
+            snprintf(err, errlen, "read error");
+            total = -1;
+            goto out;
+        }
+        if (n == 0) break;
         total += n;
         if (total >= RESP_MAX) {
             static bool warned;

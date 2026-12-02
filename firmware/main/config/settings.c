@@ -18,7 +18,7 @@
 static const char *TAG = "settings";
 static const char *NS = "aisdisp";
 
-#define MAX_SUBSCRIBERS 8
+#define MAX_SUBSCRIBERS 16
 
 // The settings live on the microSD card, as JSON that can be edited on a
 // computer. Flash keeps a copy for when there's no card. The secrets (Wi-Fi
@@ -405,6 +405,9 @@ esp_err_t settings_set(const settings_t *in)
     if (old.adsb_enabled != in->adsb_enabled || strcmp(old.adsb_url, in->adsb_url) ||
         old.adsb_range_nm != in->adsb_range_nm) {
         bits |= SETTINGS_EV_ADSB;
+    }
+    if (old.own_mmsi != in->own_mmsi || old.own_phrf != in->own_phrf) {
+        bits |= SETTINGS_EV_RACE;
     }
     notify(bits);
     return err;

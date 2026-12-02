@@ -26,6 +26,7 @@ struct cp_update {
     uint8_t buf[OTA_CHUNK];
     size_t have;
     size_t total;
+    size_t expected;
     bool started;
     char err[96];
 };
@@ -45,9 +46,11 @@ bool cp_update_version(char *out, size_t len)
     return s_ver[0] != 0;
 }
 
-cp_update_t *cp_update_begin(void)
+cp_update_t *cp_update_begin(size_t image_size)
 {
-    return calloc(1, sizeof(cp_update_t));
+    cp_update_t *u = calloc(1, sizeof(cp_update_t));
+    if (u) u->expected = image_size;
+    return u;
 }
 
 static bool fail(cp_update_t *u, const char *fmt, esp_err_t e)
@@ -112,6 +115,10 @@ bool cp_update_finish(cp_update_t *u, char *err, size_t errlen)
     bool ok = !u->err[0];
     if (ok && !u->started) {
         snprintf(u->err, sizeof(u->err), "upload too short to be a firmware image");
+        ok = false;
+    }
+    if (ok && u->total != u->expected) {
+        snprintf(u->err, sizeof(u->err), "upload was interrupted");
         ok = false;
     }
     if (ok) ok = flush(u);

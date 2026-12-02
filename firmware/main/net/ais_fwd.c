@@ -84,6 +84,10 @@ static void count(dest_t *d, uint32_t sent, uint32_t dropped)
 
 void ais_fwd_get_status(int dest, fwd_status_t *out)
 {
+    if (dest < 0 || dest >= FWD_DEST_MAX || !s_lock) {
+        memset(out, 0, sizeof(*out));
+        return;
+    }
     xSemaphoreTake(s_lock, portMAX_DELAY);
     *out = s_dest[dest].st;
     xSemaphoreGive(s_lock);

@@ -5,7 +5,7 @@
   <title>SailSight — Helm Tactical Display</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#090d12">
+  <meta name="theme-color" content="#0f0f10">
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="apple-touch-icon" href="/icon.svg">
@@ -13,52 +13,56 @@
   <style>
     :root {
       color-scheme: dark;
-      --bg: #080c12;
-      --surface: #111721;
-      --surface-raised: #17202e;
-      --surface-hover: #1e293b;
-      --border: #222e40;
-      --border-strong: #324258;
-      --fg: #edf2f7;
-      --fg-muted: #8b9bb0;
-      --accent: #38bdf8;
-      --accent-fill: #0284c7;
-      --accent-fg: #ffffff;
-      --saving: #10b981;
-      --losing: #f43f5e;
-      --tie: #f59e0b;
-      --bezel: #1a2433;
-      --bezel-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
-      --toast-bg: #121923;
-      --toast-fg: #f1f5f9;
-      --toast-border: #2b384a;
+      --bg: #0f0f10;
+      --surface: #141415;
+      --surface-raised: #19191b;
+      --surface-hover: #232325;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --fg: #f4f4f6;
+      --fg-muted: #9898a0;
+      --accent: #74c69d;
+      --accent-hover: #8fd4b2;
+      --accent-soft: rgba(116, 198, 157, 0.14);
+      --accent-fg: #0c1f17;
+      --own-hull: #f4f4f6;
+      --saving: #4cc38a;
+      --losing: #e5484d;
+      --tie: #e5a000;
+      --bezel: #27272a;
+      --bezel-shadow: 0 16px 40px rgba(0, 0, 0, 0.52);
+      --toast-bg: #19191b;
+      --toast-fg: #f4f4f6;
+      --toast-border: rgba(255, 255, 255, 0.14);
       --target-size: 36px;
       accent-color: var(--accent);
-      scrollbar-color: #324258 #111721;
+      scrollbar-color: #3f3f46 #141415;
     }
 
     :root.sunlight-mode {
       color-scheme: light;
-      --bg: #eef2f6;
+      --bg: #f4f4f5;
       --surface: #ffffff;
-      --surface-raised: #f4f7fa;
-      --surface-hover: #e7eef5;
-      --border: #d0dbe6;
-      --border-strong: #9fb1c4;
-      --fg: #0f172a;
-      --fg-muted: #475569;
-      --accent: #0284c7;
-      --accent-fill: #0284c7;
+      --surface-raised: #fafafa;
+      --surface-hover: #f0f0f2;
+      --border: rgba(0, 0, 0, 0.09);
+      --border-strong: rgba(0, 0, 0, 0.18);
+      --fg: #111113;
+      --fg-muted: #55555e;
+      --accent: #2d6a4f;
+      --accent-hover: #23533d;
+      --accent-soft: rgba(45, 106, 79, 0.11);
       --accent-fg: #ffffff;
-      --saving: #047857;
-      --losing: #dc2626;
-      --tie: #b45309;
-      --bezel: #cbd5e1;
-      --bezel-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+      --own-hull: #111113;
+      --saving: #16794c;
+      --losing: #c92a2a;
+      --tie: #a16207;
+      --bezel: #d4d4d8;
+      --bezel-shadow: 0 12px 28px rgba(0, 0, 0, 0.10);
       --toast-bg: #ffffff;
-      --toast-fg: #0f172a;
-      --toast-border: #cbd5e1;
-      scrollbar-color: #9fb1c4 #f4f7fa;
+      --toast-fg: #111113;
+      --toast-border: rgba(0, 0, 0, 0.15);
+      scrollbar-color: #a1a1aa #fafafa;
     }
 
     :root.nvis-mode {
@@ -72,13 +76,15 @@
       --fg: #ff4545;
       --fg-muted: #b32626;
       --accent: #ff3b30;
-      --accent-fill: #8c1414;
+      --accent-hover: #ff5247;
+      --accent-soft: rgba(255, 59, 48, 0.16);
       --accent-fg: #ffe5e5;
+      --own-hull: #ff6b6b;
       --saving: #ef4444;
       --losing: #ff2424;
       --tie: #cc2222;
       --bezel: #360707;
-      --bezel-shadow: 0 14px 36px rgba(0, 0, 0, 0.8);
+      --bezel-shadow: 0 16px 36px rgba(0, 0, 0, 0.8);
       --toast-bg: #170303;
       --toast-fg: #ff4545;
       --toast-border: #5c0d0d;
@@ -96,40 +102,53 @@
       -webkit-tap-highlight-color: transparent;
     }
 
+    b, strong { font-weight: 600; }
+
     body {
       background-color: var(--bg);
       color: var(--fg);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 12px 12px 20px;
+      padding: 12px 12px 24px;
       overflow-wrap: break-word;
       -webkit-font-smoothing: antialiased;
     }
 
     main.helm-stage {
-      width: min(816px, calc(100vw - 24px));
+      width: min(816px, 100%);
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
     }
 
-    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, .table-wrapper:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
+    }
+
+    .icon-svg {
+      width: 18px;
+      height: 18px;
+      stroke: currentColor;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+      flex-shrink: 0;
     }
 
     .stale-banner {
       display: none;
       width: 100%;
-      background: #451a03;
-      color: #fde68a;
-      border: 1px solid #b45309;
-      border-radius: 8px;
-      padding: 7px 14px;
+      background: rgba(229, 160, 0, 0.14);
+      color: var(--fg);
+      border: 1px solid var(--tie);
+      border-radius: 12px;
+      padding: 8px 16px;
       font-size: 0.8rem;
       font-weight: 500;
       text-align: center;
@@ -139,13 +158,13 @@
     /* Round Marine Hardware Bezel */
     .simulator-container {
       position: relative;
-      width: min(760px, calc(100vw - 24px));
+      width: min(760px, 100%);
       aspect-ratio: 1;
       background: var(--bg);
-      border: 5px solid var(--bezel);
+      border: 4px solid var(--bezel);
       border-radius: 50%;
       box-shadow: var(--bezel-shadow);
-      overflow: hidden;
+      overflow: clip;
       display: flex;
       justify-content: center;
       align-items: center;
@@ -161,14 +180,52 @@
       touch-action: none;
     }
 
-    /* Compact Selected-Boat Inspector Strip (appears only when user clicks a vessel on chart) */
+    /* Wind Shift Oscillation Trend Strip */
+    .wind-trend-strip {
+      display: none;
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px 16px;
+      gap: 16px;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .wind-trend-strip.visible { display: flex; }
+    .wt-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-inline-size: 160px;
+    }
+    .wt-lbl { font-size: 0.75rem; font-weight: 500; color: var(--fg-muted); }
+    .wt-val {
+      font-size: 1.15rem;
+      font-weight: 600;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .wt-sub { font-size: 0.75rem; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+    .wt-chart {
+      flex: 1 1 280px;
+      min-inline-size: 0;
+    }
+    .wt-chart svg {
+      width: 100%;
+      height: 76px;
+      display: block;
+    }
+
+    /* Compact Selected-Boat Inspector Strip */
     .vessel-inspector {
       display: none;
       width: 100%;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 14px;
+      border-radius: 16px;
+      padding: 12px 16px;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
@@ -186,12 +243,12 @@
     .vi-metrics {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 16px;
       flex-wrap: wrap;
       font-size: 0.8rem;
       font-variant-numeric: tabular-nums;
     }
-    .vi-metric span { color: var(--fg-muted); font-size: 0.7rem; margin-right: 4px; }
+    .vi-metric span { color: var(--fg-muted); font-size: 0.72rem; margin-right: 4px; }
     .vi-metric strong { color: var(--fg); font-weight: 600; }
 
     /* Quiet Marine Controls Bar */
@@ -199,8 +256,8 @@
       width: 100%;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px;
+      border-radius: 16px;
+      padding: 12px;
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
@@ -211,7 +268,7 @@
     .ctrl-group {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
+      gap: 8px;
       align-items: center;
     }
 
@@ -224,14 +281,14 @@
       min-inline-size: var(--target-size);
       font-size: 0.8rem;
       font-weight: 500;
-      border-radius: 7px;
+      border-radius: 8px;
       cursor: pointer;
       text-decoration: none;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      transition: background 0.12s ease, border-color 0.12s ease;
+      gap: 8px;
+      transition: background-color 0.14s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.14s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .btn-ctrl:hover {
@@ -239,7 +296,6 @@
       border-color: var(--border-strong);
     }
 
-    /* Toggle-on state: calm indicator dot + subtle border step instead of solid neon fill */
     .btn-ctrl .ind-dot {
       width: 6px;
       height: 6px;
@@ -257,61 +313,62 @@
       opacity: 1;
     }
 
-    /* Single deliberate primary accent CTA */
+    /* Single deliberate primary accent CTA per surface */
     .btn-ctrl.primary {
-      background: var(--accent-fill);
+      background: var(--accent);
       border-color: var(--accent);
       color: var(--accent-fg);
       font-weight: 600;
     }
     .btn-ctrl.primary:hover {
-      filter: brightness(1.08);
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
     }
 
     .btn-ctrl.active-opt {
       border-color: var(--accent);
-      background: var(--surface-hover);
+      background: var(--accent-soft);
       color: var(--accent);
       font-weight: 600;
     }
 
     .legend {
       width: 100%;
-      padding: 2px 4px;
+      padding: 4px;
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       gap: 8px 16px;
-      font-size: 0.74rem;
+      font-size: 0.75rem;
       color: var(--fg-muted);
     }
     .legend-items {
       display: flex;
       flex-wrap: wrap;
-      gap: 14px;
+      gap: 16px;
       align-items: center;
     }
     .legend-item { display: inline-flex; align-items: center; gap: 6px; }
     .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-    .dot-own    { background: var(--accent); }
+    .dot-own    { background: var(--own-hull); border: 2px solid var(--accent); width: 10px; height: 10px; }
     .dot-saving { background: var(--saving); }
     .dot-losing { background: var(--losing); }
     .dot-tie    { background: var(--tie); }
-    .legend-hint { font-size: 0.72rem; color: var(--fg-muted); }
+    .legend-hint { font-size: 0.75rem; color: var(--fg-muted); }
 
     /* Native Accessible Modal <dialog> */
     dialog.marine-dialog {
       margin: auto;
       padding: 0;
-      width: min(560px, calc(100vw - 24px));
-      max-height: min(84vh, 660px);
+      width: min(560px, calc(100% - 24px));
+      max-height: min(84dvh, 680px);
       background: var(--surface);
       color: var(--fg);
       border: 1px solid var(--border-strong);
-      border-radius: 12px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
-      overflow: hidden;
+      border-radius: 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      overflow: clip;
       flex-direction: column;
     }
     dialog.marine-dialog[open] {
@@ -321,7 +378,7 @@
       overscroll-behavior: contain;
     }
     dialog.marine-dialog::backdrop {
-      background: rgba(4, 8, 14, 0.62);
+      background: rgba(0, 0, 0, 0.62);
       backdrop-filter: blur(2px);
       overflow: hidden;
       overscroll-behavior: contain;
@@ -351,7 +408,7 @@
       color: var(--fg-muted);
       min-block-size: 36px;
       min-inline-size: 36px;
-      border-radius: 7px;
+      border-radius: 8px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
@@ -365,6 +422,7 @@
     .modal-body {
       padding: 16px;
       overflow-y: auto;
+      overscroll-behavior: contain;
       flex: 1;
       min-height: 0;
     }
@@ -384,20 +442,21 @@
       background: var(--surface-raised);
       border-bottom: 1px solid var(--border);
       color: var(--fg-muted);
-      padding: 9px 10px;
+      padding: 8px 12px;
       text-align: left;
       font-size: 0.72rem;
       font-weight: 600;
       position: sticky;
-      top: 0;
+      inset-block-start: 0;
+      z-index: 1;
     }
     table.leaderboard-tbl td {
       border-bottom: 1px solid var(--border);
-      padding: 9px 10px;
+      padding: 8px 12px;
       color: var(--fg);
     }
     table.leaderboard-tbl tbody tr:last-child td { border-bottom: none; }
-    .row-own { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+    .row-own { background: var(--accent-soft); }
     .row-own td { font-weight: 600; }
     .status-saving { color: var(--saving); font-weight: 600; }
     .status-losing { color: var(--losing); font-weight: 600; }
@@ -407,26 +466,27 @@
     .start-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 10px;
+      gap: 12px;
     }
     .countdown-display {
       grid-column: 1 / -1;
       text-align: center;
       background: var(--surface-raised);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px;
+      border-radius: 12px;
+      padding: 16px;
     }
     .countdown-caption {
       font-size: 0.76rem;
       color: var(--fg-muted);
-      margin-bottom: 6px;
+      margin-bottom: 8px;
     }
     .countdown-timer {
-      font-size: 3.3rem;
+      font-size: 3.25rem;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-variant-numeric: tabular-nums;
-      font-weight: 600;
+      font-weight: 500;
+      letter-spacing: -0.03em;
       color: var(--accent);
       line-height: 1.05;
       margin-bottom: 12px;
@@ -440,25 +500,25 @@
     .bias-box {
       border: 1px solid var(--border);
       background: var(--surface-raised);
-      border-radius: 10px;
+      border-radius: 12px;
       padding: 12px;
     }
-    .bias-lbl { font-size: 0.74rem; color: var(--fg-muted); }
+    .bias-lbl { font-size: 0.75rem; color: var(--fg-muted); }
     .bias-val {
-      font-size: 1.02rem;
+      font-size: 1rem;
       font-weight: 600;
       margin-top: 4px;
       color: var(--fg);
       font-variant-numeric: tabular-nums;
     }
-    .bias-sub { font-size: 0.78rem; color: var(--fg-muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .bias-sub { font-size: 0.78rem; color: var(--fg-muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
     .bias-pin { color: var(--tie); }
     .bias-rc  { color: var(--accent); }
     .bias-ocs { color: var(--losing); }
 
     /* Settings Dialog Sections & Switches */
     .cfg-section {
-      margin-bottom: 18px;
+      margin-bottom: 20px;
     }
     .cfg-section:last-child { margin-bottom: 0; }
     .cfg-heading {
@@ -466,39 +526,40 @@
       font-weight: 600;
       color: var(--fg-muted);
       margin-bottom: 8px;
+      text-wrap: balance;
     }
     .flag-list {
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 12px;
       background: var(--surface-raised);
-      overflow: hidden;
+      overflow: clip;
     }
     .flag-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 10px 12px;
+      padding: 12px;
       border-bottom: 1px solid var(--border);
-      gap: 14px;
+      gap: 16px;
       cursor: pointer;
     }
     .flag-row:last-child { border-bottom: none; }
-    .flag-info { flex: 1; min-width: 0; }
-    .flag-title { font-weight: 500; font-size: 0.84rem; color: var(--fg); display: block; }
-    .flag-desc { font-size: 0.72rem; color: var(--fg-muted); margin-top: 2px; line-height: 1.35; display: block; text-wrap: pretty; }
+    .flag-info { flex: 1; min-inline-size: 0; }
+    .flag-title { font-weight: 500; font-size: 0.85rem; color: var(--fg); display: block; }
+    .flag-desc { font-size: 0.74rem; color: var(--fg-muted); margin-top: 4px; line-height: 1.4; display: block; text-wrap: pretty; }
 
     .switch-wrap {
       position: relative;
       display: inline-flex;
       align-items: center;
-      width: 42px;
+      width: 44px;
       height: 24px;
       flex-shrink: 0;
     }
     .switch-wrap input {
       position: absolute;
       opacity: 0;
-      width: 42px;
+      width: 44px;
       height: 24px;
       margin: 0;
       cursor: pointer;
@@ -507,7 +568,7 @@
       position: absolute;
       inset: 0;
       background-color: var(--border-strong);
-      transition: background-color 0.16s ease;
+      transition: background-color 0.16s cubic-bezier(0.22, 1, 0.36, 1);
       border-radius: 24px;
       pointer-events: none;
     }
@@ -519,22 +580,25 @@
       left: 3px;
       top: 3px;
       background-color: var(--fg);
-      transition: transform 0.16s ease;
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
       border-radius: 50%;
+      @media (prefers-reduced-motion: reduce) {
+        transition: none;
+      }
     }
     .switch-wrap input:checked + .slider {
-      background-color: var(--accent-fill);
+      background-color: var(--accent);
     }
     .switch-wrap input:checked + .slider::before {
-      transform: translateX(18px);
-      background-color: #ffffff;
+      transform: translateX(20px);
+      background-color: var(--accent-fg);
     }
     .switch-wrap input:focus-visible + .slider {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
 
-    .opt-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .opt-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
     .opt-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
   </style>
 </head>
@@ -545,6 +609,17 @@
     <div class="simulator-container">
       <canvas id="cockpit" width="800" height="800" aria-label="SailSight tactical helm chart display"></canvas>
     </div>
+
+    <section id="wind-trend-strip" class="wind-trend-strip" aria-label="Wind shift oscillation trend">
+      <div class="wt-meta">
+        <span class="wt-lbl">Wind shift oscillation</span>
+        <span id="wt-shift-val" class="wt-val">On median</span>
+        <span id="wt-shift-sub" class="wt-sub">Median 010° · Target 328°</span>
+      </div>
+      <div class="wt-chart">
+        <svg id="idx-wind-svg"></svg>
+      </div>
+    </section>
 
     <section id="vessel-inspector" class="vessel-inspector" aria-label="Selected vessel telemetry">
       <div class="vi-head">
@@ -558,7 +633,7 @@
         <div class="vi-metric"><span>Delta</span><strong id="vi-delta">-26s</strong></div>
         <div class="vi-metric"><span>CPA</span><strong id="vi-cpa">--</strong></div>
         <button type="button" class="btn-close" onclick="clearSelectedBoat()" aria-label="Dismiss vessel inspector">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
     </section>
@@ -573,17 +648,20 @@
           <span class="ind-dot" aria-hidden="true"></span>
           <span id="btn-autozoom-lbl">Auto-zoom</span>
         </button>
+        <button type="button" id="btn-leg" class="btn-ctrl" onclick="toggleActiveLeg()" title="Switch active mark between windward and leeward">
+          <span id="btn-leg-lbl">Leg: Windward</span>
+        </button>
         <button type="button" class="btn-ctrl" onclick="resetView()">Recenter</button>
       </div>
       <div class="ctrl-group">
         <button type="button" class="btn-ctrl" onclick="openModal('modal-start')">Start timer</button>
         <button type="button" class="btn-ctrl" onclick="openModal('modal-leaderboard')">Fleet table</button>
         <button type="button" id="btn-config" class="btn-ctrl primary" onclick="openModal('modal-config')">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>Settings</span>
         </button>
         <a href="/phone.html" target="_blank" rel="noopener" class="btn-ctrl">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
           <span>Rail companion</span>
         </a>
       </div>
@@ -606,7 +684,7 @@
       <h1 id="modal-lb-title" class="modal-title">Fleet handicap standings (PHRF ToD)</h1>
       <form method="dialog">
         <button type="submit" class="btn-close" aria-label="Close fleet standings">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </form>
     </div>
@@ -637,7 +715,7 @@
       <h1 id="modal-start-title" class="modal-title">Start sequence and line bias</h1>
       <form method="dialog">
         <button type="submit" class="btn-close" aria-label="Close start sequence">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </form>
     </div>
@@ -672,7 +750,7 @@
       <h1 id="modal-cfg-title" class="modal-title">Display settings and overlays</h1>
       <form method="dialog">
         <button type="submit" class="btn-close" aria-label="Close settings">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </form>
     </div>
@@ -715,8 +793,8 @@
 
           <label class="flag-row" for="idx-flag-wind_shift">
             <span class="flag-info">
-              <span class="flag-title">Wind shift indicator</span>
-              <span class="flag-desc">Display lift or header degrees relative to target tack heading.</span>
+              <span class="flag-title">Wind shift trend and indicator</span>
+              <span class="flag-desc">Display meteorological lift or header degrees and recent oscillation trend chart.</span>
             </span>
             <span class="switch-wrap">
               <input type="checkbox" role="switch" id="idx-flag-wind_shift" onchange="setIdxFlag('wind_shift', this.checked)">
@@ -856,12 +934,15 @@
     let state = {
       twd: initialVenue.twd,
       tws: initialVenue.tws,
+      twd_median: initialVenue.twd,
+      twd_shift: 0,
+      wind_history: [],
       fleet: JSON.parse(JSON.stringify(initialVenue.fleet)),
       marks: JSON.parse(JSON.stringify(initialVenue.marks)),
       polars: null,
       current: { set: 132, drift: 0.8 },
       laylines: null,
-      course: null
+      course: { leg: 'windward', active_target: initialVenue.marks.windward }
     };
 
     function loadIdxConfig() {
@@ -934,17 +1015,19 @@
       updateVenueButtons(appConfig.venue || currentVenue);
       setIdxSource(appConfig.source || 'demo', false);
       updateReplayButtons();
+      updateWindTrendStrip();
     }
 
     function setIdxFlag(flagName, checked) {
       appConfig.flags[flagName] = !!checked;
       saveIdxConfig();
+      updateWindTrendStrip();
       markDirty();
       const labels = {
         laylines: 'Laylines',
         tidal_current: 'Tidal vector',
         cpa_warnings: 'CPA hazard rings',
-        wind_shift: 'Wind shift indicator',
+        wind_shift: 'Wind shift trend',
         polars: 'Polar target'
       };
       MS.showToast(`${labels[flagName] || flagName}: ${checked ? 'on' : 'off'}`);
@@ -960,7 +1043,7 @@
 
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
-        metaTheme.content = theme === 'sunlight' ? '#eef2f6' : (theme === 'nvis' ? '#080101' : '#080c12');
+        metaTheme.content = theme === 'sunlight' ? '#f4f4f5' : (theme === 'nvis' ? '#080101' : '#0f0f10');
       }
 
       ['dark', 'sunlight', 'nvis'].forEach(t => {
@@ -968,6 +1051,7 @@
         if (btn) btn.classList.toggle('active-opt', theme === t);
       });
 
+      updateWindTrendStrip();
       markDirty();
       if (save) {
         saveIdxConfig();
@@ -1007,12 +1091,12 @@
 
     function setIdxSource(source, save = true) {
       appConfig.source = source;
-      useLiveApi = (source === 'live');
+      useLiveApi = (source === 'live' || source === 'http');
       lastLiveOkMs = Date.now();
       const bSim = document.getElementById('idx-src-sim');
       const bLive = document.getElementById('idx-src-live');
-      if (bSim) bSim.classList.toggle('active-opt', source !== 'live');
-      if (bLive) bLive.classList.toggle('active-opt', source === 'live');
+      if (bSim) bSim.classList.toggle('active-opt', !useLiveApi);
+      if (bLive) bLive.classList.toggle('active-opt', useLiveApi);
       const banner = document.getElementById('stale-banner');
       if (banner && !useLiveApi) banner.classList.remove('visible');
 
@@ -1021,6 +1105,72 @@
         saveIdxConfig();
         MS.showToast(useLiveApi ? 'Source: live NMEA stream' : 'Source: simulated fleet');
       }
+    }
+
+    function updateLegButton() {
+      const leg = (state.course && state.course.leg) || 'windward';
+      const lbl = document.getElementById('btn-leg-lbl');
+      if (lbl) lbl.textContent = leg === 'leeward' ? 'Leg: Leeward' : 'Leg: Windward';
+    }
+
+    async function toggleActiveLeg() {
+      const cur = (state.course && state.course.leg) || 'windward';
+      const next = cur === 'windward' ? 'leeward' : 'windward';
+      if (!state.course) state.course = {};
+      state.course.leg = next;
+      state.course.active_target = next === 'leeward' ? state.marks.leeward : state.marks.windward;
+      state.fleet.forEach(b => {
+        if (((b.leg_idx || 0) % 2 === 0) !== (next === 'windward')) b.leg_idx = (b.leg_idx || 0) + 1;
+      });
+      updateLegButton();
+      markDirty();
+      try {
+        await fetch('/api/course', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ leg: next })
+        });
+      } catch (e) {}
+      MS.showToast(`Active leg: ${next === 'leeward' ? 'Leeward' : 'Windward'}`);
+    }
+
+    function updateWindTrendStrip() {
+      const strip = document.getElementById('wind-trend-strip');
+      if (!strip) return;
+      if (!appConfig.flags.wind_shift) {
+        strip.classList.remove('visible');
+        return;
+      }
+      strip.classList.add('visible');
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      if (!own) return;
+      const ws = MS.computeTacticalWindShift(state, own);
+      const valEl = document.getElementById('wt-shift-val');
+      const subEl = document.getElementById('wt-shift-sub');
+      if (valEl) {
+        if (ws.absDeg <= 1) {
+          valEl.textContent = `${own.starboard_tack ? 'Stbd' : 'Port'} on median`;
+          valEl.style.color = 'var(--accent)';
+        } else if (ws.isLift) {
+          valEl.textContent = `${own.starboard_tack ? 'Stbd' : 'Port'} lift +${ws.absDeg}\u00B0`;
+          valEl.style.color = 'var(--saving)';
+        } else {
+          valEl.textContent = `${own.starboard_tack ? 'Stbd' : 'Port'} header -${ws.absDeg}\u00B0`;
+          valEl.style.color = 'var(--losing)';
+        }
+      }
+      if (subEl) {
+        subEl.textContent = `Median ${MS.formatDeg(ws.medianDeg)} · Target ${MS.formatDeg(ws.targetHdg)}`;
+      }
+      MS.renderWindTrendSvg(
+        document.getElementById('idx-wind-svg'),
+        state.wind_history,
+        state.twd,
+        ws.medianDeg,
+        ws.metShiftDeg,
+        own.starboard_tack,
+        appConfig.theme
+      );
     }
 
     function updateReplayButtons() {
@@ -1133,10 +1283,17 @@
 
       state.twd = v.twd;
       state.tws = v.tws;
+      state.twd_median = v.twd;
+      state.twd_shift = 0;
+      state.wind_history = [];
+      state._baseTwd = v.twd;
       state.fleet = JSON.parse(JSON.stringify(v.fleet));
       state.marks = JSON.parse(JSON.stringify(v.marks));
+      state.course = { leg: 'windward', active_target: state.marks.windward };
       selectedBoatMmsi = null;
+      updateLegButton();
       updateVesselInspector();
+      updateWindTrendStrip();
       chartMgr.reset();
       markDirty();
 
@@ -1218,7 +1375,7 @@
         deltaEl.className = b.corrected_delta_s > 15 ? 'status-saving' : (b.corrected_delta_s < -15 ? 'status-losing' : 'status-tie');
       }
       const cpaEl = document.getElementById('vi-cpa');
-      if (!b.is_own_ship && b.cpa_nm != null && b.tcpa_s != null && b.tcpa_s > 0) {
+      if (!b.is_own_ship && b.cpa_nm != null && b.tcpa_s != null && b.tcpa_s >= 0 && b.cpa_nm < 2.0) {
         cpaEl.textContent = `${Number(b.cpa_nm).toFixed(2)} nm / ${Math.round(b.tcpa_s / 60)}m`;
       } else {
         cpaEl.textContent = b.is_own_ship ? 'Own ship' : 'Clear';
@@ -1261,9 +1418,13 @@
         distLineEl.className = info.isOcs ? 'bias-val bias-ocs' : 'bias-val';
       }
       if (burnEl) {
-        const burn = Math.round(info.burnS);
-        const advice = info.isOcs ? 'OCS — return' : (burn > 3 ? 'Slow down' : burn < -3 ? 'Sheet in' : 'On schedule');
-        burnEl.textContent = `Burn: ${burn >= 0 ? '+' : ''}${burn}s (${advice})`;
+        if (info.burnS < -500) {
+          burnEl.textContent = 'Stationary — build boat speed';
+        } else {
+          const burn = Math.round(info.burnS);
+          const advice = info.isOcs ? 'OCS — return' : (burn > 3 ? 'Slow down' : burn < -3 ? 'Sheet in' : 'On schedule');
+          burnEl.textContent = `Burn: ${burn >= 0 ? '+' : ''}${burn}s (${advice})`;
+        }
       }
     }
 
@@ -1292,7 +1453,6 @@
       MS.showToast(`Start timer set to ${Math.floor(s / 60)}:00`);
     }
 
-    // Keyboard shortcuts when no dialog or text field is active
     window.addEventListener('keydown', (e) => {
       if (activeModal || e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = (e.target && e.target.tagName) || '';
@@ -1300,13 +1460,13 @@
       const k = e.key.toLowerCase();
       if (k === 'c') toggleOrientation();
       else if (k === 'a') toggleAutoZoom();
+      else if (k === 'm') toggleActiveLeg();
       else if (k === 'r') resetView();
       else if (k === 's') openModal('modal-start');
       else if (k === 'l') openModal('modal-leaderboard');
       else if (k === ',') openModal('modal-config');
     });
 
-    // Wheel zoom
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       autoZoom = false;
@@ -1317,7 +1477,6 @@
       markDirty();
     }, { passive: false });
 
-    // Mouse drag pan
     canvas.addEventListener('mousedown', (e) => {
       isDragging = true;
       dragMoved = false;
@@ -1337,7 +1496,6 @@
 
     window.addEventListener('mouseup', () => { isDragging = false; });
 
-    // Touch pan & pinch zoom
     canvas.addEventListener('touchstart', (e) => {
       if (e.touches.length === 1) {
         isDragging = true;
@@ -1387,7 +1545,6 @@
 
     canvas.addEventListener('dblclick', () => { resetView(); });
 
-    // Hit-testing on edge pills, bottom arc, and individual boats
     canvas.addEventListener('click', (e) => {
       if (dragMoved) return;
       const rect = canvas.getBoundingClientRect();
@@ -1492,7 +1649,7 @@
         const rc  = project(state.marks.rc.lat, state.marks.rc.lon, own.lat, own.lon, rotAngle);
 
         ctx.strokeStyle = pal.startLine;
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2.2;
         ctx.setLineDash([8, 6]);
         ctx.beginPath();
         ctx.moveTo(pin.x, pin.y);
@@ -1518,9 +1675,9 @@
         MS.drawHaloText(ctx, 'RC', rc.x - 7, rc.y + 23, pal.labelPrimary, pal.labelHalo, 3);
       }
 
-      const wwMark = (state.course && state.course.active_target) || (state.marks && state.marks.windward);
-      if (wwMark) {
-        const ww = project(wwMark.lat, wwMark.lon, own.lat, own.lon, rotAngle);
+      const activeMark = (state.course && state.course.active_target) || (state.marks && state.marks.windward);
+      if (activeMark) {
+        const ww = project(activeMark.lat, activeMark.lon, own.lat, own.lon, rotAngle);
         ctx.fillStyle = pal.mark;
         ctx.beginPath();
         ctx.moveTo(ww.x, ww.y - 10);
@@ -1535,10 +1692,9 @@
 
         ctx.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.textAlign = 'center';
-        MS.drawHaloText(ctx, wwMark.name || 'Windward', ww.x, ww.y - 14, pal.labelPrimary, pal.labelHalo, 3.5);
+        MS.drawHaloText(ctx, activeMark.name || 'Windward', ww.x, ww.y - 14, pal.labelPrimary, pal.labelHalo, 3.5);
         ctx.textAlign = 'left';
 
-        // Laylines & Tack Cone
         if (appConfig.flags.laylines) {
           const twdRel = courseUp ? state.twd - rotAngle : state.twd;
           const isLeeward = state.course && state.course.leg === 'leeward';
@@ -1575,8 +1731,9 @@
         }
       }
 
-      if (state.marks && state.marks.leeward) {
-        const lw = project(state.marks.leeward.lat, state.marks.leeward.lon, own.lat, own.lon, rotAngle);
+      const otherMark = (state.course && state.course.leg === 'leeward') ? (state.marks && state.marks.windward) : (state.marks && state.marks.leeward);
+      if (otherMark) {
+        const lw = project(otherMark.lat, otherMark.lon, own.lat, own.lon, rotAngle);
         ctx.fillStyle = pal.leeward;
         ctx.beginPath();
         ctx.moveTo(lw.x, lw.y - 8);
@@ -1590,19 +1747,18 @@
         ctx.stroke();
       }
 
-      // Tidal Stream Vector (aligned with race_sim.py & race_mgr.c: set & drift)
       if (appConfig.flags.tidal_current && state.current) {
         const cDir = state.current.set != null ? state.current.set : (state.current.dir_deg != null ? state.current.dir_deg : 135);
         const cSpd = state.current.drift != null ? state.current.drift : (state.current.speed_kn != null ? state.current.speed_kn : 0.8);
         const relDir = courseUp ? (cDir - rotAngle) : cDir;
         const rad = (relDir * Math.PI) / 180;
         const cx = WIDTH - 140, cy = 152;
-        drawBubble(cx, cy, 86, 56, pal, () => {
+        drawBubble(cx, cy, 88, 56, pal, () => {
           ctx.save();
           ctx.translate(-22, 0);
           ctx.rotate(rad);
           ctx.strokeStyle = pal.tide;
-          ctx.lineWidth = 2.2;
+          ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(0, 12);
           ctx.lineTo(0, -12);
@@ -1616,10 +1772,10 @@
           ctx.font = '600 9px sans-serif';
           ctx.fillText('Tide', -4, -10);
           ctx.fillStyle = pal.tide;
-          ctx.font = '600 11px ui-monospace, monospace';
+          ctx.font = '500 11px ui-monospace, monospace';
           ctx.fillText(MS.formatDeg(cDir), -4, 3);
           ctx.fillStyle = pal.bubbleText;
-          ctx.font = '600 10px ui-monospace, monospace';
+          ctx.font = '500 10px ui-monospace, monospace';
           ctx.fillText(`${Number(cSpd).toFixed(1)} kn`, -4, 15);
         });
       }
@@ -1658,6 +1814,7 @@
         }
 
         let hullColor = pal.own;
+        let hullStroke = b.is_own_ship ? pal.ownTrim : pal.markStroke;
         let deltaColor = pal.labelSecondary;
         if (!b.is_own_ship) {
           if (b.status === 'SAVING TIME') { hullColor = pal.saving; deltaColor = pal.saving; }
@@ -1672,7 +1829,7 @@
         const vLen = b.sog * 11;
 
         ctx.strokeStyle = pal.vector;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.5;
         ctx.setLineDash([5, 4]);
         ctx.beginPath();
         ctx.moveTo(p.x, p.y);
@@ -1683,11 +1840,11 @@
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(rad);
-        const hl = b.is_own_ship ? 16 : 14;
-        const hw = b.is_own_ship ? 7 : 6;
+        const hl = b.is_own_ship ? 17 : 14;
+        const hw = b.is_own_ship ? 7.5 : 6;
         ctx.fillStyle = hullColor;
-        ctx.strokeStyle = pal.markStroke;
-        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = hullStroke;
+        ctx.lineWidth = b.is_own_ship ? 2.4 : 1.6;
         ctx.beginPath();
         ctx.moveTo(0, -hl);
         ctx.lineTo(hw, -hl * 0.25);
@@ -1705,7 +1862,7 @@
           y: p.y,
           primary: b.is_own_ship ? `${b.name} (Own)` : b.name,
           secondary: b.is_own_ship ? `${b.sog.toFixed(1)} kn` : `${b.sog.toFixed(1)} kn · ${MS.formatDelta(b.corrected_delta_s)}`,
-          accentColor: hullColor,
+          accentColor: b.is_own_ship ? pal.ownTrim : hullColor,
           secondaryColor: deltaColor,
           isOwn: !!b.is_own_ship,
           isSelected
@@ -1721,7 +1878,7 @@
       const angleOffset = courseUp ? -rotAngle : 0;
 
       ctx.strokeStyle = pal.compassTick;
-      ctx.font = '600 10px ui-monospace, SFMono-Regular, monospace';
+      ctx.font = '500 10px ui-monospace, SFMono-Regular, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
@@ -1804,37 +1961,31 @@
     }
 
     function drawPills(own, pal) {
-      // Top Pill: Countdown & Wind
-      drawBubble(CENTER, 38, 174, 34, pal, () => {
+      drawBubble(CENTER, 38, 176, 36, pal, () => {
         ctx.fillStyle = pal.accent;
         ctx.font = '600 13px ui-monospace, SFMono-Regular, monospace';
         ctx.textAlign = 'center';
         ctx.fillText(`Start ${MS.formatTimer(countdownRemaining)}`, 0, 5);
       });
 
-      let nextTopY = 78;
+      let nextTopY = 80;
       if (appConfig.flags.wind_shift) {
-        const optTwa = (state.polars && state.polars.opt_upwind_twa) || 42;
-        const tackTargetHdg = own.starboard_tack ? MS.normDeg(state.twd - optTwa) : MS.normDeg(state.twd + optTwa);
-        const headingDiff = (own.heading - tackTargetHdg + 540) % 360 - 180;
-        const isLift = own.starboard_tack ? (headingDiff >= 0) : (headingDiff <= 0);
-        const shiftDeg = Math.round(Math.abs(headingDiff));
-
-        drawBubble(CENTER, nextTopY, 152, 26, pal, () => {
+        const ws = MS.computeTacticalWindShift(state, own);
+        drawBubble(CENTER, nextTopY, 160, 28, pal, () => {
           ctx.textAlign = 'center';
           ctx.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif';
-          if (shiftDeg <= 1) {
+          if (ws.absDeg <= 1) {
             ctx.fillStyle = pal.accent;
-            ctx.fillText(`${own.starboard_tack ? 'Stbd' : 'Port'} on target`, 0, 4);
-          } else if (isLift) {
+            ctx.fillText(`${own.starboard_tack ? 'Stbd' : 'Port'} on median`, 0, 4);
+          } else if (ws.isLift) {
             ctx.fillStyle = pal.saving;
-            ctx.fillText(`${own.starboard_tack ? 'Stbd' : 'Port'} lift +${shiftDeg}\u00B0`, 0, 4);
+            ctx.fillText(`${own.starboard_tack ? 'Stbd' : 'Port'} lift +${ws.absDeg}\u00B0`, 0, 4);
           } else {
             ctx.fillStyle = pal.losing;
-            ctx.fillText(`${own.starboard_tack ? 'Stbd' : 'Port'} header -${shiftDeg}\u00B0`, 0, 4);
+            ctx.fillText(`${own.starboard_tack ? 'Stbd' : 'Port'} header -${ws.absDeg}\u00B0`, 0, 4);
           }
         });
-        nextTopY += 32;
+        nextTopY += 34;
       }
 
       if (appConfig.flags.polars) {
@@ -1842,15 +1993,14 @@
           ? (state.polars.target_sog ?? state.polars.target_speed)
           : 6.6;
         const effPct = targetSpd > 0 ? Math.round((own.sog / targetSpd) * 100) : 0;
-        drawBubble(CENTER, nextTopY, 166, 26, pal, () => {
+        drawBubble(CENTER, nextTopY, 168, 28, pal, () => {
           ctx.fillStyle = effPct >= 96 ? pal.saving : effPct >= 88 ? pal.tie : pal.losing;
-          ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
+          ctx.font = '500 11px ui-monospace, SFMono-Regular, monospace';
           ctx.textAlign = 'center';
           ctx.fillText(`Polar ${effPct}% (${own.sog.toFixed(1)}/${targetSpd.toFixed(1)}k)`, 0, 4);
         });
       }
 
-      // Left Pill: Fleet Rank & Gap
       const sortedRank = [...state.fleet].sort((a, b) => a.corrected_delta_s - b.corrected_delta_s);
       const ownPosIdx = Math.max(0, sortedRank.findIndex(b => b.is_own_ship));
       const rankNum = ownPosIdx + 1;
@@ -1868,24 +2018,23 @@
           rankColor = pal.losing;
         }
       }
-      drawBubble(78, CENTER, 126, 42, pal, () => {
+      drawBubble(78, CENTER, 128, 44, pal, () => {
         ctx.fillStyle = rankColor;
         ctx.font = '600 13px -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(`${rankNum}${ordSuffix} of ${sortedRank.length}`, 0, -2);
-        ctx.font = '600 10.5px ui-monospace, SFMono-Regular, monospace';
+        ctx.font = '500 10.5px ui-monospace, SFMono-Regular, monospace';
         ctx.fillStyle = pal.bubbleMuted;
         ctx.fillText(rankSub, 0, 12);
       });
 
-      // Right Pill: Mode & Scale
-      drawBubble(WIDTH - 74, CENTER, 118, 42, pal, () => {
+      drawBubble(WIDTH - 74, CENTER, 120, 44, pal, () => {
         ctx.fillStyle = pal.bubbleText;
         ctx.font = '600 11.5px -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(courseUp ? 'Course-up' : 'North-up', 0, -2);
         ctx.fillStyle = pal.accent;
-        ctx.font = '600 10.5px ui-monospace, SFMono-Regular, monospace';
+        ctx.font = '500 10.5px ui-monospace, SFMono-Regular, monospace';
         ctx.fillText(`${currentRadiusNm.toFixed(2)} nm`, 0, 12);
       });
 
@@ -1943,7 +2092,7 @@
           ctx.font = '600 13px ui-monospace, monospace';
           ctx.fillText(`P${ownRank}/${totalBoats}`, 0, -5);
           ctx.fillStyle = pal.bubbleMuted;
-          ctx.font = '600 9.5px sans-serif';
+          ctx.font = '500 9.5px sans-serif';
           ctx.fillText('Fleet', 0, 9);
         });
 
@@ -1954,7 +2103,7 @@
             ctx.fillStyle = pal.losing;
             ctx.font = '600 11px sans-serif';
             ctx.fillText(`#${ownRank - 1} ${ahead.name}`, 0, -5);
-            ctx.font = '600 11px ui-monospace, monospace';
+            ctx.font = '500 11px ui-monospace, monospace';
             ctx.fillText(`-${delta}s`, 0, 9);
           });
         } else {
@@ -1963,7 +2112,7 @@
             ctx.fillStyle = pal.saving;
             ctx.font = '600 11px sans-serif';
             ctx.fillText('Leading', 0, -5);
-            ctx.font = '600 10px ui-monospace, monospace';
+            ctx.font = '500 10px ui-monospace, monospace';
             ctx.fillText('P1 overall', 0, 9);
           });
         }
@@ -1974,7 +2123,7 @@
           ctx.font = '600 11.5px sans-serif';
           ctx.fillText(own.name, 0, -5);
           ctx.fillStyle = pal.bubbleText;
-          ctx.font = '600 10px ui-monospace, monospace';
+          ctx.font = '500 10px ui-monospace, monospace';
           ctx.fillText(`${own.sog.toFixed(1)}k · ${(own.vmc ?? own.sog).toFixed(1)} vmc`, 0, 9);
         });
 
@@ -1985,7 +2134,7 @@
             ctx.fillStyle = pal.saving;
             ctx.font = '600 11px sans-serif';
             ctx.fillText(`#${ownRank + 1} ${behind.name}`, 0, -5);
-            ctx.font = '600 11px ui-monospace, monospace';
+            ctx.font = '500 11px ui-monospace, monospace';
             ctx.fillText(`+${delta}s`, 0, 9);
           });
         } else {
@@ -1994,7 +2143,7 @@
             ctx.fillStyle = pal.bubbleMuted;
             ctx.font = '600 10.5px sans-serif';
             ctx.fillText('Tail', 0, -4);
-            ctx.font = '600 9.5px ui-monospace, monospace';
+            ctx.font = '500 9.5px ui-monospace, monospace';
             ctx.fillText(`P${ownRank}`, 0, 9);
           });
         }
@@ -2012,7 +2161,7 @@
             ctx.font = '600 10.5px sans-serif';
             ctx.fillText(`${i + 1}. ${b.name}`, 0, -5);
             ctx.fillStyle = pal.bubbleText;
-            ctx.font = '600 10px ui-monospace, monospace';
+            ctx.font = '500 10px ui-monospace, monospace';
             ctx.fillText(b.is_own_ship ? `${b.sog.toFixed(1)}k` : MS.formatDelta(b.corrected_delta_s), 0, 9);
           });
         });
@@ -2030,13 +2179,13 @@
             ctx.font = '600 10.5px sans-serif';
             ctx.fillText(`${i + 1}. ${b.name}`, 0, -3);
             ctx.fillStyle = pal.bubbleMuted;
-            ctx.font = '600 9.5px ui-monospace, monospace';
+            ctx.font = '500 9.5px ui-monospace, monospace';
             ctx.fillText(b.is_own_ship ? `${b.sog.toFixed(1)}k` : MS.formatDelta(b.corrected_delta_s), 0, 9);
           });
         });
-        drawBubble(CENTER, 694, 240, 26, pal, () => {
+        drawBubble(CENTER, 694, 244, 28, pal, () => {
           ctx.fillStyle = pal.accent;
-          ctx.font = '600 10.5px ui-monospace, monospace';
+          ctx.font = '500 10.5px ui-monospace, monospace';
           ctx.textAlign = 'center';
           ctx.fillText(`P${ownRank} · Wind ${MS.formatDeg(state.twd)} @ ${state.tws.toFixed(0)}k · ${(own.vmc ?? own.sog).toFixed(1)} vmc`, 0, 4);
         });
@@ -2078,69 +2227,60 @@
       }).join('');
     }
 
-    setInterval(async () => {
+    async function pollHelmTick() {
       const banner = document.getElementById('stale-banner');
-      if (useLiveApi) {
-        try {
-          const res = await fetch('/api/race');
-          if (res.ok) {
-            lastLiveOkMs = Date.now();
-            if (banner) banner.classList.remove('visible');
-            const data = await res.json();
-            if (data.venue && data.venue !== currentVenue) {
-              setVenue(data.venue, false);
-              updateVenueButtons(data.venue);
-            }
-            if (data.twd != null) state.twd = data.twd;
-            if (data.tws != null) state.tws = data.tws;
-            if (Array.isArray(data.fleet) && data.fleet.length) state.fleet = data.fleet;
-            if (data.polars) state.polars = data.polars;
-            if (data.current) state.current = data.current;
-            if (data.laylines) state.laylines = data.laylines;
-            if (data.course) {
-              state.course = data.course;
-              state.marks = {
-                pin: data.course.pin ? MS.normMark(data.course.pin, state.marks.pin) : state.marks.pin,
-                rc: data.course.rc ? MS.normMark(data.course.rc, state.marks.rc) : state.marks.rc,
-                windward: data.course.windward ? MS.normMark(data.course.windward, state.marks.windward) : state.marks.windward,
-                leeward: data.course.leeward ? MS.normMark(data.course.leeward, state.marks.leeward) : state.marks.leeward
-              };
-            }
-            if (data.countdown != null) countdownRemaining = data.countdown;
-            if (data.replay) {
-              replayState = data.replay;
-              updateReplayButtons();
-            }
-            if (activeModal === 'modal-leaderboard') updateLeaderboardTable();
-            if (activeModal === 'modal-start') updateStartModal();
-            if (selectedBoatMmsi !== null) updateVesselInspector();
-            markDirty();
-          } else if (banner && Date.now() - lastLiveOkMs > 5000) {
-            banner.classList.add('visible');
-          }
-        } catch (e) {
-          if (banner && Date.now() - lastLiveOkMs > 5000) {
-            banner.classList.add('visible');
-          }
-        }
-      } else {
+      try {
+        const res = await fetch('/api/race');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        lastLiveOkMs = Date.now();
         if (banner) banner.classList.remove('visible');
-        for (const b of state.fleet) {
-          const [nLat, nLon] = MS.stepLatLon(b.lat, b.lon, b.cog, b.sog, 1.0);
-          b.lat = nLat;
-          b.lon = nLon;
-          const activeMark = state.marks ? state.marks.windward : null;
-          if (activeMark) {
-            b.dtm = MS.geoDistNm(b.lat, b.lon, activeMark.lat, activeMark.lon);
-          }
+        const data = await res.json();
+        if (data.venue && data.venue !== currentVenue) {
+          setVenue(data.venue, false);
+          updateVenueButtons(data.venue);
         }
+        if (data.twd != null) state.twd = data.twd;
+        if (data.tws != null) state.tws = data.tws;
+        if (data.twd_median != null) state.twd_median = data.twd_median;
+        if (data.twd_shift != null) state.twd_shift = data.twd_shift;
+        if (Array.isArray(data.wind_history)) state.wind_history = data.wind_history;
+        if (Array.isArray(data.fleet) && data.fleet.length) state.fleet = data.fleet;
+        if (data.polars) state.polars = data.polars;
+        if (data.current) state.current = data.current;
+        if (data.laylines) state.laylines = data.laylines;
+        if (data.course) {
+          state.course = data.course;
+          state.marks = {
+            pin: data.course.pin ? MS.normMark(data.course.pin, state.marks.pin) : state.marks.pin,
+            rc: data.course.rc ? MS.normMark(data.course.rc, state.marks.rc) : state.marks.rc,
+            windward: data.course.windward ? MS.normMark(data.course.windward, state.marks.windward) : state.marks.windward,
+            leeward: data.course.leeward ? MS.normMark(data.course.leeward, state.marks.leeward) : state.marks.leeward
+          };
+          updateLegButton();
+        }
+        if (data.countdown != null) countdownRemaining = data.countdown;
+        if (data.replay) {
+          replayState = data.replay;
+          updateReplayButtons();
+        }
+      } catch (e) {
+        if (useLiveApi && banner && Date.now() - lastLiveOkMs > 5000) {
+          banner.classList.add('visible');
+        }
+        MS.stepSimulatedFleet(state, 1.0, currentVenue);
+        updateLegButton();
         if (countdownRemaining > 0) countdownRemaining--;
-        if (activeModal === 'modal-start') updateStartModal();
-        if (selectedBoatMmsi !== null) updateVesselInspector();
-        markDirty();
       }
+
       updateCountdownDisplay();
-    }, 1000);
+      updateWindTrendStrip();
+      if (activeModal === 'modal-leaderboard') updateLeaderboardTable();
+      if (activeModal === 'modal-start') updateStartModal();
+      if (selectedBoatMmsi !== null) updateVesselInspector();
+      markDirty();
+    }
+
+    setInterval(pollHelmTick, 1000);
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
@@ -2149,6 +2289,7 @@
     }
 
     loadIdxConfig();
+    pollHelmTick();
     markDirty();
   </script>
 </body>

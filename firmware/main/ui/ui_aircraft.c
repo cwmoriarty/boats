@@ -52,6 +52,7 @@ static bool s_emerg[ADSB_MAX + 1];     // by table row: drawn red
 
 static void refresh_list(void)
 {
+    if (!s_list) return;
     s_list_gen = adsb_generation();
     s_nlist = adsb_snapshot(s_list, ADSB_MAX);
     settings_t cfg;

@@ -44,6 +44,8 @@ static const char *TAG = "web";
 extern const char index_html_start[] asm("_binary_index_html_start");
 extern const char index_html_end[] asm("_binary_index_html_end");
 
+static void add_cors_headers(httpd_req_t *req);
+
 static esp_err_t send_json(httpd_req_t *req, cJSON *root)
 {
     char *s = root ? cJSON_PrintUnformatted(root) : NULL;
@@ -58,6 +60,7 @@ static esp_err_t send_json(httpd_req_t *req, cJSON *root)
 
 static esp_err_t send_error(httpd_req_t *req, const char *status, const char *msg)
 {
+    add_cors_headers(req);
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "error", msg);
     httpd_resp_set_status(req, status);
@@ -93,6 +96,7 @@ static esp_err_t index_get(httpd_req_t *req)
 
 static esp_err_t config_get(httpd_req_t *req)
 {
+    add_cors_headers(req);
     settings_t cfg;
     settings_get(&cfg);
     char ssid[33], pass[65], secret[48];
@@ -108,6 +112,7 @@ static esp_err_t config_get(httpd_req_t *req)
 
 static esp_err_t config_post(httpd_req_t *req)
 {
+    add_cors_headers(req);
     cJSON *root = read_json(req);
     if (!root) return send_error(req, "400 Bad Request", "invalid JSON");
 
@@ -660,7 +665,7 @@ static esp_err_t coprocessor_post(httpd_req_t *req)
     if (req->content_len <= 0 || req->content_len > 4 * 1024 * 1024) {
         return send_error(req, "400 Bad Request", "upload the ESP32-C6 firmware .bin (up to 4 MB)");
     }
-    cp_update_t *u = cp_update_begin();
+    cp_update_t *u = cp_update_begin(req->content_len);
     char *buf = malloc(4096);
     if (!u || !buf) {
         free(buf);
@@ -985,6 +990,7 @@ static bool authorized(httpd_req_t *req)
 static esp_err_t guarded(httpd_req_t *req)
 {
     if (!authorized(req)) {
+        add_cors_headers(req);
         httpd_resp_set_status(req, "401 Unauthorized");
         httpd_resp_set_hdr(req, "WWW-Authenticate", "Basic realm=\"AIS display\", charset=\"UTF-8\"");
         httpd_resp_set_type(req, "text/plain");
@@ -1082,6 +1088,8 @@ static esp_err_t countdown_post(httpd_req_t *req)
         race_mgr_start_countdown(sec);
     } else if (strcmp(action, "sync") == 0) {
         race_mgr_sync_countdown(1);
+    } else if (strcmp(action, "toggle") == 0) {
+        race_mgr_toggle_countdown();
     } else {
         cJSON_Delete(root);
         return send_error(req, "400 Bad Request", "unknown countdown action");
@@ -1090,11 +1098,41 @@ static esp_err_t countdown_post(httpd_req_t *req)
     return race_get(req);
 }
 
+static esp_err_t gps_post(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    cJSON *root = read_json(req);
+    if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
+    const cJSON *jlat = cJSON_GetObjectItem(root, "lat");
+    const cJSON *jlon = cJSON_GetObjectItem(root, "lon");
+    const cJSON *jsog = cJSON_GetObjectItem(root, "sog");
+    const cJSON *jcog = cJSON_GetObjectItem(root, "cog");
+    if (!cJSON_IsNumber(jlat) || !cJSON_IsNumber(jlon)) {
+        cJSON_Delete(root);
+        return send_error(req, "400 Bad Request", "missing lat/lon coordinates");
+    }
+    double lat = jlat->valuedouble;
+    double lon = jlon->valuedouble;
+    double sog = cJSON_IsNumber(jsog) ? jsog->valuedouble : 0.0;
+    double cog = cJSON_IsNumber(jcog) ? jcog->valuedouble : 0.0;
+    cJSON_Delete(root);
+    if (!isfinite(lat) || !isfinite(lon) || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0 ||
+        !isfinite(sog) || !isfinite(cog)) {
+        return send_error(req, "400 Bad Request", "invalid GPS telemetry");
+    }
+    if (sog < 0.0) sog = 0.0;
+    if (sog > 102.2) sog = 102.2;
+    cog = fmod(cog, 360.0);
+    if (cog < 0.0) cog += 360.0;
+    race_mgr_update_own_gps(lat, lon, (float)sog, (float)cog);
+    return race_get(req);
+}
+
 void web_server_start(void)
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.stack_size = 8192;
-    cfg.max_uri_handlers = 32;
+    cfg.max_uri_handlers = 40;
     cfg.lru_purge_enable = true;
     cfg.recv_wait_timeout = 30;
     cfg.send_wait_timeout = 30;
@@ -1108,6 +1146,7 @@ void web_server_start(void)
         {.uri = "/", .method = HTTP_GET, .handler = index_get},
         {.uri = "/api/config", .method = HTTP_GET, .handler = config_get},
         {.uri = "/api/config", .method = HTTP_POST, .handler = config_post},
+        {.uri = "/api/config", .method = HTTP_OPTIONS, .handler = cors_options},
         {.uri = "/api/wifi", .method = HTTP_POST, .handler = wifi_post},
         {.uri = "/api/weatherlink/stations", .method = HTTP_POST, .handler = weatherlink_stations_post},
         {.uri = "/api/status", .method = HTTP_GET, .handler = status_get},
@@ -1120,6 +1159,8 @@ void web_server_start(void)
         {.uri = "/api/ping_line", .method = HTTP_OPTIONS, .handler = cors_options},
         {.uri = "/api/countdown", .method = HTTP_POST, .handler = countdown_post},
         {.uri = "/api/countdown", .method = HTTP_OPTIONS, .handler = cors_options},
+        {.uri = "/api/gps", .method = HTTP_POST, .handler = gps_post},
+        {.uri = "/api/gps", .method = HTTP_OPTIONS, .handler = cors_options},
         {.uri = "/api/map", .method = HTTP_POST, .handler = map_post},
         {.uri = "/api/flags", .method = HTTP_POST, .handler = flags_post},
         {.uri = "/api/coprocessor", .method = HTTP_POST, .handler = coprocessor_post},

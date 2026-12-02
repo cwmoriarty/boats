@@ -187,6 +187,14 @@ ais_result_t ais_decode_payload(const char *payload, int fill_bits, ais_report_t
 // Returns true if valid and *out populated (with is_own_ship = true).
 bool nmea_parse_rmc(const char *line, ais_report_t *out);
 
+// Parse NMEA 0183 sailing instrument sentences:
+//   $--MWV: Wind speed and angle (is_true = true for 'T', false for 'R' apparent)
+//   $--MWD: True wind direction (degrees true) and speed (knots)
+//   $--VHW: Heading (degrees true) and boat speed through water (knots)
+bool nmea_parse_mwv(const char *line, float *angle_deg, float *speed_kn, bool *is_true);
+bool nmea_parse_mwd(const char *line, float *twd_deg, float *tws_kn);
+bool nmea_parse_vhw(const char *line, float *hdg_true_deg, bool *has_hdg, float *stw_kn, bool *has_stw);
+
 // Human-readable strings for display.
 const char *ais_ship_type_str(uint8_t type);
 const char *ais_nav_status_str(uint8_t status);

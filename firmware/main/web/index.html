@@ -3,39 +3,144 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AIS Display</title>
+<meta name="color-scheme" content="dark light">
+<title>AIS Display — Settings &amp; Status</title>
 <style>
-  :root { --bg:#0d1b2a; --card:#1b2b3f; --fg:#e8eef5; --muted:#8fa3b8; --accent:#3fa7f5; --ok:#3ccf7a; --bad:#f2545b; --warn:#f5b13f; }
+  :root {
+    color-scheme: dark light;
+    --bg: #0f0f10;
+    --card: #161618;
+    --surface-raised: #1e1e21;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --fg: #f4f4f6;
+    --muted: #9898a0;
+    --accent: #74c69d;
+    --accent-hover: #8fd4b2;
+    --accent-soft: rgba(116, 198, 157, 0.14);
+    --accent-fg: #0c1f17;
+    --ok: #4cc38a;
+    --bad: #e5484d;
+    --warn: #e5a000;
+    --target-size: 36px;
+    accent-color: var(--accent);
+    scrollbar-color: #71717a #161618;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f4f4f5;
+      --card: #ffffff;
+      --surface-raised: #fafafa;
+      --border: rgba(0, 0, 0, 0.09);
+      --border-strong: rgba(0, 0, 0, 0.22);
+      --fg: #111113;
+      --muted: #55555e;
+      --accent: #2d6a4f;
+      --accent-hover: #23533d;
+      --accent-soft: rgba(45, 106, 79, 0.11);
+      --accent-fg: #ffffff;
+      --ok: #16794c;
+      --bad: #c92a2a;
+      --warn: #a16207;
+      scrollbar-color: #71717a #fafafa;
+    }
+  }
+  @media (pointer: coarse) {
+    :root { --target-size: 44px; }
+  }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; padding:16px; }
-  main { max-width:640px; margin:0 auto; }
-  h1 { font-size:22px; margin:4px 0 16px; }
-  h2 { font-size:16px; margin:0 0 12px; color:var(--accent); }
-  section { background:var(--card); border-radius:12px; padding:16px; margin-bottom:16px; }
-  label { display:block; margin:10px 0 4px; color:var(--muted); font-size:13px; }
-  input, select { width:100%; padding:9px 10px; border-radius:8px; border:1px solid #33475e; background:#0f2133; color:var(--fg); font-size:15px; }
-  .row { display:flex; gap:12px; flex-wrap:wrap; }
-  .row > div { flex:1 1 140px; }
-  button { margin-top:14px; padding:9px 18px; border:0; border-radius:8px; background:var(--accent); color:#04121f; font-weight:600; font-size:15px; cursor:pointer; }
-  button:disabled { opacity:.5; cursor:default; }
-  .msg { margin-top:10px; font-size:14px; min-height:1.2em; }
-  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
-  table { width:100%; border-collapse:collapse; font-size:14px; }
-  td { padding:3px 0; vertical-align:top; } td:first-child { color:var(--muted); width:38%; }
-  .hint { color:var(--muted); font-size:13px; margin-top:6px; }
-  a { color:var(--accent); }
-  code { background:#0f2133; padding:1px 5px; border-radius:4px; }
-  label.check { display:flex; align-items:center; gap:10px; color:var(--fg); font-size:15px; margin:12px 0 4px; }
-  label.check input { width:auto; margin:0; }
-  #distress { background:#5a1820; border:3px solid var(--bad); color:#fff; border-radius:10px; padding:12px 16px;
-              margin:0 0 16px; font-size:17px; }
-  #distress b { color:var(--bad); font-size:20px; }
+  b, strong { font-weight: 600; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 16px;
+    overflow-wrap: break-word;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; margin: 4px 0 16px; text-wrap: balance; }
+  h2 { font-size: 15px; font-weight: 600; margin: 0 0 12px; color: var(--accent); text-wrap: balance; }
+  section {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  label { display: block; margin: 12px 0 4px; color: var(--muted); font-size: 13px; font-weight: 500; }
+  input, select {
+    width: 100%;
+    min-block-size: var(--target-size);
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-raised);
+    color: var(--fg);
+    font-size: 15px;
+  }
+  input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .row > div { flex: 1 1 140px; min-inline-size: 0; }
+  button {
+    margin-top: 16px;
+    min-block-size: var(--target-size);
+    padding: 8px 16px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-weight: 600;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background-color 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  button:hover:not(:disabled) { background: var(--accent-hover); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  progress { width: 100%; height: 8px; margin-top: 8px; border-radius: 4px; }
+  .msg { margin-top: 8px; font-size: 14px; min-height: 1.2em; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  td { padding: 4px 0; vertical-align: top; }
+  td:first-child { color: var(--muted); width: 38%; padding-right: 8px; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 8px; text-wrap: pretty; }
+  a { color: var(--accent); overflow-wrap: anywhere; }
+  code { background: var(--surface-raised); padding: 2px 6px; border-radius: 4px; font-size: 13px; overflow-wrap: anywhere; }
+  label.check {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--fg);
+    font-size: 15px;
+    font-weight: 400;
+    margin: 12px 0 4px;
+    min-block-size: var(--target-size);
+    cursor: pointer;
+  }
+  label.check input { width: 18px; height: 18px; min-block-size: 18px; margin: 0; flex-shrink: 0; }
+  #distress {
+    background: rgba(229, 72, 77, 0.14);
+    border: 1px solid var(--bad);
+    color: var(--fg);
+    border-radius: 12px;
+    padding: 12px 16px;
+    margin: 0 0 16px;
+    font-size: 15px;
+  }
+  .distress-row { display: flex; align-items: flex-start; gap: 8px; }
+  .distress-row + .distress-row { margin-top: 8px; }
+  .distress-icon { width: 18px; height: 18px; stroke: var(--bad); stroke-width: 1.5; fill: none; flex-shrink: 0; margin-top: 2px; }
+  #distress b { color: var(--bad); font-weight: 600; }
 </style>
 </head>
 <body>
 <main>
-  <h1>AIS Display</h1>
-  <div id="distress" hidden></div>
+  <h1>AIS display</h1>
+  <div id="distress" role="alert" hidden></div>
 
   <section>
     <h2>Status</h2>
@@ -43,7 +148,7 @@
     <button id="restart_btn" onclick="restartDisplay()">Restart display</button>
     <div class="msg" id="restart_msg"></div>
     <div class="hint">The display remembers the name, call sign, type and size of every vessel it has heard, on the
-      microSD card, so a vessel it has heard before shows its name as soon as it's back in range.</div>
+      microSD card, so a vessel it has heard before shows its name as soon as it is back in range.</div>
     <button id="forget_btn" onclick="forgetVessels()">Forget all vessels</button>
     <div class="msg" id="forget_msg"></div>
   </section>
@@ -55,9 +160,26 @@
       <div><label for="ais_host">Host name or IP</label><input id="ais_host" placeholder="192.168.1.50"></div>
       <div style="flex:0 1 120px"><label for="ais_port">TCP port</label><input id="ais_port" type="number" min="1" max="65535"></div>
     </div>
-    <div class="hint">NMEA 0183 over TCP. Timestamped lines are fine; unsupported messages are ignored.</div>
+    <div class="hint">NMEA 0183 over TCP (AIS, GPS RMC, wind MWV/MWD, and water speed VHW). Timestamped lines are fine; unsupported messages are ignored.</div>
     <button onclick="saveConfig(['net_enabled','ais_host','ais_port'], 'ais_msg')">Save</button>
     <div class="msg" id="ais_msg"></div>
+  </section>
+
+  <section>
+    <h2>Sailing race</h2>
+    <div class="row">
+      <div>
+        <label for="own_mmsi">Own boat MMSI</label>
+        <input id="own_mmsi" type="number" min="0" max="999999999" placeholder="368000001">
+      </div>
+      <div style="flex:0 1 160px">
+        <label for="own_phrf">Own PHRF rating</label>
+        <input id="own_phrf" type="number" min="-150" max="400" placeholder="108">
+      </div>
+    </div>
+    <div class="hint">Used by the tactical race engine and companion web app (<code>/api/race</code>) to score live PHRF Time-on-Distance standings against nearby AIS vessels. Leave MMSI at 0 if your boat only sends <code>!AIVDO</code> or <code>$GPRMC</code>.</div>
+    <button onclick="saveConfig(['own_mmsi','own_phrf'], 'race_msg')">Save</button>
+    <div class="msg" id="race_msg"></div>
   </section>
 
   <section>
@@ -157,7 +279,7 @@
     <input id="wifi_pass" type="password" autocomplete="new-password">
     <button id="wifi_btn" onclick="saveWifi()">Connect</button>
     <div class="msg" id="wifi_msg"></div>
-    <div class="hint">The new network is tested before it's saved. If it fails, the display goes back to the previous network (and keeps its access point on).</div>
+    <div class="hint">The new network is tested before it is saved. If it fails, the display goes back to the previous network (and keeps its access point on).</div>
   </section>
 
   <section>
@@ -178,7 +300,7 @@
   <section>
     <h2>Wi-Fi chip firmware</h2>
     <div class="hint">Wi-Fi runs on a separate ESP32-C6 chip with its own firmware: currently version <b id="cp_version">…</b>.
-      To update it, upload its firmware image (<code>coprocessor/build/eh_cp_ota_coprocessor_ota.bin</code>). The display restarts when it's done.
+      To update it, upload its firmware image (<code>coprocessor/build/eh_cp_ota_coprocessor_ota.bin</code>). The display restarts when it is done.
       If an update fails part way, the old firmware keeps running.</div>
     <label for="cp_file">ESP32-C6 firmware (.bin)</label>
     <input id="cp_file" type="file" accept=".bin,application/octet-stream">
@@ -249,13 +371,12 @@
     <div class="hint">Saved with <b>Save logs</b> on the display's Network screen (it works without the network),
       to the microSD card. The newest 10 are kept, each with the last crash's core dump if there was one.</div>
     <table id="logs"><tr><td>Loading…</td><td></td></tr></table>
-    <div class="hint"><a href="/log" target="_blank">Live log</a> ·
+    <div class="hint"><a href="/log" target="_blank" rel="noopener">Live log</a> ·
       <a href="/api/coredump" download>Last crash's core dump</a></div>
   </section>
 </main>
 
 <script>
-// IANA name -> POSIX TZ rule.
 const ZONES = [
   ["America/New_York", "EST5EDT,M3.2.0,M11.1.0"],
   ["America/Chicago", "CST6CDT,M3.2.0,M11.1.0"],
@@ -318,7 +439,7 @@ function fillTz() {
 function tzChanged() { $("tz_custom_row").hidden = $("tz_select").value !== "custom"; }
 
 const SDR_GAINS = [0, 9, 14, 27, 37, 77, 87, 125, 144, 157, 166, 197, 207, 229, 254, 280, 297, 328, 338, 364,
-  372, 386, 402, 421, 434, 439, 445, 480, 496];  // R820T steps, tenths of a dB
+  372, 386, 402, 421, 434, 439, 445, 480, 496];
 function fillGains() {
   const sel = $("sdr_gain");
   sel.add(new Option("Auto: best fixed gain (recommended)", "-2"));
@@ -335,9 +456,9 @@ function showConfig(c) {
   if ("sdr_ppm" in c && document.activeElement !== $("sdr_ppm")) $("sdr_ppm").value = c.sdr_ppm;
   if (c.retransmit) showFwd(c.retransmit);
   if ("wl_key" in c) showWlChoice(c);
-  for (const k of ["ais_host", "ais_port", "tide_station", "center_lat", "center_lon", "brightness", "tz_posix",
-                   "wx_zone", "wx_buoy", "wx_obs", "wl_key", "adsb_url", "adsb_range_nm"]) {
-    if (document.activeElement !== $(k)) $(k).value = c[k] ?? "";
+  for (const k of ["ais_host", "ais_port", "own_mmsi", "own_phrf", "tide_station", "center_lat", "center_lon",
+                   "brightness", "tz_posix", "wx_zone", "wx_buoy", "wx_obs", "wl_key", "adsb_url", "adsb_range_nm"]) {
+    if ($(k) && document.activeElement !== $(k)) $(k).value = c[k] ?? "";
   }
   if (c.ais_port === 0) $("ais_port").value = "";
   $("flags_count").textContent = "flag_count" in c ? `Flags on card: ${c.flag_count}. ` : "";
@@ -354,7 +475,7 @@ function fieldValue(k) {
   const v = $(k).value.trim();
   if (k === "sdr_gain") return parseInt(v, 10);
   if (k === "sdr_ppm") return v === "" ? 0 : parseFloat(v);
-  if (["ais_port", "brightness", "adsb_range_nm"].includes(k)) return v === "" ? 0 : parseInt(v, 10);
+  if (["ais_port", "brightness", "adsb_range_nm", "own_mmsi", "own_phrf"].includes(k)) return v === "" ? 0 : parseInt(v, 10);
   if (["center_lat", "center_lon"].includes(k)) return parseFloat(v);
   return v;
 }
@@ -373,6 +494,9 @@ function saveConfig(keys, msgId) {
   if (keys.includes("center_lat") && (isNaN(body.center_lat) || isNaN(body.center_lon))) {
     return setMsg(msgId, "Enter latitude and longitude in decimal degrees.", "bad");
   }
+  if (keys.includes("own_phrf") && (isNaN(body.own_phrf) || body.own_phrf < -150 || body.own_phrf > 400)) {
+    return setMsg(msgId, "PHRF rating must be between -150 and 400.", "bad");
+  }
   postConfig(body, msgId);
 }
 
@@ -387,7 +511,7 @@ function saveSdr() {
   saveConfig(["sdr_enabled", "sdr_gain", "sdr_ppm", "sdr_bias_tee"], "sdr_cfg_msg");
 }
 
-const FWD_N = 5; // FWD_DEST_MAX
+const FWD_N = 5;
 function buildFwdRows() {
   let html = "";
   for (let i = 0; i < FWD_N; i++) {
@@ -452,7 +576,6 @@ function saveFwd() {
   postConfig({ retransmit: list }, "fwd_msg");
 }
 
-// WeatherLink station choice: "<station id>:<transmitter>" in the picker.
 function showWlChoice(c) {
   if (!$("wl_pick").options.length && c.wl_station) {
     $("wl_pick").innerHTML = `<option value="${c.wl_station}:${c.wl_tx}">Station ${c.wl_station}, transmitter ${c.wl_tx}</option>`;
@@ -518,8 +641,6 @@ function saveTideTz() {
   postConfig(body, "tide_msg").then(ok => { if (ok) $("wl_secret").value = ""; });
 }
 
-// XHR rather than fetch, for upload progress on large chart sets. id: "map" or
-// "flags", the prefix of the section's element ids and the API path.
 function uploadZip(id, zip, checking, installed) {
   const f = $(id + "_file").files[0];
   if (!f) return setMsg(id + "_msg", `Choose ${zip} first.`, "bad");
@@ -591,11 +712,15 @@ let sdrWasCapturing = false;
 function showSdr(r, x) {
   if (!r) return;
   const mb = b => (b / 1e6).toFixed(1) + " MB";
-  const states = { "off": "SDR support is off in this firmware", "no dongle": "not plugged in",
-    "turned off": "turned off (below)" };
+  const states = {
+    "off": "SDR support is off in this firmware",
+    "no dongle": "not plugged in",
+    "turned off": "turned off (below)",
+    "failed": "hardware error (check USB connection)"
+  };
   const live = r.state === "receiving" || r.state === "recording";
   $("sdr_state").textContent = (r.tuner ? r.tuner + ", " : "") + (states[r.state] || r.state);
-  $("sdr_state").className = live ? "ok" : "warn";
+  $("sdr_state").className = live ? "ok" : (r.state === "failed" ? "bad" : "warn");
   $("sdr_decoder").textContent = live ? `${r.cpu_pct.toFixed(0)}% of one CPU core` +
     (r.dropped_bytes ? `, ${(r.dropped_bytes / (2 * r.rate)).toFixed(1)} s of samples dropped (too slow)` : ", no samples dropped") +
     `; noise ${r.noise_dbfs.toFixed(1)} dBFS, tuning ${r.ppm >= 0 ? "+" : ""}${r.ppm.toFixed(1)} ppm` : "–";
@@ -619,13 +744,13 @@ function showSdr(r, x) {
   } else if (sdrWasCapturing) {
     sdrWasCapturing = false;
     if (c.error) setMsg("sdr_msg", "Recording failed: " + c.error, "bad");
-    else setMsg("sdr_msg", `Recorded ${c.seconds} s` + (c.dropped ? ` — but ${mb(c.dropped)} of samples were dropped (the card was too slow), so the file has gaps.` : ", nothing dropped."), c.dropped ? "warn" : "ok");
+    else setMsg("sdr_msg", `Recorded ${c.seconds} s` + (c.dropped ? ` — ${mb(c.dropped)} of samples were dropped (the card was too slow), so the file has gaps.` : ", nothing dropped."), c.dropped ? "warn" : "ok");
   }
   $("sdr_dl").hidden = r.state === "recording" || !c.file_bytes;
   $("sdr_dl_size").textContent = c.file_bytes ? `(${mb(c.file_bytes)})` : "";
 }
 
-let fwUpdating = null;  // version we were running when an update was sent
+let fwUpdating = null;
 function uploadFirmware() {
   const f = $("fw_file").files[0];
   if (!f) return setMsg("fw_msg", "Choose firmware/build/ais_display.bin first.", "bad");
@@ -675,7 +800,7 @@ function showFirmware(fw) {
   }
 }
 
-let restartUptime = null;  // uptime when a restart was asked for; a lower one means it's back
+let restartUptime = null;
 async function restartDisplay() {
   let q = "Restart the display now?";
   if ($("fw_version").textContent.includes("on trial"))
@@ -743,7 +868,6 @@ async function forgetVessels() {
   } catch (e) { setMsg("forget_msg", "Failed: " + e.message, "bad"); }
 }
 
-// One status row per weather source that's set up; off ones are left out.
 function weatherRows(w, now) {
   if (!w) return "";
   const age = t => (now && t ? ago(Math.max(0, now - t)) : "");
@@ -768,7 +892,6 @@ function weatherRows(w, now) {
   if (b.state !== "off") {
     let t = "", missing = [];
     if (b.id) {
-      // Wave data counts as missing if the buoy doesn't report it, or not in the last 3 hours (as on the map).
       const recent = when => when && now && now - when < 3 * 3600;
       const hasH = "wave_ft" in b && recent(b.wave_when), hasP = "period_s" in b && recent(b.period_when),
             hasD = "wave_dir" in b && recent(b.dir_when);
@@ -805,6 +928,8 @@ function weatherRows(w, now) {
   return html;
 }
 
+const WARN_SVG = '<svg class="distress-icon" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>';
+
 let lastUptime = Infinity;
 async function pollStatus() {
   try {
@@ -826,7 +951,6 @@ async function pollStatus() {
       (a.last_rx_s >= 0 ? `, data ${ago(a.last_rx_s)}` : ""), a.state === "connected" ? "ok" : a.state === "off" ? "" : "bad");
     html += row("Messages", `${a.reports} decoded, ${a.unsupported} unsupported, ${a.ignored} ignored, ${a.bad_checksum} bad checksum`);
     if (a.msg_types && a.msg_types.length) {
-      // Types the display doesn't use are greyed; counts are network / SDR.
       html += row("Message types", a.msg_types.map(t =>
         `<span style="${t.used ? "" : "opacity:.55"}">${t.type} ${esc(t.name)}: ${t.network} / ${t.sdr}</span>`).join("<br>") +
         `<div class="hint">network / SDR, since start-up; greyed types aren't used</div>`);
@@ -843,13 +967,12 @@ async function pollStatus() {
       html += row("Safety messages", s.safety.map(m =>
         `<span class="${m.kind === "distress" ? "bad" : m.kind === "notice" ? "warn" : ""}">${esc(m.text)}</span>` +
         ` <span class="hint">from ${who(m)}, ${ago(m.age_s)}${m.count > 1 ? `, ${m.count} times` : ""}</span>` +
-        (m.guess ? `<div class="hint"><b>Non-Emergency Decoding Guess</b><br>${esc(m.guess.trim()).replace(/\n/g, "<br>")}</div>` : "")).join("<br>"));
+        (m.guess ? `<div class="hint"><b>Beacon identifier details</b><br>${esc(m.guess.trim()).replace(/\n/g, "<br>")}</div>` : "")).join("<br>"));
     }
-    // A red banner at the top while there's a distress message from the last hour.
     const dist = (s.safety || []).filter(m => m.kind === "distress" && m.age_s < 3600);
     $("distress").hidden = !dist.length;
-    $("distress").innerHTML = dist.map(m => `<b>&#9888; DISTRESS:</b> ${esc(m.text)} — from ` +
-      (m.name ? `${esc(m.name)} (${m.mmsi})` : `MMSI ${m.mmsi}`) + `, ${ago(m.age_s)}`).join("<br>");
+    $("distress").innerHTML = dist.map(m => `<div class="distress-row">${WARN_SVG}<div><b>Distress alert:</b> ${esc(m.text)} — from ` +
+      (m.name ? `${esc(m.name)} (${m.mmsi})` : `MMSI ${m.mmsi}`) + `, ${ago(m.age_s)}</div></div>`).join("");
     html += row("Remembered vessels", cacheStatus(s.vessel_cache), s.vessel_cache.state === "error" ? "bad" : s.vessel_cache.state === "no card" ? "warn" : "");
     let tide = esc(t.state);
     if (t.next) tide = `next ${t.next.high ? "high" : "low"} ${fmtTime(t.next.time)}, ${t.next.height_ft.toFixed(1)} ft`;
@@ -912,7 +1035,6 @@ async function loadMemory() {
       $("mem_tasks").innerHTML = row("Tasks", "not available (needs CONFIG_FREERTOS_USE_TRACE_FACILITY)");
       return;
     }
-    // Internal-RAM stacks first, most unused first: the ones worth shrinking or moving.
     const t = m.tasks.slice().sort((a, b) => (a.stack_psram - b.stack_psram) || (b.stack_unused - a.stack_unused));
     $("mem_tasks").innerHTML = `<tr><td><b>Task</b></td><td><b>Stack never used</b> (core, priority, where)</td></tr>` +
       t.map(x => row(esc(x.name), `${(x.stack_unused / 1024).toFixed(1)} KB <span class="hint">(core ${x.core < 0 ? "any" : x.core},

@@ -17,8 +17,8 @@
 #define SDR_CAPTURE_MAX_S 600
 
 // SDR_OFF: no SDR support running; SDR_DISABLED: dongle present but turned off
-// in the settings.
-typedef enum { SDR_OFF, SDR_NONE, SDR_TESTING, SDR_READY, SDR_CAPTURING, SDR_DISABLED } sdr_state_t;
+// in the settings; SDR_FAILED: USB host setup failed.
+typedef enum { SDR_OFF, SDR_NONE, SDR_TESTING, SDR_READY, SDR_CAPTURING, SDR_DISABLED, SDR_FAILED } sdr_state_t;
 
 typedef struct {
     sdr_state_t state;

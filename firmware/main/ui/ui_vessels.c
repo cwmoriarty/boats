@@ -61,6 +61,7 @@ static int row_cmp(const void *a, const void *b)
 
 static void refresh_list(void)
 {
+    if (!s_vessels || !s_rows) return;
     s_generation = vessel_db_generation();
     int n = vessel_db_snapshot(s_vessels, VESSEL_MAX);
     settings_t cfg;

@@ -21,6 +21,7 @@
 #include "freertos/task.h"
 
 #include "https_lock.h"
+#include "race_mgr.h"
 #include "settings.h"
 #include "tide.h"
 #include "weatherlink.h"
@@ -134,7 +135,13 @@ static char *http_get(const char *url, int *status, char *err, size_t errlen)
     int total = 0;
     for (;;) {
         int n = esp_http_client_read(c, buf + total, RESP_MAX - 1 - total);
-        if (n <= 0) break;
+        if (n < 0) {
+            snprintf(err, errlen, "read error");
+            free(buf);
+            buf = NULL;
+            goto out;
+        }
+        if (n == 0) break;
         total += n;
         if (total >= RESP_MAX - 1) break;
     }
@@ -235,6 +242,9 @@ static void fetch_buoy(const settings_t *cfg)
     snprintf(s_data->buoy_id, sizeof(s_data->buoy_id), "%s", cfg->wx_buoy);
     s_data->have_buoy = true;
     unlock();
+    if (b.wind_dir.ok && b.wind_mph.ok && b.wind_dir.v >= 0.0f && b.wind_dir.v <= 360.0f && b.wind_mph.v >= 0.0f) {
+        race_mgr_set_wind_source(b.wind_dir.v, b.wind_mph.v * 0.868976f, RACE_WIND_BUOY);
+    }
     set_state(SRC_BUOY, WX_OK, NULL);
     s_due[SRC_BUOY] = time(NULL) + BUOY_EVERY_S;
 }
@@ -274,6 +284,9 @@ static void fetch_station(const settings_t *cfg)
     snprintf(s_data->station_name, sizeof(s_data->station_name), "%s", s_station_name);
     s_data->have_station = true;
     unlock();
+    if (c.has_wind && c.wind_dir >= 0 && c.wind_dir <= 360 && c.wind_mph >= 0.0f) {
+        race_mgr_set_wind_source((float)c.wind_dir, c.wind_mph * 0.868976f, RACE_WIND_STATION);
+    }
     set_state(SRC_STATION, WX_OK, NULL);
     s_due[SRC_STATION] = time(NULL) + STATION_EVERY_S;
 }

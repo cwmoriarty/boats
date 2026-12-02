@@ -8,6 +8,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
+#include "race_mgr.h"
+
 static const char *TAG = "met_db";
 
 static met_station_t s_st[MET_MAX];
@@ -87,6 +89,9 @@ void met_db_update(uint32_t mmsi, const ais_met_t *m)
     s->last_wall = wall > 1700000000 ? wall : 0;
     s_gen++;
     xSemaphoreGive(s_lock);
+    if ((m->fields & AIS_MET_WIND) && m->wind_dir < 360) {
+        race_mgr_set_wind_source((float)m->wind_dir, m->wind_kn, RACE_WIND_AIS_MET);
+    }
     if (is_new) ESP_LOGI(TAG, "weather station %lu site %u", (unsigned long)mmsi, m->site);
 }
 

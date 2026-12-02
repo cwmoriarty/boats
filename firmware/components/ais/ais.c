@@ -1092,7 +1092,11 @@ bool nmea_parse_rmc(const char *line, ais_report_t *out)
                                   fields[4][0] != 'S' && fields[4][0] != 's')) {
         return false;
     }
-    double raw_lat = strtod(fields[3], NULL);
+    char *end_lat = NULL;
+    double raw_lat = strtod(fields[3], &end_lat);
+    if (end_lat == fields[3] || *end_lat != '\0' || !isfinite(raw_lat) || raw_lat < 0.0 || raw_lat > 9000.0) {
+        return false;
+    }
     int lat_deg = (int)(raw_lat / 100.0);
     double lat_min = raw_lat - (lat_deg * 100.0);
     if (lat_deg < 0 || lat_deg > 90 || lat_min < 0.0 || lat_min >= 60.0) return false;
@@ -1105,7 +1109,11 @@ bool nmea_parse_rmc(const char *line, ais_report_t *out)
                                   fields[6][0] != 'W' && fields[6][0] != 'w')) {
         return false;
     }
-    double raw_lon = strtod(fields[5], NULL);
+    char *end_lon = NULL;
+    double raw_lon = strtod(fields[5], &end_lon);
+    if (end_lon == fields[5] || *end_lon != '\0' || !isfinite(raw_lon) || raw_lon < 0.0 || raw_lon > 18000.0) {
+        return false;
+    }
     int lon_deg = (int)(raw_lon / 100.0);
     double lon_min = raw_lon - (lon_deg * 100.0);
     if (lon_deg < 0 || lon_deg > 180 || lon_min < 0.0 || lon_min >= 60.0) return false;
@@ -1116,33 +1124,166 @@ bool nmea_parse_rmc(const char *line, ais_report_t *out)
     memset(out, 0, sizeof(*out));
     out->lat = lat;
     out->lon = lon;
+    out->heading = 511;
     out->fields = AIS_F_POS;
 
     // Field 7: SOG in knots (optional if empty)
     if (fields[7][0] != '\0') {
         char *endp = NULL;
         float sog = strtof(fields[7], &endp);
-        if (endp != fields[7] && sog >= 0.0f && sog < 200.0f) {
+        if (endp != fields[7] && *endp == '\0' && isfinite(sog) && sog >= 0.0f && sog < 200.0f) {
             out->sog_kn = sog;
             out->fields |= AIS_F_SOG;
         }
     }
 
-    // Field 8: COG in degrees (optional if empty)
+    // Field 8: COG in degrees (optional if empty; RMC does not carry compass heading)
     if (fields[8][0] != '\0') {
         char *endp = NULL;
         float cog = strtof(fields[8], &endp);
-        if (endp != fields[8] && cog >= 0.0f && cog <= 360.0f) {
+        if (endp != fields[8] && *endp == '\0' && isfinite(cog) && cog >= 0.0f && cog <= 360.0f) {
             if (cog >= 360.0f) cog = fmodf(cog, 360.0f);
             out->cog_deg = cog;
-            int h = (int)roundf(cog) % 360;
-            if (h < 0) h += 360;
-            out->heading = (uint16_t)h;
-            out->fields |= (AIS_F_COG | AIS_F_HEADING);
+            out->fields |= AIS_F_COG;
         }
     }
 
     out->cls = AIS_CLASS_B;
     out->is_own_ship = true;
     return true;
+}
+
+static bool nmea_extract_fields(const char *line, const char *suffix3, char *buf, size_t cap,
+                                char **fields, int max_fields, int *nf_out)
+{
+    if (!line || !buf || !fields || !nf_out) return false;
+    const char *s = strchr(line, '$');
+    if (!s || strlen(s) < 7) return false;
+    if (!isalpha((unsigned char)s[1]) || !isalpha((unsigned char)s[2])) return false;
+    if (strncmp(s + 3, suffix3, 3) != 0 || s[6] != ',') return false;
+
+    const char *star = strchr(s + 1, '*');
+    if (!star) return false;
+    int hi = hexval(star[1]), lo = hexval(star[2]);
+    if (hi < 0 || lo < 0) return false;
+    uint8_t sum = 0;
+    for (const char *q = s + 1; q < star; q++) sum ^= (uint8_t)*q;
+    if (sum != (uint8_t)((hi << 4) | lo)) return false;
+
+    size_t len = (size_t)(star - s);
+    if (len >= cap) return false;
+    memcpy(buf, s, len);
+    buf[len] = '\0';
+
+    int nf = 0;
+    char *cur = buf;
+    while (nf < max_fields && cur) {
+        fields[nf++] = cur;
+        char *comma = strchr(cur, ',');
+        if (!comma) break;
+        *comma = '\0';
+        cur = comma + 1;
+    }
+    *nf_out = nf;
+    return true;
+}
+
+static bool parse_finite_float(const char *s, float *out)
+{
+    if (!s || s[0] == '\0') return false;
+    char *endp = NULL;
+    float v = strtof(s, &endp);
+    if (endp == s || *endp != '\0' || !isfinite(v)) return false;
+    *out = v;
+    return true;
+}
+
+bool nmea_parse_mwv(const char *line, float *angle_deg, float *speed_kn, bool *is_true)
+{
+    if (!angle_deg || !speed_kn || !is_true) return false;
+    char buf[128];
+    char *f[8];
+    int nf = 0;
+    if (!nmea_extract_fields(line, "MWV", buf, sizeof(buf), f, 8, &nf) || nf < 6) return false;
+    if (f[5][0] != 'A' && f[5][0] != 'a') return false;
+
+    char ref = (char)toupper((unsigned char)f[2][0]);
+    if (ref != 'T' && ref != 'R') return false;
+
+    float ang = 0.0f, spd = 0.0f;
+    if (!parse_finite_float(f[1], &ang) || !parse_finite_float(f[3], &spd)) return false;
+    if (ang < 0.0f || ang > 360.0f || spd < 0.0f || spd > 250.0f) return false;
+
+    char unit = (char)toupper((unsigned char)f[4][0]);
+    if (unit == 'N') {
+        // already knots
+    } else if (unit == 'M') {
+        spd *= 1.943844f;
+    } else if (unit == 'K') {
+        spd *= 0.539957f;
+    } else {
+        return false;
+    }
+
+    if (ang >= 360.0f) ang = fmodf(ang, 360.0f);
+    *angle_deg = ang;
+    *speed_kn = spd;
+    *is_true = (ref == 'T');
+    return true;
+}
+
+bool nmea_parse_mwd(const char *line, float *twd_deg, float *tws_kn)
+{
+    if (!twd_deg || !tws_kn) return false;
+    char buf[128];
+    char *f[10];
+    int nf = 0;
+    if (!nmea_extract_fields(line, "MWD", buf, sizeof(buf), f, 10, &nf) || nf < 6) return false;
+
+    float dir = 0.0f;
+    if (!parse_finite_float(f[1], &dir) || dir < 0.0f || dir > 360.0f) return false;
+    if (f[2][0] != 'T' && f[2][0] != 't' && f[2][0] != '\0') return false;
+
+    float spd = 0.0f;
+    if (nf >= 6 && parse_finite_float(f[5], &spd)) {
+        if (nf >= 7 && f[6][0] != '\0' && toupper((unsigned char)f[6][0]) != 'N') return false;
+    } else if (nf >= 8 && parse_finite_float(f[7], &spd)) {
+        if (nf >= 9 && f[8][0] != '\0' && toupper((unsigned char)f[8][0]) != 'M') return false;
+        spd *= 1.943844f;
+    } else {
+        return false;
+    }
+    if (spd < 0.0f || spd > 250.0f) return false;
+    if (dir >= 360.0f) dir = fmodf(dir, 360.0f);
+    *twd_deg = dir;
+    *tws_kn = spd;
+    return true;
+}
+
+bool nmea_parse_vhw(const char *line, float *hdg_true_deg, bool *has_hdg, float *stw_kn, bool *has_stw)
+{
+    if (!hdg_true_deg || !has_hdg || !stw_kn || !has_stw) return false;
+    char buf[128];
+    char *f[10];
+    int nf = 0;
+    if (!nmea_extract_fields(line, "VHW", buf, sizeof(buf), f, 10, &nf) || nf < 6) return false;
+
+    *has_hdg = false;
+    *has_stw = false;
+    float hdg = 0.0f, stw = 0.0f;
+    if (parse_finite_float(f[1], &hdg) && hdg >= 0.0f && hdg <= 360.0f &&
+        (f[2][0] == 'T' || f[2][0] == 't' || f[2][0] == '\0')) {
+        if (hdg >= 360.0f) hdg = fmodf(hdg, 360.0f);
+        *hdg_true_deg = hdg;
+        *has_hdg = true;
+    }
+    if (parse_finite_float(f[5], &stw) && stw >= 0.0f && stw < 150.0f &&
+        (nf < 7 || f[6][0] == 'N' || f[6][0] == 'n' || f[6][0] == '\0')) {
+        *stw_kn = stw;
+        *has_stw = true;
+    } else if (nf >= 8 && parse_finite_float(f[7], &stw) && stw >= 0.0f && stw < 280.0f) {
+        *stw_kn = stw * 0.539957f;
+        *has_stw = true;
+    }
+    return *has_hdg || *has_stw;
 }

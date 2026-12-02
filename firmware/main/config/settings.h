@@ -84,6 +84,7 @@ typedef struct {
 #define SETTINGS_EV_FWD     BIT7  // a retransmit destination changed
 #define SETTINGS_EV_WEATHER BIT8  // a weather source changed (including the WeatherLink secret)
 #define SETTINGS_EV_ADSB    BIT9  // the dump1090 source, or its range
+#define SETTINGS_EV_RACE    BIT10 // own_mmsi or own_phrf changed
 
 #define ADSB_RANGE_DEFAULT_NM 10
 #define ADSB_RANGE_MAX_NM     250

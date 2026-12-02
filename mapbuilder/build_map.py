@@ -65,7 +65,7 @@ DEFAULT_LAYERS = [1, 2, 3, 4, 5, 6, 7]
 
 SCREEN_PX = 800         # the display is 800 px across; a level's radius spans half of that
 TILE_PX = 256
-MAX_RENDER_PX = 16384   # largest chart request; each zoom level is rendered in one piece if it fits
+MAX_RENDER_PX = 14336   # 56 tiles across (within NOAA's 14400 px WMS limit)
 PALETTE_COLORS = 128
 DEFAULT_WASH = 0.3      # how far chart colours are faded toward white, so vessels stand out
 PACK_MAGIC = b"AISPAK1\0"
@@ -144,6 +144,8 @@ def write_pack(path, cols, rows, tiles):
         cols*rows x (u32 offset, u32 length), row-major from the top-left tile,
         then the PNG data. Identical tiles share one copy; length 0 = no tile.
     """
+    if not (1 <= cols <= 4096 and 1 <= rows <= 4096):
+        raise RuntimeError(f"tile grid {cols}x{rows} out of supported u16 range (1..4096)")
     header = PACK_MAGIC + struct.pack("<HHHH", cols, rows, TILE_PX, 0)
     data_start = len(header) + cols * rows * 8
     blobs, where, index = [], {}, []
@@ -156,6 +158,8 @@ def write_pack(path, cols, rows, tiles):
                 continue
             key = hashlib.sha1(png).digest()
             if key not in where:
+                if pos + len(png) > 0xFFFFFFFF:
+                    raise RuntimeError(f"pack {path} exceeds 4 GB u32 offset limit")
                 where[key] = pos
                 blobs.append(png)
                 pos += len(png)
@@ -211,26 +215,37 @@ def build_level(i, radius, args, layers, cx, cy, out_dir):
         del img
         print(f"  rendered and cut in {time.time() - t0:.0f} s", flush=True)
     else:
-        # Render all blocks first and build a unified palette sample across the whole level
-        block_imgs = []
-        sample_w = max(64, 2048 // nblk)
-        composite = Image.new("RGB", (sample_w * nblk, sample_w * nblk))
+        # Render blocks as compressed PNG bytes in memory so multi-block builds stay under ~150 MB RAM,
+        # and build a proportional palette sample across the whole level.
+        block_pngs = []
+        comp_side = min(2048, cols * TILE_PX)
+        composite = Image.new("RGB", (comp_side, comp_side))
         order = sorted(((br, bc) for br in range(nblk) for bc in range(nblk)),
                        key=lambda p: (p[0] - (nblk - 1) / 2) ** 2 + (p[1] - (nblk - 1) / 2) ** 2)
         for n, (br, bc) in enumerate(order, 1):
             c0, r0 = bc * size, br * size
             nc, nr = min(size, cols - c0), min(size, rows - r0)
+            if nc <= 0 or nr <= 0:
+                continue
             x0 = origin_x + c0 * TILE_PX * merc_px
             y1 = origin_y - r0 * TILE_PX * merc_px
             bbox = (x0, y1 - nr * TILE_PX * merc_px, x0 + nc * TILE_PX * merc_px, y1)
             t0 = time.time()
             img = fetch_chart(bbox, nc * TILE_PX, nr * TILE_PX, layers)
-            composite.paste(img.resize((sample_w, sample_w), Image.Resampling.NEAREST), (bc * sample_w, br * sample_w))
-            block_imgs.append((c0, r0, nc, nr, img))
+            px0 = round(c0 * comp_side / cols)
+            py0 = round(r0 * comp_side / rows)
+            pw = max(1, round((c0 + nc) * comp_side / cols) - px0)
+            ph = max(1, round((r0 + nr) * comp_side / rows) - py0)
+            composite.paste(img.resize((pw, ph), Image.Resampling.NEAREST), (px0, py0))
+            buf = io.BytesIO()
+            img.save(buf, "PNG", compress_level=1)
+            block_pngs.append((c0, r0, nc, nr, buf.getvalue()))
+            del img
             print(f"  block {n}/{nblk * nblk} rendered in {time.time() - t0:.0f} s", flush=True)
         palette = composite.quantize(colors=PALETTE_COLORS, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
         del composite
-        for c0, r0, nc, nr, img in block_imgs:
+        for c0, r0, nc, nr, raw_png in block_pngs:
+            img = Image.open(io.BytesIO(raw_png)).convert("RGB")
             img = img.quantize(palette=palette, dither=Image.Dither.NONE)
             if args.wash:
                 img.putpalette(washed(palette, args.wash))
@@ -256,16 +271,22 @@ def build_level(i, radius, args, layers, cx, cy, out_dir):
 
 
 def parse_radii(text):
-    radii = sorted({float(r) for r in text.split(",") if r.strip()})
-    if not radii or any(r <= 0 or r > 60 for r in radii) or len(radii) > 8:
-        raise argparse.ArgumentTypeError("give 1 to 8 radii between 0 and 60 nm")
+    try:
+        vals = [float(r) for r in text.split(",") if r.strip()]
+    except ValueError as e:
+        raise argparse.ArgumentTypeError("radii must be numbers") from e
+    if not vals or any(not math.isfinite(r) or r < 0.1 or r > 60 for r in vals):
+        raise argparse.ArgumentTypeError("give 1 to 8 radii between 0.1 and 60 nm")
+    radii = sorted(set(vals))
+    if len(radii) > 8:
+        raise argparse.ArgumentTypeError("give at most 8 zoom radii")
     return radii
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--lat", type=float, required=True, help="centre latitude, decimal degrees (north positive)")
-    ap.add_argument("--lon", type=float, required=True, help="centre longitude, decimal degrees (east positive)")
+    ap.add_argument("--lat", type=float, help="centre latitude, decimal degrees (north positive)")
+    ap.add_argument("--lon", type=float, help="centre longitude, decimal degrees (east positive)")
     ap.add_argument("--radii-nm", type=parse_radii, default=parse_radii("0.5,1,2,4,10"),
                     help="comma-separated view radius for each zoom level in nautical miles (default 0.5,1,2,4,10)")
     ap.add_argument("--pan-nm", type=float, default=10.0,
@@ -286,15 +307,22 @@ def main():
         for k, v in LAYER_TITLES.items():
             print(f"{k:3d}  {v}{'  (default)' if k in DEFAULT_LAYERS else ''}")
         return 0
-    if not -80 <= args.lat <= 80 or not -180 <= args.lon <= 180:
+    if args.lat is None or args.lon is None:
+        ap.error("--lat and --lon are required")
+    if not (math.isfinite(args.lat) and math.isfinite(args.lon) and -80 <= args.lat <= 80 and -180 <= args.lon <= 180):
         ap.error("lat must be within +/-80 and lon within +/-180")
-    if not 0 <= args.wash < 1:
+    if not (math.isfinite(args.wash) and 0 <= args.wash < 1):
         ap.error("--wash must be from 0 up to (not including) 1")
     if args.max_render_px < TILE_PX:
         ap.error(f"--max-render-px must be at least {TILE_PX}")
-    if not 0 < args.pan_nm <= 30:
+    if not (math.isfinite(args.pan_nm) and 0 < args.pan_nm <= 30):
         ap.error("--pan-nm must be between 0 and 30")
-    layers = [int(x) for x in args.layers.split(",") if x.strip()]
+    try:
+        layers = [int(x) for x in args.layers.split(",") if x.strip()]
+    except ValueError:
+        ap.error("--layers must be comma-separated integer layer ids")
+    if not layers or any(x not in LAYER_TITLES for x in layers):
+        ap.error("unknown or empty --layers id (run --list-layers to inspect valid ids)")
 
     map_dir = os.path.join(args.out, "ais_map")
     os.makedirs(map_dir, exist_ok=True)
@@ -311,13 +339,13 @@ def main():
         "levels": [build_level(i, r, args, layers, cx, cy, map_dir) for i, r in enumerate(args.radii_nm)],
     }
     manifest_json = json.dumps(manifest, indent=2)
-    with open(os.path.join(map_dir, "manifest.json"), "w") as f:
+    with open(os.path.join(map_dir, "manifest.json"), "w", encoding="utf-8") as f:
         f.write(manifest_json + "\n")
 
-    # Entries are STORED (uncompressed) with sizes in the local headers so the
-    # display can unpack the upload as it streams in, without an inflater.
+    # Entries are STORED (uncompressed, standard 32-bit ZIP headers) with sizes in the local
+    # headers so the display can unpack the upload as it streams in, without an inflater.
     zip_path = os.path.join(args.out, "map_set.zip")
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as z:
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED, allowZip64=False) as z:
         z.write(os.path.join(map_dir, "manifest.json"), "manifest.json")
         for level in manifest["levels"]:
             z.write(os.path.join(map_dir, level["file"]), level["file"])

@@ -126,7 +126,7 @@ static bool get_num(const cJSON *o, const char *key, double lo, double hi, doubl
 {
     cJSON *v = cJSON_GetObjectItem(o, key);
     if (!v) return false;
-    if (!cJSON_IsNumber(v) || v->valuedouble < lo || v->valuedouble > hi) {
+    if (!cJSON_IsNumber(v) || !isfinite(v->valuedouble) || v->valuedouble < lo || v->valuedouble > hi) {
         *bad = key;
         return false;
     }

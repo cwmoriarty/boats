@@ -75,17 +75,25 @@ static void refresh(void)
     if (s_pass_confirm_since && lv_tick_elaps(s_pass_confirm_since) > CONFIRM_TIMEOUT_MS) set_pass_confirm(false);
 
     char buf[768];
-    int len = 0;
+    buf[0] = '\0';
+    size_t len = 0;
+#define APP(...) do { \
+    if (len < sizeof(buf) - 1) { \
+        int _w = snprintf(buf + len, sizeof(buf) - len, __VA_ARGS__); \
+        if (_w > 0) { \
+            len += (size_t)_w; \
+            if (len >= sizeof(buf)) len = sizeof(buf) - 1; \
+        } \
+    } \
+} while (0)
     if (w.state == WIFI_MGR_STA_CONNECTED) {
-        len += snprintf(buf + len, sizeof(buf) - len,
-                        "Wi-Fi: #3ccf7a %s#  (%d dBm)\nIP address: #3fa7f5 %s#  /  %s\nGateway: %s\nMAC: %s\n"
-                        "Internet: %s\nSettings: http://%s/\n",
-                        w.sta_ssid, w.rssi, w.sta_ip, w.sta_netmask, w.sta_gw, w.sta_mac, net_text(&w), w.sta_ip);
+        APP("Wi-Fi: #3ccf7a %s#  (%d dBm)\nIP address: #3fa7f5 %s#  /  %s\nGateway: %s\nMAC: %s\n"
+            "Internet: %s\nSettings: http://%s/\n",
+            w.sta_ssid, w.rssi, w.sta_ip, w.sta_netmask, w.sta_gw, w.sta_mac, net_text(&w), w.sta_ip);
     } else if (w.state == WIFI_MGR_STA_CONNECTING) {
-        len += snprintf(buf + len, sizeof(buf) - len, "Wi-Fi: #f5b13f connecting to %s...#\nMAC: %s\n", w.sta_ssid,
-                        w.sta_mac);
+        APP("Wi-Fi: #f5b13f connecting to %s...#\nMAC: %s\n", w.sta_ssid, w.sta_mac);
     } else {
-        len += snprintf(buf + len, sizeof(buf) - len, "Wi-Fi: #f5b13f no network set up#\n");
+        APP("Wi-Fi: #f5b13f no network set up#\n");
     }
 
     lv_obj_set_hidden(s_ap_box, !w.ap_active);
@@ -102,21 +110,18 @@ static void refresh(void)
     if (w.ap_active && !w.ap_left_s) lv_obj_add_state(s_ap_btn, LV_STATE_DISABLED);
     else lv_obj_remove_state(s_ap_btn, LV_STATE_DISABLED);
 
-    len += snprintf(buf + len, sizeof(buf) - len, "\nAIS: %s%s%s", nmea_state_str(n.state),
-                    n.host[0] ? " to " : "", n.host);
-    if (n.host[0]) len += snprintf(buf + len, sizeof(buf) - len, ":%u", n.port);
+    APP("\nAIS: %s%s%s", nmea_state_str(n.state), n.host[0] ? " to " : "", n.host);
+    if (n.host[0]) APP(":%u", n.port);
     if (n.state != NMEA_STATE_CONNECTED && n.last_error[0]) {
-        len += snprintf(buf + len, sizeof(buf) - len, "\n(%s)", n.last_error);
+        APP("\n(%s)", n.last_error);
     }
-    len += snprintf(buf + len, sizeof(buf) - len, "\n%lu messages, %d vessels", (unsigned long)n.stats.reports,
-                    vessel_db_count());
+    APP("\n%lu messages, %d vessels", (unsigned long)n.stats.reports, vessel_db_count());
     sdr_status_t r;
     sdr_get_status(&r);
     if (r.state != SDR_OFF) {
-        len += snprintf(buf + len, sizeof(buf) - len, "\nRTL-SDR: %s", sdr_state_str(r.state));
+        APP("\nRTL-SDR: %s", sdr_state_str(r.state));
         if (r.state == SDR_READY || r.state == SDR_CAPTURING) {
-            len += snprintf(buf + len, sizeof(buf) - len, ", %lu packets, CPU %.0f%%",
-                            (unsigned long)(r.demod.packets[0] + r.demod.packets[1]), r.cpu_pct);
+            APP(", %lu packets, CPU %.0f%%", (unsigned long)(r.demod.packets[0] + r.demod.packets[1]), r.cpu_pct);
         }
     }
     // Retransmit: one line, plus the first problem if a destination isn't sending.
@@ -131,12 +136,13 @@ static void refresh(void)
         else if (!problem[0]) snprintf(problem, sizeof(problem), "%d: %s", i + 1, fs.error[0] ? fs.error : ais_fwd_state_str(fs.state));
     }
     if (on) {
-        len += snprintf(buf + len, sizeof(buf) - len, "\nRetransmit: sending to %d of %d", sending, on);
-        if (problem[0]) len += snprintf(buf + len, sizeof(buf) - len, "\n(%s)", problem);
+        APP("\nRetransmit: sending to %d of %d", sending, on);
+        if (problem[0]) APP("\n(%s)", problem);
     }
     if (t.station[0]) {
-        len += snprintf(buf + len, sizeof(buf) - len, "\nTide station: %s %s", t.station, t.station_name);
+        APP("\nTide station: %s %s", t.station, t.station_name);
     }
+#undef APP
     if (strcmp(lv_label_get_text(s_info), buf) != 0) lv_label_set_text(s_info, buf);
 }
 

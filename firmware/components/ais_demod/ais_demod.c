@@ -98,6 +98,7 @@ typedef struct {
     int zpos, zn;
     float ui, uq;               // carrier phase reference (modulo 180 degrees), kept continuous
     int8_t c1, c2;              // last two symbol decisions
+    uint8_t renorm;
     hdlc_t coh;
 } slicer_t;
 
@@ -141,6 +142,7 @@ struct ais_demod {
     float coh_lpf[COH_TAPS];
     float mf[MF_TAPS];
     float lut_cos[LUT_N], lut_sin[LUT_N];
+    float lut_u8[256];
     chan_t ch[2];
     float ppm, corr_hz;
     bool tracking;
@@ -222,6 +224,7 @@ ais_demod_t *ais_demod_init(void *mem, ais_demod_sentence_fn fn, void *ctx)
         d->lut_cos[i] = cosf(2 * (float)M_PI * i / LUT_N);
         d->lut_sin[i] = sinf(2 * (float)M_PI * i / LUT_N);
     }
+    for (int i = 0; i < 256; i++) d->lut_u8[i] = (i - 127.5f) * (1.0f / 127.5f);
     d->ch[0].name = 'A';
     d->ch[0].f_ch = -CH_OFFSET;
     d->ch[1].name = 'B';
@@ -404,9 +407,13 @@ static void coherent_sample(ais_demod_t *d, chan_t *ch, slicer_t *s, float yi, f
     uint32_t idx = (uint32_t)(int32_t)(-ch->dc * SPS * (LUT_N / (2 * (float)M_PI))) & (LUT_N - 1);
     float wi = d->lut_sin[idx], wq = -d->lut_cos[idx];  // e^{ja} * -j
     float ri = s->rot_i * wi - s->rot_q * wq, rq = s->rot_i * wq + s->rot_q * wi;
-    float rn = 1 / sqrtf(ri * ri + rq * rq);
-    s->rot_i = ri * rn;
-    s->rot_q = rq * rn;
+    if ((++s->renorm & 63) == 0) {
+        float rn = 1.0f / sqrtf(ri * ri + rq * rq);
+        ri *= rn;
+        rq *= rn;
+    }
+    s->rot_i = ri;
+    s->rot_q = rq;
 
     s->zi[s->zpos] = zi;
     s->zq[s->zpos] = zq;
@@ -515,10 +522,13 @@ static void chan_sample(ais_demod_t *d, chan_t *ch, float yi, float yq)
     ch->coh_q[ch->cohpos] = ch->coh_q[ch->cohpos + COH_TAPS] = yq;
     ch->cohpos = (ch->cohpos + 1) % COH_TAPS;
     const float *ci = &ch->coh_i[ch->cohpos], *cq = &ch->coh_q[ch->cohpos];
-    float zi = 0, zq = 0;
-    for (int i = 0; i < COH_TAPS; i++) {
-        zi += ci[i] * d->coh_lpf[i];
-        zq += cq[i] * d->coh_lpf[i];
+    const int half_coh = COH_TAPS / 2;
+    float zi = (COH_TAPS & 1) ? ci[half_coh] * d->coh_lpf[half_coh] : 0.0f;
+    float zq = (COH_TAPS & 1) ? cq[half_coh] * d->coh_lpf[half_coh] : 0.0f;
+    for (int i = 0; i < half_coh; i++) {
+        float tap = d->coh_lpf[i];
+        zi += (ci[i] + ci[COH_TAPS - 1 - i]) * tap;
+        zq += (cq[i] + cq[COH_TAPS - 1 - i]) * tap;
     }
 
     slicer_sample(d, ch, &ch->sl[ch->n48 % SPS], m - ch->dc, m, pwr, zi, zq);
@@ -539,10 +549,13 @@ static void sample(ais_demod_t *d, float x, float y)
         if (++ch->dec_n < DEC) continue;
         ch->dec_n = 0;
         const float *hi = &ch->hist_i[ch->hpos], *hq = &ch->hist_q[ch->hpos];
-        float yi = 0, yq = 0;
-        for (int i = 0; i < LPF_TAPS; i++) {
-            yi += hi[i] * d->lpf[i];
-            yq += hq[i] * d->lpf[i];
+        const int half_lpf = LPF_TAPS / 2;
+        float yi = (LPF_TAPS & 1) ? hi[half_lpf] * d->lpf[half_lpf] : 0.0f;
+        float yq = (LPF_TAPS & 1) ? hq[half_lpf] * d->lpf[half_lpf] : 0.0f;
+        for (int i = 0; i < half_lpf; i++) {
+            float tap = d->lpf[i];
+            yi += (hi[i] + hi[LPF_TAPS - 1 - i]) * tap;
+            yq += (hq[i] + hq[LPF_TAPS - 1 - i]) * tap;
         }
         chan_sample(d, ch, yi, yq);
     }
@@ -550,14 +563,14 @@ static void sample(ais_demod_t *d, float x, float y)
 
 void ais_demod_feed(ais_demod_t *d, const uint8_t *iq, size_t n)
 {
-    const float k = 1 / 127.5f;
+    const float *lut = d->lut_u8;
     if (d->has_carry && n) {
-        sample(d, (d->carry - 127.5f) * k, (iq[0] - 127.5f) * k);
+        sample(d, lut[d->carry], lut[iq[0]]);
         iq++;
         n--;
         d->has_carry = false;
     }
-    for (; n >= 2; n -= 2, iq += 2) sample(d, (iq[0] - 127.5f) * k, (iq[1] - 127.5f) * k);
+    for (; n >= 2; n -= 2, iq += 2) sample(d, lut[iq[0]], lut[iq[1]]);
     if (n) {
         d->carry = iq[0];
         d->has_carry = true;

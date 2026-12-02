@@ -18,8 +18,20 @@ class Bits:
         return self.u(int(value) & ((1 << width) - 1), width)
 
     def text(self, value, chars):
-        value = value.upper()[:chars].ljust(chars, "@")
-        for ch in value:
+        cleaned = (
+            str(value)
+            .replace("\u2019", "'")
+            .replace("\u2018", "'")
+            .replace("\u201c", '"')
+            .replace("\u201d", '"')
+            .upper()
+        )
+        sanitized = []
+        for ch in cleaned[:chars]:
+            c = ord(ch)
+            sanitized.append(ch if 32 <= c <= 95 else " ")
+        padded = "".join(sanitized).ljust(chars, "@")
+        for ch in padded:
             c = ord(ch)
             self.u(c - 64 if c >= 64 else c, 6)
         return self
@@ -44,21 +56,40 @@ def checksum(body):
 
 
 def verify_checksum(line):
-    """Validate NMEA *XX checksum if present; reject malformed checksums."""
+    """Validate NMEA *XX checksum if present; reject malformed sentences."""
     s = line.strip()
-    start = s.find("!")
-    if start < 0 or (s.find("$") >= 0 and s.find("$") < start):
-        start = s.find("$")
+    if s.startswith("\\"):
+        end_tag = s.find("\\", 1)
+        if end_tag < 0:
+            return False
+        s = s[end_tag + 1:].lstrip()
+    bang = s.find("!")
+    dollar = s.find("$")
+    if bang < 0:
+        start = dollar
+    elif dollar < 0:
+        start = bang
+    else:
+        start = min(bang, dollar)
     if start < 0:
         return False
-    star = s.find("*", start)
+    s = s[start:]
+    comma = s.find(",")
+    if comma < 4 or comma > 8:
+        return False
+    header = s[1:comma]
+    if not all(("A" <= c <= "Z") or ("0" <= c <= "9") for c in header):
+        return False
+    star = s.find("*")
     if star < 0:
         return True  # Sentences without *XX checksum are allowed on internal links
     if star + 3 > len(s):
         return False
-    body = s[start + 1:star]
-    expected = checksum(body)
-    return s[star + 1:star + 3].upper() == expected
+    ck_hex = s[star + 1:star + 3]
+    if any(c not in "0123456789ABCDEFabcdef" for c in ck_hex):
+        return False
+    body = s[1:star]
+    return ck_hex.upper() == checksum(body)
 
 
 _seq = 0
@@ -99,17 +130,22 @@ def _format_nmea_coord(deg_val, is_lon):
 
 def make_rmc_sentence(lat, lon, sog_kn, cog_deg):
     """Generate a standard $GPRMC sentence."""
+    lat_f = float(lat) if math.isfinite(lat) else 0.0
+    lon_f = float(lon) if math.isfinite(lon) else 0.0
+    lat_f = max(-90.0, min(90.0, lat_f))
+    lon_f = ((lon_f + 180.0) % 360.0) - 180.0 if abs(lon_f) > 180.0 else lon_f
+
     now = datetime.datetime.now(datetime.timezone.utc)
     time_str = now.strftime("%H%M%S.00")
     date_str = now.strftime("%d%m%y")
 
-    lat_hemi = "N" if lat >= 0 else "S"
-    lat_str = _format_nmea_coord(lat, is_lon=False)
+    lat_hemi = "N" if lat_f >= 0 else "S"
+    lat_str = _format_nmea_coord(lat_f, is_lon=False)
 
-    lon_hemi = "E" if lon >= 0 else "W"
-    lon_str = _format_nmea_coord(lon, is_lon=True)
+    lon_hemi = "E" if lon_f >= 0 else "W"
+    lon_str = _format_nmea_coord(lon_f, is_lon=True)
 
-    sog_val = max(0.0, float(sog_kn)) if math.isfinite(sog_kn) else 0.0
+    sog_val = min(999.9, max(0.0, float(sog_kn))) if math.isfinite(sog_kn) else 0.0
     cog_val = (float(cog_deg) % 360.0) if math.isfinite(cog_deg) else 0.0
 
     body = f"GPRMC,{time_str},A,{lat_str},{lat_hemi},{lon_str},{lon_hemi},{sog_val:05.1f},{cog_val:05.1f},{date_str},,"

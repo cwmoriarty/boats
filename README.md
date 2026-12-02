@@ -2,10 +2,9 @@
 
 A standalone display for local AIS traffic. It runs on the Waveshare ESP32-P4-WIFI6-Touch-LCD-3.4C (800×800 round touchscreen). It reads AIS from an NMEA 0183 TCP server, from an RTL-SDR dongle plugged into it (decoding AIS itself), or both at once. It shows the AIS contacts on a NOAA nautical chart, with the time and the next tide around the edge.
 
-## NOTES
-* This is a work in progress YMMV
-* This is 99% AI Slop
-* There is NO security on the config / firmware up page
+## Notes
+* Set an admin password on the configuration page to require HTTP Basic Auth (`admin:<password>`) for configuration changes and firmware uploads.
+* Hardware target is ESP-IDF v5.5+ on the Waveshare ESP32-P4-WIFI6-Touch-LCD-3.4C with ESP32-C6 Wi-Fi coprocessor.
 
 
 ```
@@ -89,7 +88,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 #           --wash 0.3                       fade the chart toward white so vessels stand out (0 = NOAA colours)
 ```
 
-Each zoom level is rendered over the whole pan area as one large image (up to 16384 px square), so labels and detail are consistent across it, then cut into 256 px tiles stored as one pack file per level. The closest zoom level needs about 2 GB of RAM while it's cut up. If the chart service starts refusing such big renders, add `--max-render-px 14400` (its advertised limit) and a level that's too big is split into a few blocks. The output is:
+Each zoom level is rendered over the whole pan area (up to 14336 px per request, staying within NOAA's 14400 px service limit; larger levels split into compressed PNG blocks in memory using under 150 MB of RAM) and cut into 256 px tiles stored as one pack file per level. The output is:
 
 - `seattle/ais_map/`: `manifest.json` and `z0.pak … z4.pak`. Copy this folder to the root of the display's microSD card and restart the display, **or**
 - `seattle/map_set.zip`: the same files, to upload on the config page.
@@ -141,22 +140,21 @@ flowchart LR
 Built as a pure C99 modular library with zero mandatory ESP-IDF dependencies, fully tested with host-side unit tests:
 
 * **PHRF Time-on-Distance (ToD)**:
-  $$\Delta t_{\text{allowance}} = (PHRF_{\text{competitor}} - PHRF_{\text{own}}) \times D_{\text{remaining}}$$
+  $$\Delta t_{\text{allowance}} = (PHRF_{\text{competitor}} - PHRF_{\text{own}}) \times D_{\text{course}}$$
   $$\text{Water Lead} = \left(\frac{D_{\text{competitor}}}{SOG_{\text{competitor}}} - \frac{D_{\text{own}}}{SOG_{\text{own}}}\right) \times 3600$$
   $$\text{Corrected Delta} = \text{Water Lead} - \Delta t_{\text{allowance}}$$
-  Positive values indicate your boat is saving time (ahead on handicap); negative values indicate you are losing time.
+  Uses full-leg / course distance $D_{\text{course}}$ so handicap allowances remain accurate all the way to mark rounding. Positive values indicate your boat is saving time (ahead on handicap); negative values indicate you are losing time.
 * **Velocity Made on Course to Mark (VMC)**:
   $$VMC = SOG \times \cos(COG - BRG_{\text{mark}})$$
   Measures actual speed made good directly toward the target buoy, distinguishing fast boats sailing the wrong heading from tactically superior boats.
 * **Dynamic Tack Determination**:
   Calculates Port vs. Starboard tack relative to True Wind Direction (TWD) and True Wind Angle (TWA) with an internal $\pm 2^\circ$ deadband to eliminate tack-flicker in choppy seas.
 * **Pre-Start Starting Sequence**:
-  * 5-minute countdown timer with 1-touch **SYNC GUN** (rounds to nearest whole minute).
-  * Starting Line Bias: Calculates Pin vs. RC boat favored end in degrees and line advantage in meters:
-    $$\text{Line Angle} = BRG(\text{Pin}, \text{RC}) + 90^\circ$$
-    $$\text{Bias Angle} = TWD - \text{Line Angle}$$
-    $$\text{Advantage (meters)} = L_{\text{line}} \times |\sin(\text{Bias Angle})|$$
-  * Distance to Line and **Time-to-Burn**: Compares time required to reach the line at current SOG against countdown remaining, signaling whether you must slow down or accelerate to hit the line at the gun.
+  * 5-minute countdown timer with 1-touch **Sync gun** (rounds to nearest whole minute).
+  * Ping-order-invariant Starting Line Bias via projection of $(\text{Pin} - \text{RC})$ onto the wind unit vector $\hat{w} = (\sin TWD, \cos TWD)$:
+    $$\text{Pin Advantage (m)} = (\vec{p}_{\text{pin}} - \vec{p}_{\text{rc}}) \cdot \hat{w}$$
+    $$\text{Bias Angle} = \arcsin\left(\frac{|\text{Pin Advantage}|}{L_{\text{line}}}\right)$$
+  * Distance to Line, OCS over-early detection, and **Time-to-Burn** against countdown remaining.
 * **Fleet Ranking**: Real-time rank sorting ($O(N \log N)$) across all fleet boats.
 
 ### 2. Standalone Regatta Simulator (`tools/race_sim.py`)
@@ -198,47 +196,45 @@ A pure browser-based reproduction of the 800×800 circular Waveshare touchscreen
   The 35% margin ensures that boat hulls, laylines, velocity vectors, and labels never touch the compass ring or outer bezels. Includes an `Auto-Zoom: ON/OFF` toggle button and mouse wheel override.
 * **Three Bottom Curved Arc Leaderboards ($146^\circ \to 34^\circ$)**:
   All three styles hug the circular bottom arc with upright tangent text rotation ($\theta - 90^\circ$):
-  1. **F1 Interval Arc**: 4 curved contour pills showing current rank (`P1/5`), target ahead (`▲ -18s`), own boat (`★ KAHALA 6.5k`), and buffer behind (`▼ +34s`).
-  2. **TV Ticker Arc**: Multi-boat curved segmented ticker along the bottom circle perimeter, color-coded by handicap standing (green: saving time, red: losing time, yellow: tight margin, cyan: own boat).
-  3. **Curved Arc Gauge**: Continuous dual-track perimeter status arc and ribbon hugging the bottom with floating tactical wind/VMC capsule.
+  1. **Interval Arc**: 4 curved contour pills showing current rank (`P1/5`), target ahead (`-18s`), own boat (`Kahala 6.5k`), and buffer behind (`+34s`).
+  2. **Ticker Arc**: Multi-boat curved segmented ticker along the bottom circle perimeter, color-coded by handicap standing (green: saving time, red: losing time, amber: tight margin, ivory/slate with green trim: own boat).
+  3. **Gauge Arc**: Continuous dual-track perimeter status arc and ribbon hugging the bottom with tactical wind/VMC readout.
 * **Interactive Controls & Modals**:
   * Tap bottom arc or click bottom format buttons to switch styles on the fly.
-  * Tap top bubble or click **Start Timer** to view countdown, sync gun, and view line bias.
-  * Tap left bubble or click **Handicap Table** for full fleet scratch sheet.
-  * Tap right bubble or click **Course-Up** to toggle Course-Up and North-Up modes.
-* **Tactical Wind Shift Pill & Polarized Glare Mode**:
-  * Live `▲ STBD LIFT +5°` / `▼ PORT HEAD -6°` tactical pill rendered directly on the HUD.
+  * Tap top bubble or click **Start timer** to view countdown, sync gun, and view line bias.
+  * Tap left bubble or click **Scratch sheet** for full fleet standings.
+  * Click **Leg: Windward / Leeward** to switch active racecourse leg, or **Course-up** to toggle Course-up and North-up modes.
+* **Wind Shift Oscillation Trend & Lighting Modes**:
+  * Live meteorological lift/header pill and 15-minute Wind Shift Oscillation Trend SVG strip relative to the running median wind.
   * Screen Stay-Awake (Screen Wake Lock API) prevents cockpit displays and binnacle tablets from sleeping.
-  * 1-click **Sunlight Mode** switches the 800×800 canvas to high-contrast white background with dark markings for direct sun glare.
+  * **Dark cockpit**, **Sunlight**, and **Red NVIS** lighting modes.
 
-### 4. Rectangular Phone Companion & Standalone Utility (`tools/web_preview/phone.html`)
+### 4. Rectangular Phone & Tablet Companion (`tools/web_preview/phone.html`)
 
-A mobile-first web application designed specifically for crew on the rail, tacticians, and spectators viewing the race on smartphones in a **rectangular viewport**. It functions both as an HTTP telemetry display connected to the boat's instruments and as a **fully functional standalone race calculator if the ESP32 is offline or doesn't exist**:
+A responsive web application designed for crew on the rail, tacticians, and bulkhead tablets. Below `760px` it renders a thumb-friendly mobile tab layout; at `760px` and wider it opens a split-screen bulkhead workspace pairing the Rail HUD alongside the live NOAA ENC tactical chart. It works connected to an ESP32 / Python simulator or completely offline:
 
-* **Standalone Phone GPS & Compass Mode**:
-  * Uses the smartphone's built-in GPS (`navigator.geolocation`) and orientation sensors for real-time SOG, COG, live VMC to the mark, and Starboard/Port tack detection without needing external hardware.
+* **Standalone Phone GPS Mode**:
+  * Uses `navigator.geolocation` for real-time SOG, COG, live VMC to the active mark, and Starboard/Port tack detection, forwarding fixes to `/api/gps` when connected.
 * **Interactive PHRF Handicap What-If Calculator**:
   * Standalone time allowance solver for both **Time-on-Distance (ToD)** and **Time-on-Time (ToT)**.
-  * Target Deadline Solver: Enter a competitor's elapsed or finish time, and it calculates your exact required finish time and target average SOG to beat them on corrected time.
-* **Start Line Bias GPS Ping Tool**:
-  * Ping the RC Boat and Pin End directly with your phone's GPS while sailing the line.
-  * Calculates line length in meters and boat lengths, square wind angle, favored end, degree bias, and advantage in meters with tactical start recommendations.
+  * Supports both **Elapsed duration** (`HH:MM:SS`) and **Finish clock time** (stamping wall-clock finish time and subtracting start gun clock time to compute true elapsed target deadlines).
+* **Start Line & Mark GPS Ping Tool**:
+  * Ping the RC Boat, Pin End, and Windward Mark directly with GPS while sailing the course.
+  * Calculates line length in meters and boat lengths, favored end, degree bias, and advantage in meters with burn-time guidance.
 * **Audio Starting Sequence Horns**:
-  * Synthesizes starting horn blasts and countdown beeps using the Web Audio API at 5-min, 4-min, 1-min, and final 5-second countdown to the gun. Includes 1-touch **SYNC GUN**.
-* **Fleet Manager & Custom Boat Editor**:
-  * Add, edit, and adjust custom boats, sail numbers, and PHRF ratings directly from the phone. Pre-loaded with the Manchester Yacht Club fleet and saved to `localStorage`.
-* **"Rail HUD" (Big Numbers Mode)**:
-  * Full-screen, ultra-high contrast, 76px numbers engineered for reading from 6+ feet away while hiking on the rail with polarized sunglasses and salt spray.
-  * **SOG & Polar Target %**: Live boat speed alongside polar target % and color-coded progress gauge (Sabre 36 upwind baseline).
-  * **Handicap Hero Banner**: Giant `+18s SAVING TIME` / `-26s LOSING TIME` indicator with plain-English competitor delta narrative.
-  * **Live Lift / Header Tactician**: Dynamic heading comparison against target tack angle (`▲ LIFT +5°` vs `▼ HEADER -6°`), actionable coaching tips ("RIDE THE LIFT" / "HEADED — CONSIDER TACKING"), and a visual ±15° shift meter.
-  * **VMC & Next Mark**: High-visibility VMC and distance to mark.
+  * Synthesizes starting horn blasts and countdown beeps using the Web Audio API at 5-min, 4-min, 1-min, and final 5-second countdown to the gun.
+* **Persistent Fleet Manager**:
+  * Add, edit, and remove custom boats, sail numbers, and PHRF ratings with automatic sync across `localStorage` and `race_sim.py` (`/api/config`).
+* **Rail HUD**:
+  * High-contrast tabular figures engineered for reading from the rail in sun glare or night watches.
+  * **SOG & Polar Target %**: Live boat speed alongside polar target percentage and compositor-animated progress bar.
+  * **Handicap Standing**: Competitor delta (`+18s Saving time` / `-26s Losing time`) with tap-to-cycle rival pinning.
+  * **Wind Shift Oscillation & Trend Chart**: True meteorological lift/header relative to running median wind, coaching cue, and 15-minute SVG oscillation history.
+  * **VMC & Active Leg Switcher**: Live VMC, distance/bearing to mark, and 1-tap Windward/Leeward leg toggle.
 * **Hands-Free Tactical Voice Coach (Web Speech API)**:
-  * Native in-browser voice synthesis with zero internet requirement, streaming directly to Bluetooth earbuds (e.g. Shokz) or cockpit speakers.
-  * Starting sequence guns: 5-min, 4-min, 3-min, 2-min, 1-min, 45s, 30s, 20s, 15s, and 10-second countdown to the gun.
-  * In-race tactical callouts: Significant wind shifts (`≥5°`), tack detection, and periodic handicap standing updates.
+  * Spoken starting sequence countdowns, tack announcements, and meteorological wind-shift callouts (`>= 5°`).
 * **Screen Stay-Awake (Wake Lock API)**:
-  * Modern `navigator.wakeLock` integration prevents the smartphone screen from locking or dimming during critical race maneuvers. Automatic re-acquisition on tab focus and top-bar status badge (`⚡ Awake`).
+  * `navigator.wakeLock` integration prevents screen dimming during maneuvers, re-acquiring automatically when returning to the tab.
 * **High-Contrast Sunlight & Glare Mode**:
   * Instant 1-tap toggle for extreme midday sun and polarized sunglasses, switching the entire UI to crisp paper-white backgrounds with pure black text and bold borders.
 * **Mobile-Optimized Rectangular Tactical Chart**:

@@ -1034,8 +1034,8 @@ void sdr_probe_start(void)
 
 const char *sdr_state_str(sdr_state_t st)
 {
-    static const char *const names[] = {"off", "no dongle", "starting", "receiving", "recording", "turned off"};
-    return st < sizeof(names) / sizeof(names[0]) ? names[st] : "?";
+    static const char *const names[] = {"off", "no dongle", "starting", "receiving", "recording", "turned off", "failed"};
+    return (unsigned)st < sizeof(names) / sizeof(names[0]) ? names[st] : "?";
 }
 
 void sdr_get_status(sdr_status_t *out)

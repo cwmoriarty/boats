@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" rx="112" fill="#0b1017"/>
-  <circle cx="256" cy="256" r="204" fill="none" stroke="#1e293b" stroke-width="10"/>
-  <circle cx="256" cy="256" r="184" fill="none" stroke="#38bdf8" stroke-width="3" stroke-dasharray="10 14" opacity="0.45"/>
-  <polygon points="256,56 266,80 246,80" fill="#38bdf8"/>
-  <path d="M250 112 L250 326 L142 326 Z" fill="#38bdf8"/>
-  <path d="M266 144 L366 326 L266 326 Z" fill="#e2e8f0"/>
-  <path d="M126 344 L386 344 L348 386 L164 386 Z" fill="#10b981"/>
+  <rect width="512" height="512" rx="112" fill="#141415"/>
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#27272a" stroke-width="10"/>
+  <circle cx="256" cy="256" r="176" fill="none" stroke="#74c69d" stroke-width="3" stroke-dasharray="10 14" opacity="0.45"/>
+  <polygon points="256,60 266,84 246,84" fill="#74c69d"/>
+  <path d="M250 116 L250 324 L148 324 Z" fill="#74c69d"/>
+  <path d="M266 148 L362 324 L266 324 Z" fill="#f4f4f6"/>
+  <path d="M132 344 L380 344 L344 384 L168 384 Z" fill="#2d6a4f"/>
 </svg>

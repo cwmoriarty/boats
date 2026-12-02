@@ -28,7 +28,7 @@ from ais_codec import Bits, checksum, sentences
 
 def msg_position_a(v):
     b = Bits().u(1, 6).u(0, 2).u(v.mmsi, 30).u(v.status, 4).s(-128, 8)
-    b.u(round(v.sog * 10), 10).u(1, 1)
+    b.u(min(1022, max(0, round(v.sog * 10))), 10).u(1, 1)
     b.s(round(v.lon * 600000), 28).s(round(v.lat * 600000), 27)
     b.u(round(v.cog * 10) % 3600, 12).u(round(v.heading) % 360 if v.heading is not None else 511, 9)
     b.u(int(time.time()) % 60, 6).u(0, 2).u(0, 3).u(0, 1).u(0, 19)
@@ -46,7 +46,7 @@ def msg_static_a(v):
 
 def msg_position_b(v):
     b = Bits().u(18, 6).u(0, 2).u(v.mmsi, 30).u(0, 8)
-    b.u(round(v.sog * 10), 10).u(0, 1)
+    b.u(min(1022, max(0, round(v.sog * 10))), 10).u(0, 1)
     b.s(round(v.lon * 600000), 28).s(round(v.lat * 600000), 27)
     b.u(round(v.cog * 10) % 3600, 12).u(round(v.heading) % 360 if v.heading is not None else 511, 9)
     b.u(int(time.time()) % 60, 6).u(0, 2).u(1, 1).u(0, 1).u(1, 1).u(1, 1).u(0, 1).u(0, 1).u(0, 1).u(0, 20)
@@ -106,10 +106,11 @@ class Vessel:
         c = beam / 2
         self.dim = (round(a), round(length - a), round(c), round(beam - c))
         self.status = 0
-        self.lat0, self.lon0, self.radius_nm = lat0, lon0, radius_nm
+        self.lat0, self.lon0, self.radius_nm = max(-85.0, min(85.0, lat0)), ((lon0 + 180.0) % 360.0) - 180.0, radius_nm
         ang, r = rng.uniform(0, 2 * math.pi), radius_nm * math.sqrt(rng.uniform(0, 1))
-        self.lat = lat0 + r / 60 * math.cos(ang)
-        self.lon = lon0 + r / 60 * math.sin(ang) / math.cos(math.radians(lat0))
+        self.lat = max(-85.0, min(85.0, self.lat0 + r / 60 * math.cos(ang)))
+        cos_lat0 = max(0.05, math.cos(math.radians(self.lat0)))
+        self.lon = ((self.lon0 + r / 60 * math.sin(ang) / cos_lat0 + 180.0) % 360.0) - 180.0
         self.cog = rng.uniform(0, 360)
         self.sog = 0.0 if rng.random() < 0.15 else rng.uniform(*srange)
         if self.sog == 0:
@@ -239,17 +240,18 @@ class Simulator:
             print(f"client connected from {addr[0]}:{addr[1]}", file=sys.stderr)
 
 
-def replay_lines(path, rate):
-    delay = 1.0 / max(0.1, float(rate))
+def replay_lines(path, rate, sleep=True):
+    delay = 1.0 / max(0.1, float(rate) if math.isfinite(rate) else 20.0)
     while True:
         yielded = False
-        with open(path, errors="replace") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
                 line = line.strip()
                 if line:
                     yielded = True
                     yield line
-                    time.sleep(delay)
+                    if sleep:
+                        time.sleep(delay)
         if not yielded:
             return
 
@@ -270,8 +272,21 @@ def main():
     ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
 
+    if not (math.isfinite(args.lat) and math.isfinite(args.lon) and -85.0 <= args.lat <= 85.0 and -180.0 <= args.lon <= 180.0):
+        ap.error("--lat must be in [-85, 85] and --lon in [-180, 180]")
+    if not (math.isfinite(args.rate) and args.rate > 0):
+        ap.error("--rate must be a positive number")
+
     sim = Simulator(args)
-    if args.dump:
+    if args.dump is not None:
+        if args.dump <= 0:
+            return 0
+        if args.replay:
+            for n, line in enumerate(replay_lines(args.replay, args.rate, sleep=False), 1):
+                print(decorate(line, args.timestamps))
+                if n >= args.dump:
+                    break
+            return 0
         if not sim.vessels and not args.noise:
             return 0
         n = 0
@@ -303,6 +318,18 @@ def main():
                 time.sleep(0.5)
     except KeyboardInterrupt:
         pass
+    finally:
+        try:
+            srv.close()
+        except OSError:
+            pass
+        with sim.lock:
+            for c in sim.clients:
+                try:
+                    c.close()
+                except OSError:
+                    pass
+            sim.clients.clear()
     return 0
 
 

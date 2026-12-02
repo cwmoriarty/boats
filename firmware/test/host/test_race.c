@@ -303,6 +303,42 @@ int main(void)
     CHECK(edge.own_dist_to_line_m < 0.0f); // South of line with South wind = OCS
     CHECK(race_find_boat(&edge, 368000009)->is_collision_hazard == true);
 
+    // 15. Test full-leg PHRF ToD allowance near mark (does not collapse to 0 as dtm -> 0),
+    //     rapid zero-dt recompute wind median stability, and stale AIS expiry
+    race_session_t leg;
+    race_init(&leg);
+    race_set_own_mmsi(&leg, 368000001);
+    race_set_wind(&leg, 0.0f, 12.0f);
+    race_set_start_line(&leg, 42.5500, -70.7740, 42.5500, -70.7700);
+    race_add_mark(&leg, "Windward", 42.5750, -70.7720, RACE_ROUNDING_PORT, 0); // ~1.50 nm leg
+    race_add_boat(&leg, 368000001, "USA 1", "FastBoat", "J/105", 90);
+    race_add_boat(&leg, 368000002, "USA 2", "SlowBoat", "J/24", 168); // owed 78 s/nm (~117s on 1.5nm leg)
+    // Both boats just 0.05 nm short of Windward mark, neck-and-neck on the water:
+    // SlowBoat is easily saving its 117s PHRF allowance -> FastBoat is losing time!
+    race_update_boat_telemetry(&leg, 368000001, 42.5742, -70.7720, 6.0f, 0.0f, 0, 1000000);
+    race_update_boat_telemetry(&leg, 368000002, 42.5741, -70.7720, 5.5f, 0.0f, 0, 1000000);
+    race_recompute(&leg, 1000000);
+    const race_boat_t *slow_near_mark = race_find_boat(&leg, 368000002);
+    CHECK(slow_near_mark != NULL);
+    CHECK(slow_near_mark->corrected_delta_s < -90.0f); // FastBoat owes ~117s over the 1.5 nm leg
+    CHECK(slow_near_mark->match_status == RACE_MATCH_LOSING_TIME);
+
+    // Rapid HTTP polling at identical timestamps must not drag wind median faster
+    race_set_wind(&leg, 30.0f, 12.0f);
+    float med_before = leg.twd_median_deg;
+    for (int k = 0; k < 50; k++) {
+        race_recompute(&leg, 1000000); // dt == 0
+    }
+    CHECK_NEAR(leg.twd_median_deg, med_before, 0.001f);
+
+    // Expire stale vessels while retaining own boat
+    race_update_boat_telemetry(&leg, 368000099, 42.5600, -70.7720, 5.0f, 0.0f, 0, 1000000);
+    CHECK(race_find_boat(&leg, 368000099) != NULL);
+    int expired = race_expire_stale(&leg, 1000000 + 700LL * 1000000LL, 600LL * 1000000LL);
+    CHECK(expired >= 2); // SlowBoat and 368000099 expired; FastBoat (own) kept
+    CHECK(race_find_boat(&leg, 368000099) == NULL);
+    CHECK(race_get_own_boat(&leg) != NULL);
+
     printf("all race engine tests passed!\n");
     return 0;
 }
