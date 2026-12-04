@@ -1,7 +1,9 @@
 #include "race_mgr.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -9,12 +11,15 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
+#include "map_store.h"
 #include "settings.h"
 
 static const char *TAG = "race_mgr";
 
 #define SYNTHETIC_OWN_MMSI  368000001u
 #define WIND_FRESH_US       (300LL * 1000000LL)
+#define CARD_POLAR_PATH     MAP_ROOT "/race_polar.csv"
+#define CARD_SCRATCH_PATH   MAP_ROOT "/race_scratch.csv"
 
 static SemaphoreHandle_t s_lock;
 static EventGroupHandle_t s_events;
@@ -22,6 +27,64 @@ static esp_timer_handle_t s_tick_timer;
 static race_session_t *s_race;
 static race_wind_src_t s_wind_src;
 static int64_t s_wind_us;
+
+// Track ring buffer & debrief counters in PSRAM
+static race_track_pt_t *s_track;
+static int s_track_head;
+static int s_track_count;
+static int64_t s_last_track_us;
+static int64_t s_first_track_us;
+static int64_t s_last_tack_us;
+static bool s_has_prev_tack;
+static bool s_prev_stbd_tack;
+static uint16_t s_tacks;
+static uint16_t s_gybes;
+static double s_dist_nm;
+static double s_sum_sog;
+static double s_sum_vmc;
+static double s_sum_polar;
+static float s_max_sog;
+
+static double step_dist_nm(double lat1, double lon1, double lat2, double lon2)
+{
+    const double r_nm = 3440.065;
+    double dlat = (lat2 - lat1) * (M_PI / 180.0);
+    double dlon = (fmod(lon2 - lon1 + 540.0, 360.0) - 180.0) * (M_PI / 180.0);
+    double a = sin(dlat * 0.5) * sin(dlat * 0.5) +
+               cos(lat1 * (M_PI / 180.0)) * cos(lat2 * (M_PI / 180.0)) * sin(dlon * 0.5) * sin(dlon * 0.5);
+    if (a < 0.0) a = 0.0;
+    if (a > 1.0) a = 1.0;
+    return 2.0 * r_nm * atan2(sqrt(a), sqrt(1.0 - a));
+}
+
+static void save_card_text(const char *path, const char *txt)
+{
+    if (!map_store_card_ok() || !path) return;
+    if (!txt || !txt[0]) {
+        remove(path);
+        return;
+    }
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    fputs(txt, f);
+    fclose(f);
+}
+
+static char *load_card_text(const char *path, size_t max_bytes)
+{
+    if (!map_store_card_ok() || !path) return NULL;
+    FILE *f = fopen(path, "r");
+    if (!f) return NULL;
+    char *buf = heap_caps_malloc(max_bytes + 1, MALLOC_CAP_SPIRAM);
+    if (!buf) {
+        fclose(f);
+        return NULL;
+    }
+    size_t n = fread(buf, 1, max_bytes, f);
+    fclose(f);
+    buf[n] = '\0';
+    return buf;
+}
 
 static bool is_non_racing_mmsi(uint32_t mmsi, ais_class_t cls)
 {
@@ -34,7 +97,6 @@ static void apply_settings_locked(const settings_t *cfg)
 {
     if (!s_race || !cfg) return;
     if (cfg->own_mmsi != 0 && cfg->own_mmsi != s_race->own_mmsi) {
-        // Remove synthetic placeholder if real MMSI is now configured
         if (s_race->own_mmsi == SYNTHETIC_OWN_MMSI) {
             for (int i = 0; i < s_race->fleet_count; i++) {
                 if (s_race->fleet[i].mmsi == SYNTHETIC_OWN_MMSI && !s_race->fleet[i].has_pos) {
@@ -55,6 +117,62 @@ static void apply_settings_locked(const settings_t *cfg)
     }
 }
 
+static void record_track_locked(int64_t now_us)
+{
+    if (!s_track || !s_race) return;
+    if (s_last_track_us > 0 && (now_us - s_last_track_us) < 2000000LL) return;
+
+    const race_boat_t *own = race_get_own_boat(s_race);
+    if (!own || !own->has_pos) return;
+
+    if (s_track_count > 0) {
+        int prev_slot = (s_track_head + RACE_TRACK_MAX - 1) % RACE_TRACK_MAX;
+        double d = step_dist_nm(s_track[prev_slot].lat, s_track[prev_slot].lon, own->lat, own->lon);
+        if (isfinite(d) && d > 0.0 && d < 0.25) {
+            s_dist_nm += d;
+        }
+    } else {
+        s_first_track_us = now_us;
+    }
+
+    if (own->sog_kn >= 1.5f) {
+        if (s_has_prev_tack && own->starboard_tack != s_prev_stbd_tack &&
+            (now_us - s_last_tack_us) > 6000000LL) {
+            float twa = fabsf(fmodf(own->cog_deg - s_race->twd_deg + 540.0f, 360.0f) - 180.0f);
+            if (twa < 95.0f) s_tacks++;
+            else s_gybes++;
+            s_last_tack_us = now_us;
+            s_prev_stbd_tack = own->starboard_tack;
+        } else if (!s_has_prev_tack) {
+            s_has_prev_tack = true;
+            s_prev_stbd_tack = own->starboard_tack;
+            s_last_tack_us = now_us;
+        }
+    }
+
+    time_t epoch = time(NULL);
+    uint32_t ts = (epoch > 1700000000) ? (uint32_t)epoch : (uint32_t)(now_us / 1000000LL);
+    s_track[s_track_head] = (race_track_pt_t){
+        .epoch_s = ts,
+        .lat = (float)own->lat,
+        .lon = (float)own->lon,
+        .sog_kn = own->sog_kn,
+        .vmc_kn = own->vmc_kn,
+        .cog_deg = (uint16_t)((int)lroundf(own->cog_deg) % 360),
+        .twd_deg = (uint16_t)((int)lroundf(s_race->twd_deg) % 360),
+        .starboard_tack = own->starboard_tack ? 1 : 0,
+        .mark_idx = (uint8_t)(s_race->course.active_mark_idx >= 0 ? s_race->course.active_mark_idx : 0),
+    };
+    s_track_head = (s_track_head + 1) % RACE_TRACK_MAX;
+    if (s_track_count < RACE_TRACK_MAX) s_track_count++;
+
+    s_sum_sog += own->sog_kn;
+    s_sum_vmc += own->vmc_kn;
+    s_sum_polar += s_race->polar_perf_pct;
+    if (own->sog_kn > s_max_sog) s_max_sog = own->sog_kn;
+    s_last_track_us = now_us;
+}
+
 static void tick_cb(void *arg)
 {
     (void)arg;
@@ -72,6 +190,7 @@ static void tick_cb(void *arg)
     if (cfg_changed) apply_settings_locked(&cfg);
     race_expire_stale(s_race, now_us, (int64_t)VESSEL_EXPIRY_S * 1000000LL);
     race_recompute(s_race, now_us);
+    record_track_locked(now_us);
     xSemaphoreGive(s_lock);
 }
 
@@ -79,11 +198,15 @@ void race_mgr_init(void)
 {
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
     if (!s_race) s_race = heap_caps_calloc(1, sizeof(*s_race), MALLOC_CAP_SPIRAM);
+    if (!s_track) s_track = heap_caps_calloc(RACE_TRACK_MAX, sizeof(*s_track), MALLOC_CAP_SPIRAM);
     if (!s_lock || !s_race) {
         ESP_LOGE(TAG, "failed to allocate race session");
         return;
     }
     if (!s_events) s_events = settings_subscribe();
+
+    char *saved_polar = load_card_text(CARD_POLAR_PATH, 8192);
+    char *saved_scratch = load_card_text(CARD_SCRATCH_PATH, 16384);
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
     race_init(s_race);
@@ -94,10 +217,21 @@ void race_mgr_init(void)
         race_add_boat(s_race, cfg.own_mmsi, "OWN", "Own Ship", "", cfg.own_phrf);
     }
     if (cfg.center_lat != 0.0 || cfg.center_lon != 0.0) {
-        // Seed initial mark slightly upwind of chart center until pinged/configured
         race_add_mark(s_race, "Mark 1", cfg.center_lat + 0.015, cfg.center_lon, RACE_ROUNDING_PORT, 0);
     }
+    if (saved_polar) {
+        race_polar_table_t pt;
+        if (race_parse_polar_csv(&pt, saved_polar, "Saved Polar")) {
+            race_set_polar_table(s_race, &pt);
+        }
+    }
+    if (saved_scratch) {
+        race_import_scratch_csv(s_race, saved_scratch, false);
+    }
     xSemaphoreGive(s_lock);
+
+    free(saved_polar);
+    free(saved_scratch);
 
     if (!s_tick_timer) {
         const esp_timer_create_args_t targs = {.callback = tick_cb, .name = "race_tick"};
@@ -152,6 +286,13 @@ void race_mgr_on_ais(const ais_report_t *r)
         return;
     }
 
+    // Bind imported scratch-sheet boat (by name or sail/callsign) onto real AIS MMSI
+    if (!is_own && ((r->fields & AIS_F_NAME) || (r->fields & AIS_F_CALLSIGN))) {
+        race_adopt_scratch_identity(s_race, mmsi,
+                                    (r->fields & AIS_F_NAME) ? r->name : "",
+                                    (r->fields & AIS_F_CALLSIGN) ? r->callsign : "");
+    }
+
     race_boat_t *existing = race_find_boat(s_race, mmsi);
     if (!existing && (r->fields & (AIS_F_POS | AIS_F_NAME))) {
         race_add_boat(s_race, mmsi, r->callsign, r->name[0] ? r->name : (is_own ? "Own Ship" : ""), "", target_phrf);
@@ -171,6 +312,7 @@ void race_mgr_on_ais(const ais_report_t *r)
     if (existing) {
         if ((r->fields & AIS_F_NAME) && r->name[0]) {
             snprintf(existing->name, sizeof(existing->name), "%s", r->name);
+            if (!is_own) race_adopt_scratch_identity(s_race, mmsi, existing->name, existing->sail_no);
         }
         if ((r->fields & AIS_F_CALLSIGN) && r->callsign[0] && !existing->sail_no[0]) {
             snprintf(existing->sail_no, sizeof(existing->sail_no), "%s", r->callsign);
@@ -329,8 +471,20 @@ bool race_mgr_ping_line(const char *end, double lat, double lon, bool use_own_po
     if (strcmp(end, "pin") == 0) race_ping_start_pin(s_race, lat, lon);
     else if (strcmp(end, "rc") == 0 || strcmp(end, "boat") == 0) race_ping_start_boat(s_race, lat, lon);
     else if (strcmp(end, "windward") == 0 || strcmp(end, "mark") == 0) {
-        race_clear_marks(s_race);
-        race_add_mark(s_race, "Mark 1", lat, lon, RACE_ROUNDING_PORT, 0);
+        if (s_race->course.mark_count > 0 && s_race->course.active_mark_idx >= 0 &&
+            s_race->course.active_mark_idx < s_race->course.mark_count) {
+            s_race->course.marks[s_race->course.active_mark_idx].lat = lat;
+            s_race->course.marks[s_race->course.active_mark_idx].lon = lon;
+        } else {
+            race_add_mark(s_race, "Mark 1", lat, lon, RACE_ROUNDING_PORT, 0);
+        }
+    } else if (strcmp(end, "leeward") == 0) {
+        if (s_race->course.mark_count >= 2) {
+            s_race->course.marks[1].lat = lat;
+            s_race->course.marks[1].lon = lon;
+        } else {
+            race_add_mark(s_race, "Leeward", lat, lon, RACE_ROUNDING_PORT, 0);
+        }
     } else {
         ok = false;
     }
@@ -368,6 +522,170 @@ void race_mgr_toggle_countdown(void)
     xSemaphoreGive(s_lock);
 }
 
+void race_mgr_stop(void)
+{
+    if (!s_lock || !s_race) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    race_cancel_countdown(s_race);
+    s_race->state = RACE_STATE_IDLE;
+    xSemaphoreGive(s_lock);
+}
+
+bool race_mgr_get_snapshot(race_session_t *out)
+{
+    if (!out || !s_lock || !s_race) return false;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    memcpy(out, s_race, sizeof(*out));
+    xSemaphoreGive(s_lock);
+    return true;
+}
+
+bool race_mgr_set_waypoints(const race_mark_t *marks, int count, int active_idx)
+{
+    if (!s_lock || !s_race || !marks || count <= 0 || count > RACE_MAX_MARKS) return false;
+    for (int i = 0; i < count; i++) {
+        if (!isfinite(marks[i].lat) || !isfinite(marks[i].lon) ||
+            marks[i].lat < -90.0 || marks[i].lat > 90.0 || marks[i].lon < -180.0 || marks[i].lon > 180.0) {
+            return false;
+        }
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    race_clear_marks(s_race);
+    for (int i = 0; i < count; i++) {
+        race_add_mark(s_race, marks[i].name[0] ? marks[i].name : "Mark", marks[i].lat, marks[i].lon,
+                      marks[i].rounding, marks[i].aton_mmsi);
+    }
+    if (active_idx >= 0 && active_idx < count) {
+        race_set_active_mark(s_race, active_idx);
+    }
+    race_recompute(s_race, esp_timer_get_time());
+    xSemaphoreGive(s_lock);
+    return true;
+}
+
+int race_mgr_step_mark(int delta)
+{
+    if (!s_lock || !s_race) return 0;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (delta == 0 && s_race->course.mark_count == 2) {
+        // Toggle between mark 0 and mark 1 on 2-mark W/L course
+        s_race->course.active_mark_idx = (s_race->course.active_mark_idx == 0) ? 1 : 0;
+    } else {
+        race_step_mark(s_race, delta);
+    }
+    int cur = s_race->course.active_mark_idx;
+    race_recompute(s_race, esp_timer_get_time());
+    xSemaphoreGive(s_lock);
+    return cur;
+}
+
+int race_mgr_import_scratch(const char *csv, bool replace_non_own)
+{
+    if (!s_lock || !s_race || !csv) return 0;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    int n = race_import_scratch_csv(s_race, csv, replace_non_own);
+    race_recompute(s_race, esp_timer_get_time());
+    xSemaphoreGive(s_lock);
+    if (n > 0) save_card_text(CARD_SCRATCH_PATH, csv);
+    return n;
+}
+
+bool race_mgr_set_polar_csv(const char *csv, const char *boat_class)
+{
+    if (!s_lock || !s_race || !csv) return false;
+    race_polar_table_t pt;
+    if (!race_parse_polar_csv(&pt, csv, boat_class)) return false;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    race_set_polar_table(s_race, &pt);
+    race_recompute(s_race, esp_timer_get_time());
+    xSemaphoreGive(s_lock);
+    save_card_text(CARD_POLAR_PATH, csv);
+    return true;
+}
+
+void race_mgr_reset_polar(void)
+{
+    if (!s_lock || !s_race) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    race_reset_polar_table(s_race);
+    race_recompute(s_race, esp_timer_get_time());
+    xSemaphoreGive(s_lock);
+    save_card_text(CARD_POLAR_PATH, NULL);
+}
+
+void race_mgr_reset_track(void)
+{
+    if (!s_lock) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_track_head = 0;
+    s_track_count = 0;
+    s_last_track_us = 0;
+    s_first_track_us = 0;
+    s_last_tack_us = 0;
+    s_has_prev_tack = false;
+    s_tacks = 0;
+    s_gybes = 0;
+    s_dist_nm = 0.0;
+    s_sum_sog = 0.0;
+    s_sum_vmc = 0.0;
+    s_sum_polar = 0.0;
+    s_max_sog = 0.0f;
+    xSemaphoreGive(s_lock);
+}
+
+void race_mgr_get_debrief(race_debrief_t *out)
+{
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    if (!s_lock) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    out->samples = (uint32_t)s_track_count;
+    if (s_track_count > 0 && s_last_track_us >= s_first_track_us) {
+        out->duration_s = (uint32_t)((s_last_track_us - s_first_track_us) / 1000000LL);
+    }
+    out->tacks = s_tacks;
+    out->gybes = s_gybes;
+    out->dist_nm = (float)s_dist_nm;
+    if (s_track_count > 0) {
+        out->avg_sog_kn = (float)(s_sum_sog / s_track_count);
+        out->avg_vmc_kn = (float)(s_sum_vmc / s_track_count);
+        out->avg_polar_pct = (float)(s_sum_polar / s_track_count);
+    }
+    out->max_sog_kn = s_max_sog;
+    xSemaphoreGive(s_lock);
+}
+
+int race_mgr_copy_track(race_track_pt_t *out, int max_pts)
+{
+    if (!out || max_pts <= 0 || !s_lock || !s_track) return 0;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    int n = s_track_count < max_pts ? s_track_count : max_pts;
+    int start = (s_track_head + RACE_TRACK_MAX - s_track_count) % RACE_TRACK_MAX;
+    for (int i = 0; i < n; i++) {
+        out[i] = s_track[(start + i) % RACE_TRACK_MAX];
+    }
+    xSemaphoreGive(s_lock);
+    return n;
+}
+
+cJSON *race_mgr_debrief_to_json(void)
+{
+    race_debrief_t d;
+    race_mgr_get_debrief(&d);
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    cJSON_AddNumberToObject(o, "samples", d.samples);
+    cJSON_AddNumberToObject(o, "duration_s", d.duration_s);
+    cJSON_AddNumberToObject(o, "tacks", d.tacks);
+    cJSON_AddNumberToObject(o, "gybes", d.gybes);
+    cJSON_AddNumberToObject(o, "dist_nm", round((double)d.dist_nm * 100.0) / 100.0);
+    cJSON_AddNumberToObject(o, "avg_sog_kn", round((double)d.avg_sog_kn * 100.0) / 100.0);
+    cJSON_AddNumberToObject(o, "max_sog_kn", round((double)d.max_sog_kn * 100.0) / 100.0);
+    cJSON_AddNumberToObject(o, "avg_vmc_kn", round((double)d.avg_vmc_kn * 100.0) / 100.0);
+    cJSON_AddNumberToObject(o, "avg_polar_pct", round((double)d.avg_polar_pct * 10.0) / 10.0);
+    return o;
+}
+
 static void add_mark_obj(cJSON *parent, const char *key, const char *name, double lat, double lon)
 {
     cJSON *m = cJSON_AddObjectToObject(parent, key);
@@ -382,7 +700,6 @@ cJSON *race_mgr_to_json(void)
     cJSON *root = cJSON_CreateObject();
     if (!root || !s_lock || !s_race) return root;
 
-    // Recompute and snapshot under s_lock so JSON heap allocations never stall AIS ingestion
     race_session_t *snap = heap_caps_malloc(sizeof(*snap), MALLOC_CAP_SPIRAM);
     if (!snap) return root;
 
@@ -410,10 +727,14 @@ cJSON *race_mgr_to_json(void)
         cJSON_AddNumberToObject(polars, "opt_upwind_twa", snap->opt_upwind_twa);
         cJSON_AddNumberToObject(polars, "opt_downwind_twa", snap->opt_downwind_twa);
         cJSON_AddNumberToObject(polars, "polar_perf_pct", snap->polar_perf_pct);
+        cJSON_AddBoolToObject(polars, "custom", snap->custom_polar.valid);
+        cJSON_AddStringToObject(polars, "boat_class",
+                                snap->custom_polar.valid ? snap->custom_polar.boat_class : "Sabre 36-2");
     }
 
     float port_lay = 0.0f, stbd_lay = 0.0f;
-    if (snap->course.mark_count > 0) {
+    if (snap->course.mark_count > 0 && snap->course.active_mark_idx >= 0 &&
+        snap->course.active_mark_idx < snap->course.mark_count) {
         const race_mark_t *m = &snap->course.marks[snap->course.active_mark_idx];
         race_calc_laylines(m->lat, m->lon, snap->twd_deg, snap->opt_upwind_twa, &port_lay, &stbd_lay);
     }
@@ -430,11 +751,32 @@ cJSON *race_mgr_to_json(void)
             add_mark_obj(course, "rc", "RC Boat", snap->course.start_boat.lat, snap->course.start_boat.lon);
         }
         if (snap->course.mark_count > 0) {
-            const race_mark_t *m = &snap->course.marks[snap->course.active_mark_idx];
+            int aidx = snap->course.active_mark_idx;
+            if (aidx < 0 || aidx >= snap->course.mark_count) aidx = 0;
+            const race_mark_t *m = &snap->course.marks[aidx];
             add_mark_obj(course, "windward", m->name, m->lat, m->lon);
             add_mark_obj(course, "active_target", m->name, m->lat, m->lon);
+            if (snap->course.mark_count >= 2) {
+                add_mark_obj(course, "leeward", snap->course.marks[1].name,
+                             snap->course.marks[1].lat, snap->course.marks[1].lon);
+            }
             cJSON_AddStringToObject(course, "active_mark", m->name);
+            cJSON_AddNumberToObject(course, "active_mark_idx", aidx);
+            cJSON_AddNumberToObject(course, "mark_count", snap->course.mark_count);
+            cJSON_AddStringToObject(course, "leg", (aidx % 2 == 1 && snap->course.mark_count == 2) ? "leeward" : "windward");
+
+            cJSON *wps = cJSON_AddArrayToObject(course, "waypoints");
+            for (int i = 0; wps && i < snap->course.mark_count; i++) {
+                cJSON *w = cJSON_CreateObject();
+                cJSON_AddStringToObject(w, "name", snap->course.marks[i].name);
+                cJSON_AddNumberToObject(w, "lat", snap->course.marks[i].lat);
+                cJSON_AddNumberToObject(w, "lon", snap->course.marks[i].lon);
+                cJSON_AddStringToObject(w, "rounding",
+                                        snap->course.marks[i].rounding == RACE_ROUNDING_STARBOARD ? "starboard" : "port");
+                cJSON_AddItemToArray(wps, w);
+            }
         }
+        cJSON_AddNumberToObject(course, "total_nm", race_course_total_nm(snap));
         cJSON_AddNumberToObject(course, "line_len_m", snap->start_line_len_m);
         cJSON_AddNumberToObject(course, "bias_deg", snap->start_line_bias_deg);
         cJSON_AddNumberToObject(course, "bias_m", snap->start_line_bias_m);
@@ -475,6 +817,9 @@ cJSON *race_mgr_to_json(void)
         cJSON_AddStringToObject(bj, "status", st);
         cJSON_AddItemToArray(fleet, bj);
     }
+
+    cJSON *debrief = race_mgr_debrief_to_json();
+    if (debrief) cJSON_AddItemToObject(root, "debrief", debrief);
 
     free(snap);
     return root;

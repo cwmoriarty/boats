@@ -59,6 +59,11 @@ if [ -n "$CJSON_INC" ]; then
     build/test_weather_parse
 fi
 
+# Signal K v1 delta JSON & WebSocket/TCP stream deframer (zero-allocation cursor parser)
+S=../../components/signalk_parse
+$CC $CFLAGS -I$S/include -o build/test_signalk_parse test_signalk_parse.c $S/signalk_parse.c -lm
+build/test_signalk_parse
+
 # dump1090's aircraft.json, in each variant's format (fixtures/adsb/), and cut short anywhere.
 A=../../components/adsb_parse
 $CC $CFLAGS -I$A/include -o build/test_adsb_parse test_adsb_parse.c $A/adsb_parse.c -lm

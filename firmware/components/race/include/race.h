@@ -15,6 +15,18 @@ extern "C" {
 #define RACE_MAX_MARKS      16
 #define RACE_MAX_FLEET      32
 #define RACE_NAME_MAX       32
+#define RACE_MAX_POLAR_TWS  12
+#define RACE_MAX_POLAR_TWA  20
+
+typedef struct {
+    bool valid;
+    char boat_class[24];
+    int ntws;
+    int ntwa;
+    float tws[RACE_MAX_POLAR_TWS];
+    float twa[RACE_MAX_POLAR_TWA];
+    float speed[RACE_MAX_POLAR_TWS][RACE_MAX_POLAR_TWA];
+} race_polar_table_t;
 
 typedef enum {
     RACE_SCORING_PHRF_TOD = 0, // PHRF Time-on-Distance (ratings in sec/nm)
@@ -140,7 +152,8 @@ typedef struct {
     float own_dist_to_line_m;  // Own boat distance to line (meters, negative if OCS/over line)
     float own_time_to_burn_s;  // Time to burn before reaching line at current speed (+ early, - late)
 
-    // Course and fleet
+    // Course, custom polar table, and fleet
+    race_polar_table_t custom_polar;
     race_course_t course;
     race_boat_t fleet[RACE_MAX_FLEET];
     int fleet_count;
@@ -163,9 +176,14 @@ bool race_add_mark(race_session_t *r, const char *name, double lat, double lon, 
 void race_clear_marks(race_session_t *r);
 bool race_set_active_mark(race_session_t *r, int mark_idx);
 bool race_advance_mark(race_session_t *r);
+bool race_step_mark(race_session_t *r, int delta);
+float race_course_total_nm(const race_session_t *r);
+float race_course_remaining_tail_nm(const race_session_t *r);
 
-// Fleet management
+// Fleet management & scratch-sheet import
 bool race_add_boat(race_session_t *r, uint32_t mmsi, const char *sail_no, const char *name, const char *boat_model, int16_t phrf);
+int race_import_scratch_csv(race_session_t *r, const char *csv, bool replace_non_own);
+bool race_adopt_scratch_identity(race_session_t *r, uint32_t real_mmsi, const char *name, const char *callsign);
 void race_set_boat_tcf(race_session_t *r, uint32_t mmsi, float tcf);
 void race_set_own_mmsi(race_session_t *r, uint32_t mmsi);
 race_boat_t *race_find_boat(race_session_t *r, uint32_t mmsi);
@@ -200,6 +218,11 @@ void race_ping_start_pin(race_session_t *r, double lat, double lon);
 void race_ping_start_boat(race_session_t *r, double lat, double lon);
 
 // 2D Polar Performance & Laylines
+bool race_parse_polar_csv(race_polar_table_t *out, const char *csv, const char *boat_class);
+void race_set_polar_table(race_session_t *r, const race_polar_table_t *p);
+void race_reset_polar_table(race_session_t *r);
+float race_polar_target_speed(const race_polar_table_t *p, float tws_kn, float twa_deg);
+void race_polar_target_vmg_angles(const race_polar_table_t *p, float tws_kn, float *opt_upwind_twa, float *opt_downwind_twa, float *target_sog);
 float race_calc_target_speed(float tws_kn, float twa_deg);
 void race_calc_target_vmg_angles(float tws_kn, float *opt_upwind_twa, float *opt_downwind_twa, float *target_sog);
 void race_calc_laylines(double mark_lat, double mark_lon, float twd_deg, float opt_twa_deg,

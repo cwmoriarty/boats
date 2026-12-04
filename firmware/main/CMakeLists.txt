@@ -35,12 +35,14 @@ idf_component_register(
         "ui/ui_met.c"
         "ui/ui_vessels.c"
         "ui/ui_aircraft.c"
+        "ui/ui_race.c"
         "ui/ui_tide.c"
         "ui/map_tiles.c"
         "ui/map_tile_decode.c"
         "ui/wx_icon_render.c"
         "ui/ui_weather.c"
     INCLUDE_DIRS "." "config" "net" "ais" "tide" "geo" "map" "ui" "sdr" "weather" "adsb" "race"
+    EMBED_FILES "web/phone.html.gz" "web/shared.js.gz" "web/icon.svg.gz"
     EMBED_TXTFILES "web/index.html"
-    REQUIRES adsb_parse ais ais_demod race vessel_cache weather_parse esp_ringbuf app_update esp_http_server esp_http_client esp-tls json nvs_flash esp_wifi esp_netif esp_timer lwip usb esp_hosted bootloader_support espcoredump esp_partition
+    REQUIRES adsb_parse ais ais_demod race signalk_parse vessel_cache weather_parse esp_ringbuf app_update esp_http_server esp_http_client esp-tls json nvs_flash esp_wifi esp_netif esp_timer lwip usb esp_hosted bootloader_support espcoredump esp_partition
 )

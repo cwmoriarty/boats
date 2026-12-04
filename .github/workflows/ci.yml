@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "feature/**"]
+  pull_request:
+
+jobs:
+  host-and-web-tests:
+    name: Host C (ASan/UBSan), Python, & Web Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install host test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libcjson-dev pkg-config python3 nodejs
+
+      - name: Verify packed ESP32 web assets are up to date
+        run: python3 tools/pack_esp_web.py --check
+
+      - name: Run C host unit tests under Clang ASan/UBSan
+        run: CC=clang ./firmware/test/host/run_tests.sh
+
+      - name: Byte-compile Python simulator and tools
+        run: |
+          python3 -m py_compile \
+            tools/race_sim.py \
+            tools/ais_sim.py \
+            tools/pack_esp_web.py
+
+      - name: Syntax-check shared JS, service worker, and inline HTML scripts
+        run: |
+          node --check tools/web_preview/shared.js
+          node --check tools/web_preview/sw.js
+          python3 - <<'PY'
+          import re, subprocess, tempfile
+          for path in [
+              "tools/web_preview/phone.html",
+              "tools/web_preview/index.html",
+              "firmware/main/web/index.html",
+          ]:
+              txt = open(path, encoding="utf-8").read()
+              blocks = re.findall(r"<script>(.*?)</script>", txt, re.S)
+              assert blocks, f"No inline <script> found in {path}"
+              for js in blocks:
+                  with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+                      f.write(js)
+                      tmp = f.name
+                  subprocess.run(["node", "--check", tmp], check=True)
+              print(f"OK: {path}")
+          PY
+
+  esp32-firmware-build:
+    name: ESP-IDF Target Build (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:release-v5.5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: firmware
+            cmd: idf.py build
+          - project: coprocessor
+            cmd: idf.py set-target esp32c6 && idf.py build
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build ${{ matrix.project }}
+        working-directory: ${{ matrix.project }}
+        run: ${{ matrix.cmd }}

@@ -600,6 +600,66 @@
 
     .opt-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
     .opt-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+
+    .cfg-label {
+      display: block;
+      font-size: 0.76rem;
+      font-weight: 500;
+      color: var(--fg-muted);
+      margin: 8px 0 4px;
+    }
+    .cfg-select, .cfg-file {
+      width: 100%;
+      min-block-size: var(--target-size);
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-raised);
+      color: var(--fg);
+      font: inherit;
+      font-size: max(1rem, 1em);
+    }
+    .cfg-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .cfg-row > .cfg-select {
+      flex: 1 1 200px;
+      min-inline-size: 0;
+    }
+    .cfg-hint {
+      font-size: 0.74rem;
+      color: var(--fg-muted);
+      margin-top: 4px;
+      line-height: 1.4;
+      text-wrap: pretty;
+    }
+    .lb-footer {
+      border-top: 1px solid var(--border);
+      background: var(--surface-raised);
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .lb-debrief {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 16px;
+      font-size: 0.76rem;
+      color: var(--fg-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .lb-debrief strong {
+      color: var(--fg);
+      font-weight: 600;
+      margin-left: 4px;
+    }
   </style>
 </head>
 <body>
@@ -705,6 +765,18 @@
           </thead>
           <tbody id="tbl-body"></tbody>
         </table>
+      </div>
+    </div>
+    <div class="lb-footer">
+      <div id="lb-debrief-summary" class="lb-debrief">
+        <span>Dist<strong>0.00 nm</strong></span>
+        <span>Maneuvers<strong>0T / 0G</strong></span>
+        <span>Avg SOG<strong>0.0 kn</strong></span>
+        <span>Polar<strong>--%</strong></span>
+      </div>
+      <div class="ctrl-group">
+        <button type="button" class="btn-ctrl" onclick="resetIdxDebrief()">Reset track</button>
+        <button type="button" class="btn-ctrl primary" onclick="exportIdxGpx()">Export GPX</button>
       </div>
     </div>
   </dialog>
@@ -839,6 +911,37 @@
           <button type="button" id="idx-venue-manchester" class="btn-ctrl active-opt" onclick="setIdxVenue('manchester')">Manchester YC (MA)</button>
           <button type="button" id="idx-venue-newport" class="btn-ctrl" onclick="setIdxVenue('newport')">Newport Grand Prix (RI)</button>
         </div>
+      </section>
+
+      <section class="cfg-section">
+        <h2 class="cfg-heading">Course and government buoys</h2>
+        <label class="cfg-label" for="idx-course-preset">Course preset</label>
+        <div class="cfg-row">
+          <select id="idx-course-preset" name="course_preset" class="cfg-select">
+            <option value="windward_leeward">Windward-Leeward (2 marks)</option>
+            <option value="gov_triangle">Government Triangle (3 buoys)</option>
+            <option value="around_islands">Around the Islands (4 buoys)</option>
+          </select>
+          <button type="button" class="btn-ctrl" onclick="applyIdxCoursePreset()">Apply course</button>
+        </div>
+        <div class="opt-grid-2" style="margin-top:8px;">
+          <button type="button" class="btn-ctrl" onclick="stepIdxCourseMark(-1)">Previous mark</button>
+          <button type="button" class="btn-ctrl" onclick="stepIdxCourseMark(1)">Next mark</button>
+        </div>
+      </section>
+
+      <section class="cfg-section">
+        <h2 class="cfg-heading">Hull polars and scratch sheet</h2>
+        <div class="opt-grid-3">
+          <button type="button" id="idx-pol-sabre36" class="btn-ctrl active-opt" onclick="setIdxPolarPreset('sabre36')">Sabre 36-2</button>
+          <button type="button" id="idx-pol-j105" class="btn-ctrl" onclick="setIdxPolarPreset('j105')">J/105</button>
+          <button type="button" id="idx-pol-tp52" class="btn-ctrl" onclick="setIdxPolarPreset('tp52')">TP52</button>
+        </div>
+        <label class="cfg-label" for="idx-polar-file">Upload custom polar table (ORC `;` or CSV)</label>
+        <input type="file" id="idx-polar-file" name="polar_file" class="cfg-file" accept=".csv,.pol,.txt,text/csv,text/plain" onchange="importIdxPolarFile(this)">
+        <label class="cfg-label" for="idx-scratch-file">Import YachtScoring or Clubspot scratch sheet (CSV / TSV)</label>
+        <input type="file" id="idx-scratch-file" name="scratch_file" class="cfg-file" accept=".csv,.tsv,.txt,text/csv,text/plain" onchange="importIdxScratchFile(this)">
+        <p class="cfg-hint">Boats without an MMSI in the CSV automatically bind to live AIS targets when their name or sail number transmits.</p>
       </section>
 
       <section class="cfg-section">
@@ -1108,30 +1211,238 @@
     }
 
     function updateLegButton() {
-      const leg = (state.course && state.course.leg) || 'windward';
       const lbl = document.getElementById('btn-leg-lbl');
-      if (lbl) lbl.textContent = leg === 'leeward' ? 'Leg: Leeward' : 'Leg: Windward';
+      if (!lbl) return;
+      const wps = state.course && Array.isArray(state.course.waypoints) ? state.course.waypoints : null;
+      if (wps && wps.length > 0) {
+        const idx = Math.max(0, Math.min(wps.length - 1, Number(state.course.active_mark_idx) || 0));
+        const wpName = (wps[idx] && wps[idx].name) ? String(wps[idx].name).slice(0, 14) : `M${idx + 1}`;
+        lbl.textContent = `Leg ${idx + 1}/${wps.length}: ${wpName}`;
+      } else {
+        const leg = (state.course && state.course.leg) || 'windward';
+        lbl.textContent = leg === 'leeward' ? 'Leg: Leeward' : 'Leg: Windward';
+      }
     }
 
-    async function toggleActiveLeg() {
-      const cur = (state.course && state.course.leg) || 'windward';
-      const next = cur === 'windward' ? 'leeward' : 'windward';
+    async function stepIdxCourseMark(delta) {
       if (!state.course) state.course = {};
-      state.course.leg = next;
-      state.course.active_target = next === 'leeward' ? state.marks.leeward : state.marks.windward;
-      state.fleet.forEach(b => {
-        if (((b.leg_idx || 0) % 2 === 0) !== (next === 'windward')) b.leg_idx = (b.leg_idx || 0) + 1;
-      });
+      const wps = Array.isArray(state.course.waypoints) && state.course.waypoints.length > 0
+        ? state.course.waypoints
+        : [state.marks.windward, state.marks.leeward].filter(Boolean);
+      const n = Math.max(1, wps.length);
+      const cur = Number.isFinite(Number(state.course.active_mark_idx)) ? Number(state.course.active_mark_idx) : 0;
+      const nextIdx = ((cur + delta) % n + n) % n;
+      state.course.waypoints = wps;
+      state.course.active_mark_idx = nextIdx;
+      state.course.active_target = wps[nextIdx];
+      state.course.leg = nextIdx === 0 ? 'windward' : 'leeward';
+      state.fleet.forEach(b => { b.leg_idx = nextIdx; });
       updateLegButton();
       markDirty();
       try {
-        await fetch('/api/course', {
+        const res = await fetch('/api/course', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ leg: next })
+          body: JSON.stringify({ step: delta })
+        });
+        if (res.ok) {
+          const d = await res.json();
+          if (d && d.course) state.course = d.course;
+          updateLegButton();
+          markDirty();
+        }
+      } catch (e) {}
+      const targetName = (state.course.active_target && state.course.active_target.name) || `Mark ${nextIdx + 1}`;
+      MS.showToast(`Active mark: ${targetName}`);
+    }
+
+    async function toggleActiveLeg() {
+      await stepIdxCourseMark(1);
+    }
+
+    async function applyIdxCoursePreset() {
+      const sel = document.getElementById('idx-course-preset');
+      const presetKey = (sel && sel.value) || 'windward_leeward';
+      const venuePresets = (MS.COURSE_PRESETS && MS.COURSE_PRESETS[currentVenue]) || {};
+      const preset = venuePresets[presetKey];
+      if (preset && Array.isArray(preset.waypoints)) {
+        state.course = Object.assign({}, state.course || {}, {
+          waypoints: JSON.parse(JSON.stringify(preset.waypoints)),
+          active_mark_idx: 0,
+          active_target: JSON.parse(JSON.stringify(preset.waypoints[0])),
+          windward: JSON.parse(JSON.stringify(preset.waypoints[0])),
+          leeward: JSON.parse(JSON.stringify(preset.waypoints[preset.waypoints.length - 1]))
+        });
+        state.fleet.forEach(b => { b.leg_idx = 0; });
+        updateLegButton();
+        markDirty();
+      }
+      try {
+        const res = await fetch('/api/course', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ preset: presetKey })
+        });
+        if (res.ok) {
+          const d = await res.json();
+          if (d && d.course) state.course = d.course;
+          updateLegButton();
+          markDirty();
+        }
+      } catch (e) {}
+      MS.showToast(`Loaded ${(preset && preset.label) || presetKey}`);
+    }
+
+    function updatePolarPresetButtons(activeKey) {
+      ['sabre36', 'j105', 'tp52'].forEach(k => {
+        const btn = document.getElementById(`idx-pol-${k}`);
+        if (btn) btn.classList.toggle('active-opt', k === activeKey);
+      });
+    }
+
+    async function setIdxPolarPreset(presetKey) {
+      const tbl = MS.POLAR_PRESETS && MS.POLAR_PRESETS[presetKey];
+      if (tbl) state._polarTable = JSON.parse(JSON.stringify(tbl));
+      updatePolarPresetButtons(presetKey);
+      markDirty();
+      try {
+        await fetch('/api/polars', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ preset: presetKey })
         });
       } catch (e) {}
-      MS.showToast(`Active leg: ${next === 'leeward' ? 'Leeward' : 'Windward'}`);
+      MS.showToast(`Polar table: ${(tbl && tbl.boat_class) || presetKey}`);
+    }
+
+    async function importIdxPolarFile(input) {
+      const file = input && input.files && input.files[0];
+      if (!file) return;
+      try {
+        const csv = await file.text();
+        const className = file.name.replace(/\.(csv|pol|txt)$/i, '').slice(0, 28) || 'Custom Polar';
+        const parsed = MS.parsePolarCsv(csv, className);
+        state._polarTable = parsed;
+        updatePolarPresetButtons('');
+        markDirty();
+        try {
+          await fetch('/api/polars', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ csv, boat_class: className })
+          });
+        } catch (e) {}
+        MS.showToast(`Loaded polar table: ${parsed.boat_class} (${parsed.tws.length}x${parsed.twa.length})`);
+      } catch (err) {
+        MS.showToast(err.message || 'Invalid polar CSV');
+      } finally {
+        input.value = '';
+      }
+    }
+
+    async function importIdxScratchFile(input) {
+      const file = input && input.files && input.files[0];
+      if (!file) return;
+      try {
+        const csv = await file.text();
+        const entries = MS.parseScratchSheetCsv(csv);
+        if (!entries.length) throw new Error('No valid boat + PHRF rows found in file');
+        let postedOk = false;
+        try {
+          const res = await fetch('/api/scratch_sheet', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ csv, replace: false })
+          });
+          if (res.ok) postedOk = true;
+        } catch (e) {}
+        if (!postedOk) {
+          const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+          entries.forEach((ent, idx) => {
+            const existing = state.fleet.find(b =>
+              b.mmsi === ent.mmsi ||
+              (b.name && ent.name && b.name.toLowerCase() === ent.name.toLowerCase()) ||
+              (b.sail_no && ent.sail_no && b.sail_no.toLowerCase() === ent.sail_no.toLowerCase())
+            );
+            if (existing) {
+              existing.phrf = ent.phrf;
+              if (ent.sail_no) existing.sail_no = ent.sail_no;
+              if (ent.model) existing.model = ent.model;
+            } else if (own) {
+              state.fleet.push({
+                mmsi: ent.mmsi,
+                sail_no: ent.sail_no,
+                name: ent.name,
+                model: ent.model,
+                phrf: ent.phrf,
+                lat: own.lat + ((idx % 5) - 2) * 0.0014,
+                lon: own.lon + (Math.floor(idx / 5) - 1) * 0.0018,
+                sog: 6.2,
+                cog: own.cog,
+                heading: own.heading,
+                is_own_ship: false,
+                starboard_tack: (idx % 2) === 0,
+                leg_idx: own.leg_idx || 0,
+                dtm: 0.7,
+                vmc: 5.6,
+                dist_delta_m: 0,
+                corrected_delta_s: 0,
+                status: 'TIE',
+                rank: state.fleet.length + 1
+              });
+            }
+          });
+        }
+        markDirty();
+        MS.showToast(`Imported ${entries.length} scratch-sheet boats`);
+      } catch (err) {
+        MS.showToast(err.message || 'Scratch-sheet import failed');
+      } finally {
+        input.value = '';
+      }
+    }
+
+    async function exportIdxGpx() {
+      try {
+        const res = await fetch('/api/export.gpx');
+        if (res.ok) {
+          const xml = await res.text();
+          if (xml && xml.includes('<gpx')) {
+            const blob = new Blob([xml], { type: 'application/gpx+xml' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `sailsight-${currentVenue}-track.gpx`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+            MS.showToast('Exported GPX race track');
+            return;
+          }
+        }
+      } catch (e) {}
+      const xml = MS.buildGpxXml(state);
+      const blob = new Blob([xml], { type: 'application/gpx+xml' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `sailsight-${currentVenue}-track.gpx`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      MS.showToast('Exported local GPX race track');
+    }
+
+    async function resetIdxDebrief() {
+      state._trackPoints = [];
+      state._debriefTacks = 0;
+      state._debriefGybes = 0;
+      state.debrief = MS.computeTrackDebrief([], 0, 0);
+      try {
+        await fetch('/api/debrief', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reset' })
+        });
+      } catch (e) {}
+      if (activeModal === 'modal-leaderboard') updateLeaderboardTable();
+      MS.showToast('Session track reset');
     }
 
     function updateWindTrendStrip() {
@@ -1675,30 +1986,45 @@
         MS.drawHaloText(ctx, 'RC', rc.x - 7, rc.y + 23, pal.labelPrimary, pal.labelHalo, 3);
       }
 
-      const activeMark = (state.course && state.course.active_target) || (state.marks && state.marks.windward);
+      const hasWaypoints = state.course && Array.isArray(state.course.waypoints) && state.course.waypoints.length > 0;
+      if (hasWaypoints) {
+        MS.drawCourseWaypoints(
+          ctx,
+          (la, lo) => project(la, lo, own.lat, own.lon, rotAngle),
+          Object.assign({ pin: state.marks && state.marks.pin, rc: state.marks && state.marks.rc }, state.course),
+          pal
+        );
+      }
+
+      const activeMark = (state.course && state.course.active_target)
+        || (hasWaypoints ? state.course.waypoints[state.course.active_mark_idx || 0] : null)
+        || (state.marks && state.marks.windward);
       if (activeMark) {
         const ww = project(activeMark.lat, activeMark.lon, own.lat, own.lon, rotAngle);
-        ctx.fillStyle = pal.mark;
-        ctx.beginPath();
-        ctx.moveTo(ww.x, ww.y - 10);
-        ctx.lineTo(ww.x + 8, ww.y);
-        ctx.lineTo(ww.x, ww.y + 10);
-        ctx.lineTo(ww.x - 8, ww.y);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = pal.markStroke;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
+        if (!hasWaypoints) {
+          ctx.fillStyle = pal.mark;
+          ctx.beginPath();
+          ctx.moveTo(ww.x, ww.y - 10);
+          ctx.lineTo(ww.x + 8, ww.y);
+          ctx.lineTo(ww.x, ww.y + 10);
+          ctx.lineTo(ww.x - 8, ww.y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = pal.markStroke;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
 
-        ctx.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.textAlign = 'center';
-        MS.drawHaloText(ctx, activeMark.name || 'Windward', ww.x, ww.y - 14, pal.labelPrimary, pal.labelHalo, 3.5);
-        ctx.textAlign = 'left';
+          ctx.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif';
+          ctx.textAlign = 'center';
+          MS.drawHaloText(ctx, activeMark.name || 'Windward', ww.x, ww.y - 14, pal.labelPrimary, pal.labelHalo, 3.5);
+          ctx.textAlign = 'left';
+        }
 
         if (appConfig.flags.laylines) {
           const twdRel = courseUp ? state.twd - rotAngle : state.twd;
-          const isLeeward = state.course && state.course.leg === 'leeward';
-          const optTwa = isLeeward
+          const markBrg = MS.geoBearingDeg(own.lat, own.lon, activeMark.lat, activeMark.lon);
+          const isDownwind = Math.abs(((markBrg - state.twd + 540.0) % 360.0) - 180.0) > 95.0;
+          const optTwa = isDownwind
             ? ((state.polars && state.polars.opt_downwind_twa) || 145)
             : ((state.polars && state.polars.opt_upwind_twa) || 42);
           const portLay = ((twdRel + 180 + optTwa) * Math.PI) / 180;
@@ -1731,7 +2057,9 @@
         }
       }
 
-      const otherMark = (state.course && state.course.leg === 'leeward') ? (state.marks && state.marks.windward) : (state.marks && state.marks.leeward);
+      const otherMark = !hasWaypoints
+        ? ((state.course && state.course.leg === 'leeward') ? (state.marks && state.marks.windward) : (state.marks && state.marks.leeward))
+        : null;
       if (otherMark) {
         const lw = project(otherMark.lat, otherMark.lon, own.lat, own.lon, rotAngle);
         ctx.fillStyle = pal.leeward;
@@ -2225,6 +2553,17 @@
           <td class="${statusClass}">${MS.escapeHtml(deltaStr)}</td>
         </tr>`;
       }).join('');
+      const debEl = document.getElementById('lb-debrief-summary');
+      if (debEl) {
+        const db = state.debrief || MS.computeTrackDebrief(state._trackPoints || [], state._debriefTacks || 0, state._debriefGybes || 0);
+        const polTxt = db.avg_polar_pct > 0 ? `${Math.round(db.avg_polar_pct)}%` : '--%';
+        debEl.innerHTML = [
+          `<span>Dist<strong>${Number(db.distance_nm || 0).toFixed(2)} nm</strong></span>`,
+          `<span>Maneuvers<strong>${Number(db.tacks || 0)}T / ${Number(db.gybes || 0)}G</strong></span>`,
+          `<span>Avg SOG<strong>${Number(db.avg_sog || 0).toFixed(1)} kn</strong></span>`,
+          `<span>Polar<strong>${polTxt}</strong></span>`
+        ].join('');
+      }
     }
 
     async function pollHelmTick() {
@@ -2246,6 +2585,7 @@
         if (Array.isArray(data.wind_history)) state.wind_history = data.wind_history;
         if (Array.isArray(data.fleet) && data.fleet.length) state.fleet = data.fleet;
         if (data.polars) state.polars = data.polars;
+        if (data.debrief) state.debrief = data.debrief;
         if (data.current) state.current = data.current;
         if (data.laylines) state.laylines = data.laylines;
         if (data.course) {

@@ -27,6 +27,7 @@ typedef struct {
 // Where the dongle's sentences are retransmitted to (RETRANSMIT_PLAN.md).
 #define FWD_DEST_MAX 5
 typedef enum { FWD_UDP, FWD_TCP } fwd_proto_t;
+typedef enum { NMEA_PROTO_TCP = 0, NMEA_PROTO_UDP = 1, NMEA_PROTO_SIGNALK = 2 } nmea_proto_t;
 
 typedef struct {
     bool enabled;
@@ -48,7 +49,8 @@ typedef struct {
     vessel_filter_t filter;
     uint32_t map_created;    // chart set whose centre was last applied (see map_store)
     // AIS sources
-    bool net_enabled;        // use the network (TCP) feed
+    bool net_enabled;        // use the network feed (TCP, UDP, or Signal K)
+    uint8_t net_proto;       // nmea_proto_t: NMEA_PROTO_TCP, NMEA_PROTO_UDP, or NMEA_PROTO_SIGNALK
     bool sdr_enabled;        // decode a plugged-in RTL-SDR dongle
     int16_t sdr_gain;        // tuner gain in tenths of a dB, or SDR_GAIN_AUTO / SDR_GAIN_BEST
     int16_t sdr_ppm_tenths;  // dongle crystal correction, tenths of a ppm

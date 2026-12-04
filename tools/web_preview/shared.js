@@ -513,6 +513,379 @@
     return best;
   }
 
+  const GOVERNMENT_BUOYS = {
+    manchester: [
+      { id: 'G1', name: 'G "1" House Island', lat: 42.5620, lon: -70.7700 },
+      { id: 'R2', name: 'R "2" Gales Ledge Bell', lat: 42.5500, lon: -70.7640 },
+      { id: 'C3', name: 'C "3" West Beach', lat: 42.5670, lon: -70.7745 },
+      { id: 'N4', name: 'N "4" Channel', lat: 42.5520, lon: -70.7705 },
+      { id: 'MISERY', name: 'G "5" Great Misery', lat: 42.5495, lon: -70.7935 },
+      { id: 'BAKERS', name: 'RG "BI" Bakers Island', lat: 42.5360, lon: -70.7860 }
+    ],
+    newport: [
+      { id: 'R2', name: 'R "2" Brenton Reef Bell', lat: 41.4520, lon: -71.3640 },
+      { id: 'G3', name: 'G "3" Castle Hill', lat: 41.4620, lon: -71.3620 },
+      { id: 'G5', name: 'G "5" Fort Adams Gong', lat: 41.4760, lon: -71.3450 },
+      { id: 'R6', name: 'R "6" Goat Island', lat: 41.4860, lon: -71.3350 },
+      { id: 'ROSE', name: 'GR "RI" Rose Island', lat: 41.4960, lon: -71.3430 },
+      { id: 'DUMPLINGS', name: 'G "7" Dumplings', lat: 41.4780, lon: -71.3680 }
+    ]
+  };
+
+  const COURSE_PRESETS = {
+    manchester: {
+      windward_leeward: {
+        label: 'Windward-Leeward (2 marks)',
+        waypoints: [
+          { name: 'House Island', lat: 42.5695, lon: -70.7720 },
+          { name: 'Gales Ledge Gate', lat: 42.5450, lon: -70.7720 }
+        ]
+      },
+      gov_triangle: {
+        label: 'Government Triangle (3 buoys)',
+        waypoints: [
+          { name: 'C "3" West Beach', lat: 42.5670, lon: -70.7745 },
+          { name: 'G "5" Great Misery', lat: 42.5495, lon: -70.7935 },
+          { name: 'R "2" Gales Ledge Bell', lat: 42.5500, lon: -70.7640 }
+        ]
+      },
+      around_islands: {
+        label: 'Around the Islands (4 buoys)',
+        waypoints: [
+          { name: 'G "1" House Island', lat: 42.5620, lon: -70.7700 },
+          { name: 'G "5" Great Misery', lat: 42.5495, lon: -70.7935 },
+          { name: 'RG "BI" Bakers Island', lat: 42.5360, lon: -70.7860 },
+          { name: 'N "4" Channel', lat: 42.5520, lon: -70.7705 }
+        ]
+      }
+    },
+    newport: {
+      windward_leeward: {
+        label: 'Windward-Leeward (2 marks)',
+        waypoints: [
+          { name: 'Rose Island', lat: 41.4920, lon: -71.3520 },
+          { name: 'Brenton Cove', lat: 41.4580, lon: -71.3550 }
+        ]
+      },
+      gov_triangle: {
+        label: 'Government Triangle (3 buoys)',
+        waypoints: [
+          { name: 'GR "RI" Rose Island', lat: 41.4960, lon: -71.3430 },
+          { name: 'G "7" Dumplings', lat: 41.4780, lon: -71.3680 },
+          { name: 'G "3" Castle Hill', lat: 41.4620, lon: -71.3620 }
+        ]
+      },
+      around_islands: {
+        label: 'Around the Islands (4 buoys)',
+        waypoints: [
+          { name: 'GR "RI" Rose Island', lat: 41.4960, lon: -71.3430 },
+          { name: 'R "6" Goat Island', lat: 41.4860, lon: -71.3350 },
+          { name: 'R "2" Brenton Reef Bell', lat: 41.4520, lon: -71.3640 },
+          { name: 'G "5" Fort Adams Gong', lat: 41.4760, lon: -71.3450 }
+        ]
+      }
+    }
+  };
+
+  const POLAR_PRESETS = {
+    sabre36: {
+      boat_class: 'Sabre 36-2',
+      tws: [6, 8, 10, 12, 14, 16, 20],
+      twa: [35, 40, 45, 52, 60, 75, 90, 110, 120, 135, 150, 165],
+      speed: [
+        [4.1, 4.8, 5.2, 5.5, 5.8, 6.0, 6.0, 5.9, 5.6, 5.0, 4.3, 3.6],
+        [5.1, 5.8, 6.2, 6.5, 6.8, 7.0, 7.0, 6.9, 6.6, 6.1, 5.4, 4.6],
+        [5.7, 6.4, 6.8, 7.1, 7.4, 7.6, 7.7, 7.6, 7.4, 6.9, 6.3, 5.5],
+        [6.0, 6.7, 7.1, 7.4, 7.7, 7.9, 8.1, 8.1, 8.0, 7.6, 7.0, 6.3],
+        [6.2, 6.9, 7.3, 7.6, 7.9, 8.2, 8.4, 8.5, 8.4, 8.1, 7.6, 6.9],
+        [6.3, 7.0, 7.4, 7.7, 8.0, 8.4, 8.7, 8.9, 8.8, 8.5, 8.1, 7.5],
+        [6.4, 7.1, 7.5, 7.8, 8.2, 8.6, 9.1, 9.4, 9.5, 9.3, 8.9, 8.3]
+      ]
+    },
+    j105: {
+      boat_class: 'J/105',
+      tws: [6, 8, 10, 12, 14, 16, 20],
+      twa: [38, 42, 46, 52, 60, 75, 90, 110, 125, 140, 152, 168],
+      speed: [
+        [4.5, 5.1, 5.4, 5.8, 6.1, 6.3, 6.2, 6.0, 5.6, 5.0, 4.3, 3.5],
+        [5.4, 6.0, 6.3, 6.7, 7.0, 7.2, 7.3, 7.2, 6.9, 6.4, 5.7, 4.7],
+        [5.9, 6.5, 6.8, 7.2, 7.5, 7.8, 8.0, 8.1, 7.9, 7.5, 6.9, 5.8],
+        [6.2, 6.7, 7.0, 7.4, 7.8, 8.2, 8.5, 8.8, 8.7, 8.5, 7.9, 6.8],
+        [6.4, 6.9, 7.2, 7.6, 8.0, 8.5, 9.0, 9.5, 9.6, 9.4, 8.9, 7.7],
+        [6.5, 7.0, 7.3, 7.7, 8.2, 8.8, 9.5, 10.3, 10.7, 10.6, 10.0, 8.6],
+        [6.6, 7.1, 7.5, 7.9, 8.5, 9.3, 10.4, 11.8, 12.6, 12.8, 12.1, 10.4]
+      ]
+    },
+    tp52: {
+      boat_class: 'TP52',
+      tws: [6, 8, 10, 12, 14, 16, 20],
+      twa: [34, 38, 42, 50, 60, 75, 90, 110, 125, 140, 152, 166],
+      speed: [
+        [6.4, 7.1, 7.5, 8.1, 8.6, 9.1, 9.3, 9.4, 9.1, 8.4, 7.3, 6.0],
+        [7.5, 8.2, 8.6, 9.2, 9.8, 10.4, 10.9, 11.3, 11.2, 10.6, 9.5, 7.9],
+        [8.1, 8.8, 9.2, 9.8, 10.5, 11.4, 12.2, 13.0, 13.3, 12.8, 11.7, 9.8],
+        [8.4, 9.1, 9.5, 10.2, 11.0, 12.2, 13.4, 14.6, 15.3, 15.0, 13.9, 11.8],
+        [8.6, 9.3, 9.8, 10.5, 11.5, 13.0, 14.5, 16.2, 17.2, 17.1, 16.0, 13.7],
+        [8.8, 9.5, 10.0, 10.8, 12.0, 13.8, 15.6, 17.8, 19.1, 19.2, 18.1, 15.6],
+        [9.0, 9.7, 10.3, 11.3, 12.8, 15.0, 17.4, 20.4, 22.2, 22.6, 21.5, 18.8]
+      ]
+    }
+  };
+
+  function evalPolarSpeed(polarTbl, twsKn, twaDeg) {
+    const tbl = (polarTbl && Array.isArray(polarTbl.tws) && polarTbl.tws.length >= 2) ? polarTbl : POLAR_PRESETS.sabre36;
+    const twsG = tbl.tws;
+    const twaG = tbl.twa;
+    const spdG = tbl.speed;
+    const rawTws = Number.isFinite(Number(twsKn)) ? Number(twsKn) : twsG[0];
+    const lightScale = (rawTws < twsG[0] && twsG[0] > 0.1) ? Math.max(0, rawTws / twsG[0]) : 1.0;
+    const tws = Math.max(twsG[0], Math.min(twsG[twsG.length - 1], rawTws));
+
+    const absTwa = Number.isFinite(Number(twaDeg)) ? Math.abs(Number(twaDeg)) : twaG[0];
+    let pinchScale = 1.0;
+    if (absTwa < twaG[0] && twaG[0] > 0.1) {
+      const r = Math.max(0, absTwa / twaG[0]);
+      pinchScale = r * r;
+    }
+    const twa = Math.max(twaG[0], Math.min(twaG[twaG.length - 1], absTwa));
+
+    let si = 0;
+    while (si + 2 < twsG.length && twsG[si + 1] <= tws) si++;
+    let ai = 0;
+    while (ai + 2 < twaG.length && twaG[ai + 1] <= twa) ai++;
+
+    const dw = twsG[si + 1] - twsG[si];
+    const da = twaG[ai + 1] - twaG[ai];
+    const u = dw > 1e-4 ? (tws - twsG[si]) / dw : 0;
+    const v = da > 1e-4 ? (twa - twaG[ai]) / da : 0;
+    const p00 = spdG[si][ai], p01 = spdG[si][ai + 1];
+    const p10 = spdG[si + 1][ai], p11 = spdG[si + 1][ai + 1];
+    const base = (1 - u) * ((1 - v) * p00 + v * p01) + u * ((1 - v) * p10 + v * p11);
+    return base * lightScale * pinchScale;
+  }
+
+  function solvePolarVmgAngles(polarTbl, twsKn) {
+    let bestUp = -1, upTwa = 42, upSpd = 6.5;
+    for (let deg = 30; deg <= 72; deg++) {
+      const spd = evalPolarSpeed(polarTbl, twsKn, deg);
+      const vmg = spd * Math.cos((deg * Math.PI) / 180.0);
+      if (vmg > bestUp) { bestUp = vmg; upTwa = deg; upSpd = spd; }
+    }
+    let bestDn = -1, dnTwa = 146;
+    for (let deg = 115; deg <= 178; deg++) {
+      const spd = evalPolarSpeed(polarTbl, twsKn, deg);
+      const vmg = -spd * Math.cos((deg * Math.PI) / 180.0);
+      if (vmg > bestDn) { bestDn = vmg; dnTwa = deg; }
+    }
+    return { optUpwindTwa: upTwa, optDownwindTwa: dnTwa, targetUpwindSog: upSpd };
+  }
+
+  function splitCsvRow(line) {
+    let tabs = 0, semis = 0, commas = 0, inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') inQ = !inQ;
+      else if (!inQ) {
+        if (ch === '\t') tabs++;
+        else if (ch === ';') semis++;
+        else if (ch === ',') commas++;
+      }
+    }
+    const delim = (tabs > 0 && tabs >= commas && tabs >= semis) ? '\t' : (semis > commas ? ';' : ',');
+    const out = [];
+    let cur = '';
+    inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+        else inQ = !inQ;
+      } else if (!inQ && ch === delim) {
+        out.push(cur.trim().replace(/^['"]|['"]$/g, '').trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur.trim().replace(/^['"]|['"]$/g, '').trim());
+    return out;
+  }
+
+  function parsePolarCsv(csvText, boatClass) {
+    if (!csvText || typeof csvText !== 'string') throw new Error('Polar CSV is empty');
+    let twsCols = [];
+    const rowsByTwa = new Map();
+    for (const raw of csvText.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#') || line.startsWith('!')) continue;
+      const parts = splitCsvRow(line);
+      if (parts.length < 3) continue;
+      if (!twsCols.length) {
+        const cand = [];
+        for (let i = 1; i < parts.length && cand.length < 16; i++) {
+          const w = Number(parts[i]);
+          if (Number.isFinite(w) && w > 0 && w <= 60 && (!cand.length || w > cand[cand.length - 1])) cand.push(w);
+          else break;
+        }
+        if (cand.length >= 2) twsCols = cand;
+        continue;
+      }
+      const twa = Number(parts[0]);
+      if (!Number.isFinite(twa) || twa <= 0 || twa > 180) continue;
+      const spds = [];
+      for (let s = 0; s < twsCols.length; s++) {
+        const v = Number(parts[s + 1]);
+        spds.push(Number.isFinite(v) && v >= 0 && v <= 50 ? v : 0);
+      }
+      rowsByTwa.set(Math.round(twa * 100) / 100, spds);
+    }
+    if (twsCols.length < 2 || rowsByTwa.size < 3) {
+      throw new Error('Polar table needs at least 2 wind speeds and 3 wind angles');
+    }
+    const sortedTwas = Array.from(rowsByTwa.keys()).sort((a, b) => a - b).slice(0, 24);
+    const speed = twsCols.map((_, sIdx) => sortedTwas.map(a => rowsByTwa.get(a)[sIdx]));
+    return {
+      boat_class: String(boatClass || 'Custom Polar').trim().slice(0, 28) || 'Custom Polar',
+      tws: twsCols,
+      twa: sortedTwas,
+      speed,
+      custom: true
+    };
+  }
+
+  function hashScratchMmsi(name, sailNo) {
+    let h = 2166136261 >>> 0;
+    for (const part of [name || '', sailNo || '']) {
+      for (let i = 0; i < part.length; i++) {
+        const ch = part[i];
+        if (!/\s/.test(ch)) {
+          h ^= ch.toUpperCase().charCodeAt(0);
+          h = Math.imul(h, 16777619) >>> 0;
+        }
+      }
+      h ^= 124;
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return 369900000 + (h % 89999) + 1;
+  }
+
+  function parseScratchSheetCsv(csvText) {
+    if (!csvText || typeof csvText !== 'string') return [];
+    let colName = -1, colSail = -1, colModel = -1, colPhrf = -1, colMmsi = -1;
+    let headerChecked = false;
+    const out = [];
+    for (const raw of csvText.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#')) continue;
+      const fields = splitCsvRow(line);
+      if (fields.length < 2) continue;
+      if (!headerChecked) {
+        headerChecked = true;
+        const low = fields.map(f => f.toLowerCase());
+        if (low.some(f => f.includes('phrf') || f.includes('rating') || f.includes('handicap') || f === 'tod' || f.includes('mmsi') || f.includes('boat') || f.includes('yacht'))) {
+          low.forEach((f, idx) => {
+            if (colMmsi < 0 && f.includes('mmsi')) colMmsi = idx;
+            else if (colPhrf < 0 && (f.includes('phrf') || f.includes('rating') || f.includes('handicap') || f === 'tod')) colPhrf = idx;
+            else if (colSail < 0 && f.includes('sail')) colSail = idx;
+            else if (colModel < 0 && (f.includes('type') || f.includes('model') || f.includes('design') || f.includes('make') || f === 'class')) colModel = idx;
+            else if (colName < 0 && (f.includes('boat') || f.includes('yacht') || f.includes('name'))) colName = idx;
+          });
+          continue;
+        }
+      }
+      let name = '', sailNo = '', model = '', phrfVal = NaN, mmsi = 0;
+      if (colName >= 0 || colPhrf >= 0) {
+        if (colName >= 0 && colName < fields.length) name = fields[colName];
+        if (colSail >= 0 && colSail < fields.length) sailNo = fields[colSail];
+        if (colModel >= 0 && colModel < fields.length) model = fields[colModel];
+        if (colPhrf >= 0 && colPhrf < fields.length && fields[colPhrf] !== '') phrfVal = Math.round(Number(fields[colPhrf]));
+        if (colMmsi >= 0 && colMmsi < fields.length) {
+          const mv = Math.round(Number(fields[colMmsi]));
+          if (Number.isFinite(mv) && mv >= 100000000 && mv <= 999999999) mmsi = mv;
+        }
+      } else {
+        name = fields[0];
+        if (fields.length === 2) phrfVal = Math.round(Number(fields[1]));
+        else if (fields.length === 3) { sailNo = fields[1]; phrfVal = Math.round(Number(fields[2])); }
+        else {
+          sailNo = fields[1];
+          model = fields[2];
+          phrfVal = Math.round(Number(fields[3]));
+          if (fields.length >= 5) {
+            const mv = Math.round(Number(fields[4]));
+            if (Number.isFinite(mv) && mv >= 100000000 && mv <= 999999999) mmsi = mv;
+          }
+        }
+      }
+      if (!name || !Number.isFinite(phrfVal) || phrfVal < -250 || phrfVal > 2000) continue;
+      if (!mmsi) mmsi = hashScratchMmsi(name, sailNo);
+      out.push({
+        mmsi,
+        name: name.slice(0, 24),
+        sail_no: sailNo.slice(0, 14),
+        model: (model || 'Scratch Entry').slice(0, 24),
+        phrf: phrfVal
+      });
+    }
+    return out;
+  }
+
+  function computeTrackDebrief(points, tacks, gybes) {
+    const pts = Array.isArray(points) ? points : [];
+    let distNm = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const d = geoDistNm(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+      if (d < 1.0) distNm += d;
+    }
+    const durS = pts.length >= 2 ? Math.max(0, Math.round((pts[pts.length - 1].ts - pts[0].ts))) : 0;
+    const avgSog = pts.length ? pts.reduce((a, p) => a + (Number(p.sog) || 0), 0) / pts.length : 0;
+    const maxSog = pts.length ? Math.max(...pts.map(p => Number(p.sog) || 0)) : 0;
+    const avgVmc = pts.length ? pts.reduce((a, p) => a + (Number(p.vmc) || 0), 0) / pts.length : 0;
+    const avgPol = pts.length ? pts.reduce((a, p) => a + (Number(p.polar_pct) || 0), 0) / pts.length : 0;
+    return {
+      samples: pts.length,
+      duration_s: durS,
+      distance_nm: Math.round(distNm * 100) / 100,
+      tacks: Number(tacks) || 0,
+      gybes: Number(gybes) || 0,
+      avg_sog: Math.round(avgSog * 100) / 100,
+      max_sog: Math.round(maxSog * 100) / 100,
+      avg_vmc: Math.round(avgVmc * 100) / 100,
+      avg_polar_pct: Math.round(avgPol * 10) / 10
+    };
+  }
+
+  function buildGpxXml(state, points) {
+    const pts = Array.isArray(points) ? points : (state && Array.isArray(state._trackPoints) ? state._trackPoints : []);
+    const c = (state && state.course) || {};
+    const wps = Array.isArray(c.waypoints) ? c.waypoints : [c.windward, c.leeward].filter(Boolean);
+    const own = (state && Array.isArray(state.fleet) && (state.fleet.find(b => b.is_own_ship) || state.fleet[0])) || { name: 'SailSight' };
+    const title = `${(state && state.venue_name) || 'SailSight Regatta'} - ${own.name || 'Own Ship'}`;
+    const lines = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<gpx version="1.1" creator="SailSight" xmlns="http://www.topografix.com/GPX/1/1">',
+      `  <metadata><name>${escapeHtml(title)}</name></metadata>`
+    ];
+    if (c.pin && Number.isFinite(Number(c.pin.lat))) {
+      lines.push(`  <wpt lat="${Number(c.pin.lat).toFixed(6)}" lon="${Number(c.pin.lon).toFixed(6)}"><name>Start Pin</name></wpt>`);
+    }
+    if (c.rc && Number.isFinite(Number(c.rc.lat))) {
+      lines.push(`  <wpt lat="${Number(c.rc.lat).toFixed(6)}" lon="${Number(c.rc.lon).toFixed(6)}"><name>RC Boat</name></wpt>`);
+    }
+    wps.forEach((wp, i) => {
+      if (wp && Number.isFinite(Number(wp.lat)) && Number.isFinite(Number(wp.lon))) {
+        lines.push(`  <wpt lat="${Number(wp.lat).toFixed(6)}" lon="${Number(wp.lon).toFixed(6)}"><name>${escapeHtml(`M${i + 1} ${wp.name || 'Mark'}`)}</name></wpt>`);
+      }
+    });
+    lines.push(`  <trk><name>${escapeHtml(own.name || 'SailSight')} Track</name><trkseg>`);
+    for (const p of pts) {
+      const iso = new Date((Number(p.ts) || Date.now() / 1000) * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+      lines.push(`    <trkpt lat="${Number(p.lat).toFixed(6)}" lon="${Number(p.lon).toFixed(6)}"><time>${iso}</time><speed>${((Number(p.sog) || 0) * 0.514444).toFixed(2)}</speed><course>${(Number(p.cog) || 0).toFixed(1)}</course></trkpt>`);
+    }
+    lines.push('  </trkseg></trk>', '</gpx>');
+    return lines.join('\n');
+  }
+
   const REGATTA_VENUES = {
     manchester: {
       id: 'manchester',
@@ -580,7 +953,7 @@
     }
   };
 
-  // Full client-side simulation fallback when offline or disconnected from race_sim.py
+  // Full client-side simulation fallback when offline or disconnected from race_sim.py / ESP32
   function stepSimulatedFleet(state, dtSec, venueId) {
     const dt = Number.isFinite(dtSec) && dtSec > 0 ? dtSec : 1.0;
     const vDef = REGATTA_VENUES[venueId] || REGATTA_VENUES.manchester;
@@ -589,11 +962,17 @@
     const lw = normMark(marks.leeward, vDef.marks.leeward);
     const pin = normMark(marks.pin, vDef.marks.pin);
     const rc = normMark(marks.rc, vDef.marks.rc);
+    const wps = (state.course && Array.isArray(state.course.waypoints) && state.course.waypoints.length > 0)
+      ? state.course.waypoints.map((m, i) => normMark(m, { name: `M${i + 1}`, lat: ww.lat, lon: ww.lon }))
+      : [ww, lw];
+    const nWp = wps.length;
 
     state._simT = (state._simT || 0) + dt;
     const baseTwd = state._baseTwd != null ? state._baseTwd : (vDef.twd || 10.0);
     state._baseTwd = baseTwd;
     state.twd = normDeg(baseTwd + 8.0 * Math.sin(state._simT / 15.0));
+    const tws = Number(state.tws) || vDef.tws || 12.0;
+    state.tws = tws;
     if (state.twd_median == null) state.twd_median = state.twd;
     else {
       const diff = ((state.twd - state.twd_median + 540.0) % 360.0) - 180.0;
@@ -601,8 +980,8 @@
     }
     state.twd_shift = Math.round((((state.twd - state.twd_median + 540.0) % 360.0) - 180.0) * 10) / 10;
 
-    if (!Array.isArray(state.wind_history)) state.wind_history = [];
     const nowSec = Math.floor(Date.now() / 1000);
+    if (!Array.isArray(state.wind_history)) state.wind_history = [];
     if (!state._lastHistSec || nowSec - state._lastHistSec >= 5) {
       state._lastHistSec = nowSec;
       state.wind_history.push({ t: nowSec, twd: Math.round(state.twd * 10) / 10, shift: state.twd_shift });
@@ -611,16 +990,18 @@
 
     const setDeg = (state.current && state.current.set != null) ? state.current.set : 132.0;
     const driftKn = (state.current && state.current.drift != null) ? state.current.drift : 0.6;
+    const polTbl = state._polarTable || POLAR_PRESETS.sabre36;
+    const vmgAngles = solvePolarVmgAngles(polTbl, tws);
 
     for (const b of state.fleet) {
       if (b.leg_idx == null) b.leg_idx = 0;
-      const upwind = (b.leg_idx % 2 === 0);
-      const tgt = upwind ? ww : lw;
+      const tgt = wps[b.leg_idx % nWp];
       const brgToMark = geoBearingDeg(b.lat, b.lon, tgt.lat, tgt.lon);
+      const upwind = Math.abs(((brgToMark - state.twd + 540.0) % 360.0) - 180.0) <= 95.0;
 
       if (!b._gpsControlled) {
-        const targetTwa = upwind ? 42.0 : 144.0;
-        const baseSpd = Math.max(4.4, Math.min(10.2, 6.5 - ((b.phrf || 100) - 108) * 0.013)) * (upwind ? 1.0 : 1.15);
+        const targetTwa = upwind ? vmgAngles.optUpwindTwa : vmgAngles.optDownwindTwa;
+        const baseSpd = Math.max(4.4, Math.min(11.5, 6.5 - ((b.phrf || 100) - 108) * 0.013)) * (upwind ? 1.0 : 1.15);
         b.heading = b.starboard_tack ? normDeg(state.twd - targetTwa) : normDeg(state.twd + targetTwa);
         const axis = upwind ? state.twd : normDeg(state.twd + 180.0);
         const cross = ((brgToMark - axis + 540.0) % 360.0) - 180.0;
@@ -639,34 +1020,100 @@
         const [nLat, nLon] = stepLatLon(b.lat, b.lon, b.cog, b.sog, dt);
         b.lat = nLat;
         b.lon = nLon;
+      } else {
+        b.starboard_tack = (((b.cog - state.twd + 360.0) % 360.0) >= 180.0);
       }
 
       b.dtm = geoDistNm(b.lat, b.lon, tgt.lat, tgt.lon);
       if (b.dtm < 0.025) {
         b.leg_idx += 1;
-        const nextTgt = (b.leg_idx % 2 === 0) ? ww : lw;
+        const nextTgt = wps[b.leg_idx % nWp];
         b.dtm = geoDistNm(b.lat, b.lon, nextTgt.lat, nextTgt.lon);
       }
-      const curTgt = (b.leg_idx % 2 === 0) ? ww : lw;
+      const curTgt = wps[b.leg_idx % nWp];
       const curBrg = geoBearingDeg(b.lat, b.lon, curTgt.lat, curTgt.lon);
       b.vmc = Math.round(b.sog * Math.cos(((b.cog - curBrg) * Math.PI) / 180.0) * 10) / 10;
     }
 
     const own = state.fleet.find(x => x.is_own_ship) || state.fleet[0];
     if (!own) return;
-    const ownUpwind = ((own.leg_idx || 0) % 2 === 0);
+    const actIdx = (own.leg_idx || 0) % nWp;
+    const actWp = wps[actIdx];
+    const ownBrg = geoBearingDeg(own.lat, own.lon, actWp.lat, actWp.lon);
+    const ownUpwind = Math.abs(((ownBrg - state.twd + 540.0) % 360.0) - 180.0) <= 95.0;
+
+    const ownTwa = Math.abs(((own.cog - state.twd + 540.0) % 360.0) - 180.0);
+    const tgtSog = evalPolarSpeed(polTbl, tws, ownTwa);
+    const polPct = Math.round((own.sog / Math.max(0.5, tgtSog)) * 100);
+    state.polars = {
+      boat_class: polTbl.boat_class || 'Sabre 36-2',
+      custom: !!polTbl.custom,
+      target_sog: Math.round(tgtSog * 10) / 10,
+      opt_upwind_twa: vmgAngles.optUpwindTwa,
+      opt_downwind_twa: vmgAngles.optDownwindTwa,
+      polar_perf_pct: polPct
+    };
+
+    const layTwa = ownUpwind ? vmgAngles.optUpwindTwa : vmgAngles.optDownwindTwa;
+    state.laylines = {
+      port: Math.round(normDeg(state.twd + 180.0 + layTwa) * 10) / 10,
+      starboard: Math.round(normDeg(state.twd + 180.0 - layTwa) * 10) / 10
+    };
+
+    // Offline track & tack/gybe debrief counter
+    if (!Array.isArray(state._trackPoints)) state._trackPoints = [];
+    if (state._lastStbdTack != null && own.starboard_tack !== state._lastStbdTack) {
+      if (own.sog >= 2.0 && (!state._lastManeuverSec || nowSec - state._lastManeuverSec >= 15)) {
+        if (ownTwa <= 95) state._debriefTacks = (state._debriefTacks || 0) + 1;
+        else state._debriefGybes = (state._debriefGybes || 0) + 1;
+        state._lastManeuverSec = nowSec;
+      }
+    }
+    state._lastStbdTack = own.starboard_tack;
+    if (!state._trackPoints.length || nowSec - state._trackPoints[state._trackPoints.length - 1].ts >= 2) {
+      state._trackPoints.push({
+        ts: nowSec,
+        lat: own.lat,
+        lon: own.lon,
+        sog: own.sog,
+        cog: own.cog,
+        vmc: own.vmc,
+        polar_pct: polPct
+      });
+      if (state._trackPoints.length > 1800) state._trackPoints.shift();
+    }
+    state.debrief = computeTrackDebrief(state._trackPoints, state._debriefTacks, state._debriefGybes);
+
+    const segLens = wps.map((wp, i) => {
+      const nxt = wps[(i + 1) % nWp];
+      return Math.max(0.15, geoDistNm(wp.lat, wp.lon, nxt.lat, nxt.lon));
+    });
+    const midLat = (pin.lat + rc.lat) * 0.5, midLon = (pin.lon + rc.lon) * 0.5;
+    const firstLegNm = Math.max(0.15, geoDistNm(midLat, midLon, wps[0].lat, wps[0].lon));
+    let nominalNm = firstLegNm;
+    for (let i = 1; i < nWp; i++) nominalNm += geoDistNm(wps[i - 1].lat, wps[i - 1].lon, wps[i].lat, wps[i].lon);
+
     state.course = Object.assign({}, state.course || {}, {
-      pin, rc, windward: ww, leeward: lw,
-      leg: ownUpwind ? 'windward' : 'leeward',
-      active_target: ownUpwind ? ww : lw
+      pin, rc,
+      windward: wps[0],
+      leeward: wps[nWp - 1] || lw,
+      waypoints: wps,
+      active_mark_idx: actIdx,
+      active_target: actWp,
+      total_nm: Math.round(nominalNm * 100) / 100,
+      leg: ownUpwind ? 'windward' : 'leeward'
     });
 
-    const legLenNm = Math.max(0.25, geoDistNm(lw.lat, lw.lon, ww.lat, ww.lon));
-    const midLat = (pin.lat + rc.lat) * 0.5, midLon = (pin.lon + rc.lon) * 0.5;
-    const firstLegNm = Math.max(0.25, geoDistNm(midLat, midLon, ww.lat, ww.lon));
-    const topLeg = Math.max(...state.fleet.map(x => x.leg_idx || 0));
-    const totalCourseNm = firstLegNm + topLeg * legLenNm;
-    const ownRemNm = own.dtm + (topLeg - (own.leg_idx || 0)) * legLenNm;
+    const topLeg = Math.max(nWp - 1, ...state.fleet.map(x => x.leg_idx || 0));
+    let totalCourseNm = firstLegNm;
+    for (let j = 1; j <= topLeg; j++) totalCourseNm += segLens[(j - 1) % nWp];
+
+    const remToTop = (boat) => {
+      let r = boat.dtm;
+      for (let j = (boat.leg_idx || 0); j < topLeg; j++) r += segLens[j % nWp];
+      return r;
+    };
+    const ownRemNm = remToTop(own);
 
     for (const b of state.fleet) {
       if (b === own) {
@@ -678,7 +1125,7 @@
         b.is_collision_hazard = false;
         continue;
       }
-      const compRemNm = b.dtm + (topLeg - (b.leg_idx || 0)) * legLenNm;
+      const compRemNm = remToTop(b);
       b.dist_delta_m = Math.round((compRemNm - ownRemNm) * METERS_PER_NM);
       const allowDist = Math.max(totalCourseNm, ownRemNm, compRemNm);
       const allowanceS = ((b.phrf || 0) - (own.phrf || 0)) * allowDist;
@@ -1200,6 +1647,61 @@
     }
   }
 
+  function drawCourseWaypoints(ctx, proj, course, pal) {
+    if (!ctx || !proj || !course) return;
+    const wps = Array.isArray(course.waypoints) && course.waypoints.length > 0
+      ? course.waypoints
+      : [course.windward, course.leeward].filter(Boolean);
+    if (!wps.length) return;
+    const actIdx = Number.isFinite(Number(course.active_mark_idx)) ? Number(course.active_mark_idx) : 0;
+
+    let prev = null;
+    if (course.pin && course.rc && Number.isFinite(Number(course.pin.lat)) && Number.isFinite(Number(course.rc.lat))) {
+      prev = proj((Number(course.pin.lat) + Number(course.rc.lat)) * 0.5, (Number(course.pin.lon) + Number(course.rc.lon)) * 0.5);
+    }
+
+    ctx.save();
+    wps.forEach((wp, i) => {
+      if (!wp || !Number.isFinite(Number(wp.lat)) || !Number.isFinite(Number(wp.lon))) return;
+      const mp = proj(Number(wp.lat), Number(wp.lon));
+      if (prev) {
+        const isAct = i === actIdx;
+        ctx.strokeStyle = isAct ? pal.accent : pal.compassTick;
+        ctx.lineWidth = isAct ? 1.8 : 1.1;
+        ctx.setLineDash(isAct ? [6, 4] : [4, 5]);
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y);
+        ctx.lineTo(mp.x, mp.y);
+        ctx.stroke();
+      }
+      prev = mp;
+    });
+    ctx.setLineDash([]);
+
+    wps.forEach((wp, i) => {
+      if (!wp || !Number.isFinite(Number(wp.lat)) || !Number.isFinite(Number(wp.lon))) return;
+      const mp = proj(Number(wp.lat), Number(wp.lon));
+      const isAct = i === actIdx;
+      const r = isAct ? 7.5 : 5.5;
+      ctx.fillStyle = isAct ? pal.accent : pal.mark;
+      ctx.strokeStyle = pal.markStroke;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(mp.x, mp.y - r);
+      ctx.lineTo(mp.x + r, mp.y);
+      ctx.lineTo(mp.x, mp.y + r);
+      ctx.lineTo(mp.x - r, mp.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '600 9.5px ui-monospace, SFMono-Regular, monospace';
+      const shortName = String(wp.name || `M${i + 1}`).slice(0, 14);
+      drawHaloText(ctx, `M${i + 1} ${shortName}`, mp.x + 10, mp.y + 3, isAct ? pal.accent : pal.labelPrimary, pal.labelHalo, 3);
+    });
+    ctx.restore();
+  }
+
   global.MarineShared = {
     escapeHtml,
     normDeg,
@@ -1216,13 +1718,23 @@
     calcCpa,
     computeAutoZoom,
     computeTacticalWindShift,
+    evalPolarSpeed,
+    solvePolarVmgAngles,
+    parsePolarCsv,
+    parseScratchSheetCsv,
+    computeTrackDebrief,
+    buildGpxXml,
     stepSimulatedFleet,
     renderWindTrendSvg,
     buildAuthHeaders,
     getChartPalette,
     drawHaloText,
     drawBoatLabels,
+    drawCourseWaypoints,
     hitTestFleet,
+    GOVERNMENT_BUOYS,
+    COURSE_PRESETS,
+    POLAR_PRESETS,
     REGATTA_VENUES,
     VENUE_CHARTS,
     showToast,

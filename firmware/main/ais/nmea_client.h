@@ -17,6 +17,7 @@ typedef enum {
 
 typedef struct {
     nmea_state_t state;
+    uint8_t proto;          // nmea_proto_t (TCP / UDP / Signal K)
     char host[64];
     uint16_t port;
     ais_stats_t stats;

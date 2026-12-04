@@ -56,7 +56,7 @@ static const char *const k_zones[][2] = {
 static const uint8_t k_ranges[] = {1, 2, 3, 5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250};
 #define NRANGES (int)(sizeof(k_ranges) / sizeof(k_ranges[0]))
 
-static lv_obj_t *s_net_sw, *s_net_note, *s_sdr_sw, *s_gain_dd, *s_ppm_lbl, *s_bias_sw, *s_bias_note;
+static lv_obj_t *s_net_sw, *s_net_proto_dd, *s_net_note, *s_sdr_sw, *s_gain_dd, *s_ppm_lbl, *s_bias_sw, *s_bias_note;
 static lv_obj_t *s_fwd_sw[FWD_DEST_MAX], *s_fwd_dd[FWD_DEST_MAX], *s_fwd_name[FWD_DEST_MAX], *s_fwd_note[FWD_DEST_MAX];
 static lv_obj_t *s_bright_slider, *s_bright_lbl, *s_tz_dd;
 static lv_obj_t *s_adsb_sw, *s_adsb_src, *s_adsb_range_lbl, *s_adsb_note;
@@ -209,12 +209,18 @@ static void change(void (*fn)(settings_t *, intptr_t), intptr_t v)
 // ---------------------------------------------------------------------------
 
 static void set_net(settings_t *c, intptr_t v) { c->net_enabled = v; }
+static void set_net_proto(settings_t *c, intptr_t v) { c->net_proto = (uint8_t)v; }
 static void set_sdr(settings_t *c, intptr_t v) { c->sdr_enabled = v; }
 static void set_gain(settings_t *c, intptr_t v) { c->sdr_gain = (int16_t)v; }
 static void set_ppm(settings_t *c, intptr_t v) { c->sdr_ppm_tenths = (int16_t)v; }
 static void set_bias(settings_t *c, intptr_t v) { c->sdr_bias_tee = v; }
 
 static void net_cb(lv_event_t *e) { change(set_net, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED)); }
+static void net_proto_cb(lv_event_t *e)
+{
+    uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (i <= NMEA_PROTO_SIGNALK) change(set_net_proto, (intptr_t)i);
+}
 static void sdr_cb(lv_event_t *e) { change(set_sdr, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED)); }
 
 static void gain_cb(lv_event_t *e)
@@ -254,6 +260,9 @@ static void build_ais(lv_obj_t *tab)
 {
     column_tab(tab);
     s_net_sw = switch_row(tab, "Network feed", net_cb, NULL);
+    lv_obj_t *pr = row(tab);
+    text(pr, "Protocol", UI_COLOR_TEXT);
+    s_net_proto_dd = dropdown_in(pr, "TCP client\nUDP listener\nSignal K", 240, net_proto_cb, NULL);
     s_net_note = note(tab);
     heading(tab, "RTL-SDR dongle");
     s_sdr_sw = switch_row(tab, "Decode AIS", sdr_cb, NULL);
@@ -524,8 +533,19 @@ void ui_settings_refresh(void)
 
     // AIS
     set_checked(s_net_sw, cfg.net_enabled);
-    if (cfg.ais_host[0]) snprintf(buf, sizeof(buf), "Server %s:%u (set on the web page)", cfg.ais_host, cfg.ais_port);
-    else strcpy(buf, "No server set: enter one on the web page");
+    if (!lv_dropdown_is_open(s_net_proto_dd) && lv_dropdown_get_selected(s_net_proto_dd) != cfg.net_proto) {
+        lv_dropdown_set_selected(s_net_proto_dd, cfg.net_proto <= NMEA_PROTO_SIGNALK ? cfg.net_proto : 0);
+    }
+    if (cfg.net_proto == NMEA_PROTO_UDP) {
+        if (cfg.ais_host[0]) snprintf(buf, sizeof(buf), "UDP %s:%u (set on the web page)", cfg.ais_host, cfg.ais_port);
+        else snprintf(buf, sizeof(buf), "UDP port %u (listening on all addresses)", cfg.ais_port);
+    } else if (cfg.net_proto == NMEA_PROTO_SIGNALK) {
+        if (cfg.ais_host[0]) snprintf(buf, sizeof(buf), "Signal K %s:%u (set on the web page)", cfg.ais_host, cfg.ais_port);
+        else strcpy(buf, "No Signal K server set: enter one on the web page");
+    } else {
+        if (cfg.ais_host[0]) snprintf(buf, sizeof(buf), "TCP %s:%u (set on the web page)", cfg.ais_host, cfg.ais_port);
+        else strcpy(buf, "No server set: enter one on the web page");
+    }
     set_text(s_net_note, buf);
     set_checked(s_sdr_sw, cfg.sdr_enabled);
     if (!lv_dropdown_is_open(s_gain_dd)) {

@@ -138,6 +138,7 @@ static esp_err_t nvs_save(const settings_t *in)
     nvs_set_blob(h, "filter", &in->filter, sizeof(in->filter));
     nvs_set_u32(h, "map_created", in->map_created);
     nvs_set_u8(h, "net_on", in->net_enabled);
+    nvs_set_u8(h, "net_proto", in->net_proto);
     nvs_set_u8(h, "sdr_on", in->sdr_enabled);
     nvs_set_u8(h, "sdr_bias", in->sdr_bias_tee);
     nvs_set_i16(h, "sdr_gain", in->sdr_gain);
@@ -332,6 +333,7 @@ esp_err_t settings_init(void)
         nvs_get_u32(h, "map_created", &s_settings.map_created);
         uint8_t u8;
         if (nvs_get_u8(h, "net_on", &u8) == ESP_OK) s_settings.net_enabled = u8;
+        if (nvs_get_u8(h, "net_proto", &u8) == ESP_OK && u8 <= NMEA_PROTO_SIGNALK) s_settings.net_proto = u8;
         if (nvs_get_u8(h, "sdr_on", &u8) == ESP_OK) s_settings.sdr_enabled = u8;
         if (nvs_get_u8(h, "sdr_bias", &u8) == ESP_OK) s_settings.sdr_bias_tee = u8;
         nvs_get_i16(h, "sdr_gain", &s_settings.sdr_gain);
@@ -383,7 +385,8 @@ esp_err_t settings_set(const settings_t *in)
     xSemaphoreGive(s_lock);
 
     EventBits_t bits = 0;
-    if (strcmp(old.ais_host, in->ais_host) || old.ais_port != in->ais_port || old.net_enabled != in->net_enabled) {
+    if (strcmp(old.ais_host, in->ais_host) || old.ais_port != in->ais_port ||
+        old.net_enabled != in->net_enabled || old.net_proto != in->net_proto) {
         bits |= SETTINGS_EV_AIS;
     }
     if (old.sdr_enabled != in->sdr_enabled || old.sdr_gain != in->sdr_gain || old.sdr_ppm_tenths != in->sdr_ppm_tenths ||

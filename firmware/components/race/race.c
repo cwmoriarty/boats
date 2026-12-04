@@ -1,5 +1,6 @@
 #include "race.h"
 
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -164,6 +165,325 @@ bool race_advance_mark(race_session_t *r)
         return false;
     }
     r->course.active_mark_idx++;
+    return true;
+}
+
+bool race_step_mark(race_session_t *r, int delta)
+{
+    if (!r || r->course.mark_count <= 0) return false;
+    int next = r->course.active_mark_idx + delta;
+    if (next < 0) next = 0;
+    if (next >= r->course.mark_count) next = r->course.mark_count - 1;
+    bool changed = (next != r->course.active_mark_idx);
+    r->course.active_mark_idx = next;
+    return changed;
+}
+
+float race_course_total_nm(const race_session_t *r)
+{
+    if (!r || r->course.mark_count <= 0) return 0.0f;
+    double sum = 0.0;
+    if (r->course.has_start_line) {
+        double mid_lat = (r->course.start_pin.lat + r->course.start_boat.lat) * 0.5;
+        double mid_lon = r->course.start_boat.lon + wrap_dlon(r->course.start_pin.lon - r->course.start_boat.lon) * 0.5;
+        sum += dist_nm(mid_lat, mid_lon, r->course.marks[0].lat, r->course.marks[0].lon);
+    }
+    for (int i = 1; i < r->course.mark_count; i++) {
+        sum += dist_nm(r->course.marks[i - 1].lat, r->course.marks[i - 1].lon,
+                       r->course.marks[i].lat, r->course.marks[i].lon);
+    }
+    return (float)sum;
+}
+
+float race_course_remaining_tail_nm(const race_session_t *r)
+{
+    if (!r || r->course.mark_count <= 1) return 0.0f;
+    int idx = r->course.active_mark_idx;
+    if (idx < 0) idx = 0;
+    if (idx >= r->course.mark_count - 1) return 0.0f;
+    double tail = 0.0;
+    for (int i = idx + 1; i < r->course.mark_count; i++) {
+        tail += dist_nm(r->course.marks[i - 1].lat, r->course.marks[i - 1].lon,
+                        r->course.marks[i].lat, r->course.marks[i].lon);
+    }
+    return (float)tail;
+}
+
+#define SCRATCH_SYNTH_BASE 369900000u
+#define SCRATCH_SYNTH_SPAN 89999u
+
+static void trim_inplace(char *s)
+{
+    if (!s) return;
+    char *p = s;
+    while (*p && isspace((unsigned char)*p)) p++;
+    size_t len = strlen(p);
+    while (len > 0 && isspace((unsigned char)p[len - 1])) len--;
+    if (len >= 2 && ((p[0] == '"' && p[len - 1] == '"') || (p[0] == '\'' && p[len - 1] == '\''))) {
+        p++;
+        len -= 2;
+        while (*p && len > 0 && isspace((unsigned char)*p)) { p++; len--; }
+        while (len > 0 && isspace((unsigned char)p[len - 1])) len--;
+    }
+    if (p != s) memmove(s, p, len);
+    s[len] = '\0';
+}
+
+static bool str_ieq_compact(const char *a, const char *b)
+{
+    if (!a || !b) return false;
+    while (*a || *b) {
+        while (*a && (isspace((unsigned char)*a) || *a == '-' || *a == '_')) a++;
+        while (*b && (isspace((unsigned char)*b) || *b == '-' || *b == '_')) b++;
+        if (!*a && !*b) return true;
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
+        a++;
+        b++;
+    }
+    return true;
+}
+
+static bool str_icontains(const char *hay, const char *needle)
+{
+    if (!hay || !needle || !*needle) return false;
+    size_t nlen = strlen(needle);
+    for (const char *p = hay; *p; p++) {
+        size_t i = 0;
+        while (i < nlen && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) i++;
+        if (i == nlen) return true;
+    }
+    return false;
+}
+
+static uint32_t scratch_hash_mmsi(const char *name, const char *sail_no)
+{
+    uint32_t h = 2166136261u;
+    const char *srcs[2] = {name ? name : "", sail_no ? sail_no : ""};
+    for (int s = 0; s < 2; s++) {
+        for (const char *p = srcs[s]; *p; p++) {
+            if (!isspace((unsigned char)*p)) {
+                h ^= (uint32_t)toupper((unsigned char)*p);
+                h *= 16777619u;
+            }
+        }
+        h ^= (uint32_t)'|';
+        h *= 16777619u;
+    }
+    return SCRATCH_SYNTH_BASE + (h % SCRATCH_SYNTH_SPAN) + 1u;
+}
+
+static int split_csv_fields(const char *line, char (*fields)[48], int max_fields)
+{
+    // Pick predominant delimiter outside quotes: tab > semicolon > comma
+    int tabs = 0, semis = 0, commas = 0;
+    bool in_q = false;
+    for (const char *p = line; *p; p++) {
+        if (*p == '"') in_q = !in_q;
+        else if (!in_q) {
+            if (*p == '\t') tabs++;
+            else if (*p == ';') semis++;
+            else if (*p == ',') commas++;
+        }
+    }
+    char delim = (tabs > 0 && tabs >= commas && tabs >= semis) ? '\t' : (semis > commas ? ';' : ',');
+
+    int nf = 0;
+    const char *p = line;
+    while (*p && nf < max_fields) {
+        size_t o = 0;
+        in_q = false;
+        while (*p) {
+            if (*p == '"') {
+                if (in_q && p[1] == '"') {
+                    if (o + 1 < sizeof(fields[0])) fields[nf][o++] = '"';
+                    p += 2;
+                    continue;
+                }
+                in_q = !in_q;
+                p++;
+                continue;
+            }
+            if (!in_q && *p == delim) {
+                p++;
+                break;
+            }
+            if (o + 1 < sizeof(fields[0])) fields[nf][o++] = *p;
+            p++;
+        }
+        fields[nf][o] = '\0';
+        trim_inplace(fields[nf]);
+        nf++;
+        if (*p == '\0' && p > line && p[-1] == delim && nf < max_fields) {
+            fields[nf][0] = '\0';
+            nf++;
+        }
+    }
+    return nf;
+}
+
+static bool parse_int_strict(const char *s, long *out)
+{
+    if (!s || !*s) return false;
+    char *end = NULL;
+    double dv = strtod(s, &end);
+    if (!end || end == s) return false;
+    while (*end && isspace((unsigned char)*end)) end++;
+    if (*end != '\0' || !isfinite(dv)) return false;
+    *out = lround(dv);
+    return true;
+}
+
+int race_import_scratch_csv(race_session_t *r, const char *csv, bool replace_non_own)
+{
+    if (!r || !csv) return 0;
+
+    if (replace_non_own) {
+        int dst = 0;
+        for (int i = 0; i < r->fleet_count; i++) {
+            if (r->fleet[i].is_own_ship) {
+                if (dst != i) r->fleet[dst] = r->fleet[i];
+                dst++;
+            }
+        }
+        r->fleet_count = dst;
+    }
+
+    int col_name = -1, col_sail = -1, col_model = -1, col_phrf = -1, col_mmsi = -1;
+    bool header_checked = false;
+    int imported = 0;
+
+    const char *cur = csv;
+    while (*cur) {
+        const char *eol = cur;
+        while (*eol && *eol != '\n' && *eol != '\r') eol++;
+        char line[384];
+        size_t llen = (size_t)(eol - cur);
+        if (llen >= sizeof(line)) llen = sizeof(line) - 1;
+        memcpy(line, cur, llen);
+        line[llen] = '\0';
+        cur = eol;
+        while (*cur == '\r' || *cur == '\n') cur++;
+
+        trim_inplace(line);
+        if (!line[0] || line[0] == '#') continue;
+
+        char f[10][48];
+        int nf = split_csv_fields(line, f, 10);
+        if (nf < 2) continue;
+
+        if (!header_checked) {
+            header_checked = true;
+            bool looks_header = false;
+            for (int i = 0; i < nf; i++) {
+                if (str_icontains(f[i], "phrf") || str_icontains(f[i], "rating") || str_icontains(f[i], "handicap") ||
+                    str_ieq_compact(f[i], "tod") || str_icontains(f[i], "mmsi") ||
+                    str_icontains(f[i], "boat") || str_icontains(f[i], "yacht")) {
+                    looks_header = true;
+                }
+            }
+            if (looks_header) {
+                for (int i = 0; i < nf; i++) {
+                    if (col_mmsi < 0 && str_icontains(f[i], "mmsi")) col_mmsi = i;
+                    else if (col_phrf < 0 && (str_icontains(f[i], "phrf") || str_icontains(f[i], "rating") ||
+                                              str_icontains(f[i], "handicap") || str_ieq_compact(f[i], "tod"))) col_phrf = i;
+                    else if (col_sail < 0 && str_icontains(f[i], "sail")) col_sail = i;
+                    else if (col_model < 0 && (str_icontains(f[i], "type") || str_icontains(f[i], "model") ||
+                                               str_icontains(f[i], "design") || str_icontains(f[i], "make") ||
+                                               str_ieq_compact(f[i], "class"))) col_model = i;
+                    else if (col_name < 0 && (str_icontains(f[i], "boat") || str_icontains(f[i], "yacht") ||
+                                              str_icontains(f[i], "name"))) col_name = i;
+                }
+                continue;
+            }
+        }
+
+        const char *name = "";
+        const char *sail = "";
+        const char *model = "";
+        long phrf_val = 100;
+        bool has_phrf = false;
+        uint32_t mmsi = 0;
+
+        if (col_name >= 0 || col_phrf >= 0) {
+            if (col_name >= 0 && col_name < nf) name = f[col_name];
+            if (col_sail >= 0 && col_sail < nf) sail = f[col_sail];
+            if (col_model >= 0 && col_model < nf) model = f[col_model];
+            if (col_phrf >= 0 && col_phrf < nf && parse_int_strict(f[col_phrf], &phrf_val)) has_phrf = true;
+            long mv = 0;
+            if (col_mmsi >= 0 && col_mmsi < nf && parse_int_strict(f[col_mmsi], &mv) && mv >= 100000000L && mv <= 999999999L) {
+                mmsi = (uint32_t)mv;
+            }
+        } else {
+            // Heuristic headerless row: Name, PHRF  OR  Name, SailNo, Model, PHRF[, MMSI]
+            name = f[0];
+            if (nf == 2 && parse_int_strict(f[1], &phrf_val)) {
+                has_phrf = true;
+            } else if (nf == 3 && parse_int_strict(f[2], &phrf_val)) {
+                sail = f[1];
+                has_phrf = true;
+            } else if (nf >= 4 && parse_int_strict(f[3], &phrf_val)) {
+                sail = f[1];
+                model = f[2];
+                has_phrf = true;
+                long mv = 0;
+                if (nf >= 5 && parse_int_strict(f[4], &mv) && mv >= 100000000L && mv <= 999999999L) {
+                    mmsi = (uint32_t)mv;
+                }
+            }
+        }
+
+        if (!name[0] || !has_phrf || phrf_val < -250 || phrf_val > 2000) continue;
+        if (mmsi == 0) {
+            // Check if fleet already has a boat with this exact name so we update its PHRF instead of duplicating
+            for (int i = 0; i < r->fleet_count; i++) {
+                if (str_ieq_compact(r->fleet[i].name, name)) {
+                    mmsi = r->fleet[i].mmsi;
+                    break;
+                }
+            }
+            if (mmsi == 0) mmsi = scratch_hash_mmsi(name, sail);
+        }
+
+        if (race_add_boat(r, mmsi, sail, name, model, (int16_t)phrf_val)) {
+            imported++;
+        }
+    }
+    return imported;
+}
+
+bool race_adopt_scratch_identity(race_session_t *r, uint32_t real_mmsi, const char *name, const char *callsign)
+{
+    if (!r || real_mmsi == 0) return false;
+    if (real_mmsi >= SCRATCH_SYNTH_BASE && real_mmsi <= SCRATCH_SYNTH_BASE + SCRATCH_SYNTH_SPAN + 1u) return false;
+    if ((!name || !name[0]) && (!callsign || !callsign[0])) return false;
+
+    int synth_idx = -1;
+    for (int i = 0; i < r->fleet_count; i++) {
+        const race_boat_t *b = &r->fleet[i];
+        if (b->mmsi < SCRATCH_SYNTH_BASE || b->mmsi > SCRATCH_SYNTH_BASE + SCRATCH_SYNTH_SPAN + 1u) continue;
+        bool name_match = (name && name[0] && b->name[0] && str_ieq_compact(name, b->name));
+        bool sail_match = (callsign && callsign[0] && b->sail_no[0] && str_ieq_compact(callsign, b->sail_no));
+        if (name_match || sail_match) {
+            synth_idx = i;
+            break;
+        }
+    }
+    if (synth_idx < 0) return false;
+
+    race_boat_t scratch_copy = r->fleet[synth_idx];
+    race_boat_t *real_boat = race_find_boat(r, real_mmsi);
+    if (real_boat) {
+        real_boat->phrf = scratch_copy.phrf;
+        real_boat->tcf = scratch_copy.tcf;
+        if (scratch_copy.name[0]) snprintf(real_boat->name, sizeof(real_boat->name), "%s", scratch_copy.name);
+        if (scratch_copy.sail_no[0]) snprintf(real_boat->sail_no, sizeof(real_boat->sail_no), "%s", scratch_copy.sail_no);
+        if (scratch_copy.boat_model[0]) snprintf(real_boat->boat_model, sizeof(real_boat->boat_model), "%s", scratch_copy.boat_model);
+        // Remove synthetic placeholder
+        r->fleet[synth_idx] = r->fleet[--r->fleet_count];
+    } else {
+        r->fleet[synth_idx].mmsi = real_mmsi;
+        r->fleet[synth_idx].is_own_ship = (real_mmsi == r->own_mmsi && real_mmsi != 0);
+    }
     return true;
 }
 
@@ -566,6 +886,177 @@ float race_calc_target_speed(float tws_kn, float twa_deg)
     return (1.0f - u) * ((1.0f - v) * p00 + v * p01) + u * ((1.0f - v) * p10 + v * p11);
 }
 
+bool race_parse_polar_csv(race_polar_table_t *out, const char *csv, const char *boat_class)
+{
+    if (!out || !csv) return false;
+    race_polar_table_t tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    if (boat_class && boat_class[0]) {
+        snprintf(tmp.boat_class, sizeof(tmp.boat_class), "%s", boat_class);
+    } else {
+        snprintf(tmp.boat_class, sizeof(tmp.boat_class), "%s", "Custom Polar");
+    }
+
+    bool have_header = false;
+    const char *cur = csv;
+    while (*cur) {
+        const char *eol = cur;
+        while (*eol && *eol != '\n' && *eol != '\r') eol++;
+        char line[384];
+        size_t llen = (size_t)(eol - cur);
+        if (llen >= sizeof(line)) llen = sizeof(line) - 1;
+        memcpy(line, cur, llen);
+        line[llen] = '\0';
+        cur = eol;
+        while (*cur == '\r' || *cur == '\n') cur++;
+
+        trim_inplace(line);
+        if (!line[0] || line[0] == '#' || line[0] == '!') continue;
+
+        char f[RACE_MAX_POLAR_TWS + 2][48];
+        int nf = split_csv_fields(line, f, RACE_MAX_POLAR_TWS + 2);
+        if (nf < 3) continue;
+
+        if (!have_header) {
+            // Header row: e.g. twa/tws;6;8;10;12;14;16;20
+            int ntws = 0;
+            for (int c = 1; c < nf && ntws < RACE_MAX_POLAR_TWS; c++) {
+                char *end = NULL;
+                double w = strtod(f[c], &end);
+                if (!end || end == f[c] || !isfinite(w) || w <= 0.0 || w > 60.0) break;
+                if (ntws > 0 && (float)w <= tmp.tws[ntws - 1]) break;
+                tmp.tws[ntws++] = (float)w;
+            }
+            if (ntws >= 2) {
+                tmp.ntws = ntws;
+                have_header = true;
+            }
+            continue;
+        }
+
+        if (tmp.ntwa >= RACE_MAX_POLAR_TWA) break;
+        char *end_a = NULL;
+        double twa = strtod(f[0], &end_a);
+        if (!end_a || end_a == f[0] || !isfinite(twa) || twa <= 0.0 || twa > 180.0) continue;
+
+        // Find sorted insertion slot by TWA
+        int ins = tmp.ntwa;
+        bool duplicate = false;
+        for (int r = 0; r < tmp.ntwa; r++) {
+            if (fabsf(tmp.twa[r] - (float)twa) < 0.05f) {
+                ins = r;
+                duplicate = true;
+                break;
+            }
+            if ((float)twa < tmp.twa[r]) {
+                ins = r;
+                break;
+            }
+        }
+        if (!duplicate) {
+            for (int r = tmp.ntwa; r > ins; r--) {
+                tmp.twa[r] = tmp.twa[r - 1];
+                for (int s = 0; s < tmp.ntws; s++) tmp.speed[s][r] = tmp.speed[s][r - 1];
+            }
+            tmp.ntwa++;
+        }
+        tmp.twa[ins] = (float)twa;
+        for (int s = 0; s < tmp.ntws; s++) {
+            float val = 0.0f;
+            if (s + 1 < nf) {
+                char *end_v = NULL;
+                double dv = strtod(f[s + 1], &end_v);
+                if (end_v && end_v != f[s + 1] && isfinite(dv) && dv >= 0.0 && dv <= 50.0) {
+                    val = (float)dv;
+                }
+            }
+            tmp.speed[s][ins] = val;
+        }
+    }
+
+    if (!have_header || tmp.ntws < 2 || tmp.ntwa < 3) return false;
+    tmp.valid = true;
+    *out = tmp;
+    return true;
+}
+
+void race_set_polar_table(race_session_t *r, const race_polar_table_t *p)
+{
+    if (!r || !p || !p->valid) return;
+    r->custom_polar = *p;
+}
+
+void race_reset_polar_table(race_session_t *r)
+{
+    if (!r) return;
+    memset(&r->custom_polar, 0, sizeof(r->custom_polar));
+}
+
+float race_polar_target_speed(const race_polar_table_t *p, float tws_kn, float twa_deg)
+{
+    if (!p || !p->valid || p->ntws < 2 || p->ntwa < 2) {
+        return race_calc_target_speed(tws_kn, twa_deg);
+    }
+    float raw_tws = isfinite(tws_kn) ? tws_kn : p->tws[0];
+    float light_scale = (raw_tws < p->tws[0] && p->tws[0] > 0.1f) ? fmaxf(0.0f, raw_tws / p->tws[0]) : 1.0f;
+    float tws = fmaxf(p->tws[0], fminf(p->tws[p->ntws - 1], raw_tws));
+
+    float abs_twa = isfinite(twa_deg) ? fabsf(twa_deg) : p->twa[0];
+    float pinch_scale = 1.0f;
+    if (abs_twa < p->twa[0] && p->twa[0] > 0.1f) {
+        float ratio = fmaxf(0.0f, abs_twa / p->twa[0]);
+        pinch_scale = ratio * ratio;
+    }
+    float twa = fmaxf(p->twa[0], fminf(p->twa[p->ntwa - 1], abs_twa));
+
+    int si = 0;
+    while (si + 2 < p->ntws && p->tws[si + 1] <= tws) si++;
+    int ai = 0;
+    while (ai + 2 < p->ntwa && p->twa[ai + 1] <= twa) ai++;
+
+    float dw = p->tws[si + 1] - p->tws[si];
+    float da = p->twa[ai + 1] - p->twa[ai];
+    float u = dw > 0.001f ? (tws - p->tws[si]) / dw : 0.0f;
+    float v = da > 0.001f ? (twa - p->twa[ai]) / da : 0.0f;
+
+    float p00 = p->speed[si][ai];
+    float p01 = p->speed[si][ai + 1];
+    float p10 = p->speed[si + 1][ai];
+    float p11 = p->speed[si + 1][ai + 1];
+    float base = (1.0f - u) * ((1.0f - v) * p00 + v * p01) + u * ((1.0f - v) * p10 + v * p11);
+    return base * light_scale * pinch_scale;
+}
+
+void race_polar_target_vmg_angles(const race_polar_table_t *p, float tws_kn, float *opt_upwind_twa, float *opt_downwind_twa, float *target_sog)
+{
+    if (!p || !p->valid || p->ntws < 2 || p->ntwa < 3) {
+        race_calc_target_vmg_angles(tws_kn, opt_upwind_twa, opt_downwind_twa, target_sog);
+        return;
+    }
+    float best_up_vmg = -1.0f, best_up_twa = 42.0f, best_up_spd = 0.0f;
+    for (int deg = 30; deg <= 72; deg++) {
+        float spd = race_polar_target_speed(p, tws_kn, (float)deg);
+        float vmg = spd * cosf((float)DEG2RAD((double)deg));
+        if (vmg > best_up_vmg) {
+            best_up_vmg = vmg;
+            best_up_twa = (float)deg;
+            best_up_spd = spd;
+        }
+    }
+    float best_dn_vmg = -1.0f, best_dn_twa = 148.0f;
+    for (int deg = 115; deg <= 178; deg++) {
+        float spd = race_polar_target_speed(p, tws_kn, (float)deg);
+        float vmg = -spd * cosf((float)DEG2RAD((double)deg));
+        if (vmg > best_dn_vmg) {
+            best_dn_vmg = vmg;
+            best_dn_twa = (float)deg;
+        }
+    }
+    if (opt_upwind_twa) *opt_upwind_twa = best_up_twa;
+    if (opt_downwind_twa) *opt_downwind_twa = best_dn_twa;
+    if (target_sog) *target_sog = best_up_spd;
+}
+
 void race_calc_target_vmg_angles(float tws_kn, float *opt_upwind_twa, float *opt_downwind_twa, float *target_sog)
 {
     float tws = fmaxf(4.0f, fminf(30.0f, tws_kn));
@@ -801,9 +1292,15 @@ void race_recompute(race_session_t *r, int64_t now_us)
 
     // Own-ship start line metrics, polar targets, current & CPA
     if (own && own->has_pos) {
-        race_calc_target_vmg_angles(r->tws_kn, &r->opt_upwind_twa, &r->opt_downwind_twa, NULL);
+        if (r->custom_polar.valid) {
+            race_polar_target_vmg_angles(&r->custom_polar, r->tws_kn, &r->opt_upwind_twa, &r->opt_downwind_twa, NULL);
+        } else {
+            race_calc_target_vmg_angles(r->tws_kn, &r->opt_upwind_twa, &r->opt_downwind_twa, NULL);
+        }
         float twa = fabsf(fmodf(own->cog_deg - r->twd_deg + 540.0f, 360.0f) - 180.0f);
-        r->target_sog_kn = race_calc_target_speed(r->tws_kn, twa);
+        r->target_sog_kn = r->custom_polar.valid
+                               ? race_polar_target_speed(&r->custom_polar, r->tws_kn, twa)
+                               : race_calc_target_speed(r->tws_kn, twa);
         if (r->target_sog_kn > 0.5f) {
             r->polar_perf_pct = (own->sog_kn / r->target_sog_kn) * 100.0f;
         } else {
@@ -865,57 +1362,55 @@ void race_recompute(race_session_t *r, int64_t now_us)
         own->corrected_delta_s = 0.0f;
         own->match_status = RACE_MATCH_TIE;
 
-        // Nominal leg length for PHRF Time-on-Distance allowance (so earned leg allowance
-        // does not collapse to zero as boats approach the rounding/finish mark)
-        float base_leg_nm = 0.0f;
-        if (has_mark) {
-            if (r->course.active_mark_idx > 0) {
-                const race_mark_t *prev = &r->course.marks[r->course.active_mark_idx - 1];
-                base_leg_nm = (float)dist_nm(prev->lat, prev->lon, mark_lat, mark_lon);
-            } else if (r->course.has_start_line) {
-                double mid_lat = (r->course.start_pin.lat + r->course.start_boat.lat) * 0.5;
-                double mid_lon = r->course.start_boat.lon + wrap_dlon(r->course.start_pin.lon - r->course.start_boat.lon) * 0.5;
-                base_leg_nm = (float)dist_nm(mid_lat, mid_lon, mark_lat, mark_lon);
-            }
+        // Nominal course distance and remaining multi-leg tail for PHRF Time-on-Distance allowance
+        float total_course_nm = race_course_total_nm(r);
+        float tail_nm = race_course_remaining_tail_nm(r);
+        float base_leg_nm = total_course_nm;
+        if (base_leg_nm <= 0.0f && has_mark && r->course.active_mark_idx > 0) {
+            const race_mark_t *prev = &r->course.marks[r->course.active_mark_idx - 1];
+            base_leg_nm = (float)dist_nm(prev->lat, prev->lon, mark_lat, mark_lon) + tail_nm;
         }
 
         for (int i = 0; i < r->fleet_count; i++) {
             race_boat_t *b = &r->fleet[i];
             if (b == own || !b->has_pos) continue;
 
-            // Distance delta along course axis (positive = own boat ahead of competitor)
-            b->dist_delta_m = (b->dtm_nm - own->dtm_nm) * METERS_PER_NM;
+            float own_rem_nm = own->dtm_nm + tail_nm;
+            float comp_rem_nm = b->dtm_nm + tail_nm;
 
-            // Full leg distance (floored by max current DTM when start line is unset)
-            float allowance_dist_nm = fmaxf(base_leg_nm, fmaxf(own->dtm_nm, b->dtm_nm));
+            // Distance delta along course axis (positive = own boat ahead of competitor)
+            b->dist_delta_m = (comp_rem_nm - own_rem_nm) * METERS_PER_NM;
+
+            // Full course distance (floored by max current remaining distance when start line is unset)
+            float allowance_dist_nm = fmaxf(base_leg_nm, fmaxf(own_rem_nm, comp_rem_nm));
             b->time_owed_s = (float)(b->phrf - own->phrf) * allowance_dist_nm;
 
             if (r->scoring == RACE_SCORING_PHRF_TOD) {
                 b->corrected_delta_s = race_calc_phrf_tod_delta(
                     own->phrf, b->phrf, allowance_dist_nm,
-                    own->sog_kn, b->sog_kn, own->dtm_nm, b->dtm_nm
+                    own->sog_kn, b->sog_kn, own_rem_nm, comp_rem_nm
                 );
             } else if (r->scoring == RACE_SCORING_IRC) {
                 float own_tcf = race_calc_irc_factor(own->tcf);
                 float comp_tcf = race_calc_irc_factor(b->tcf);
-                b->corrected_delta_s = calc_tot_delta(own->dtm_nm, b->dtm_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf);
+                b->corrected_delta_s = calc_tot_delta(own_rem_nm, comp_rem_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf);
             } else if (r->scoring == RACE_SCORING_ORC_TRIPLE) {
                 float own_gph = fmaxf(350.0f, 520.0f + (float)own->phrf * 1.15f);
                 float comp_gph = fmaxf(350.0f, 520.0f + (float)b->phrf * 1.15f);
                 float own_tcf = race_calc_orc_factor(own_gph, r->tws_kn);
                 float comp_tcf = race_calc_orc_factor(comp_gph, r->tws_kn);
-                b->corrected_delta_s = calc_tot_delta(own->dtm_nm, b->dtm_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf);
+                b->corrected_delta_s = calc_tot_delta(own_rem_nm, comp_rem_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf);
             } else if (r->scoring == RACE_SCORING_PORTSMOUTH) {
                 // Portsmouth Yardstick stored in phrf field (typical PY ~ 800-1300; fallback 1000)
                 float own_py = (own->phrf >= 400 && own->phrf <= 2000) ? (float)own->phrf : 1000.0f;
                 float comp_py = (b->phrf >= 400 && b->phrf <= 2000) ? (float)b->phrf : 1000.0f;
-                b->corrected_delta_s = calc_tot_delta(own->dtm_nm, b->dtm_nm, own->sog_kn, b->sog_kn,
+                b->corrected_delta_s = calc_tot_delta(own_rem_nm, comp_rem_nm, own->sog_kn, b->sog_kn,
                                                       1000.0f / own_py, 1000.0f / comp_py);
             } else {
                 // Time-on-Time calculation
                 float own_tcf = own->tcf > 0.01f ? own->tcf : 1.0f;
                 float comp_tcf = b->tcf > 0.01f ? b->tcf : 1.0f;
-                b->corrected_delta_s = calc_tot_delta(own->dtm_nm, b->dtm_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf);
+                b->corrected_delta_s = calc_tot_delta(own_rem_nm, comp_rem_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf);
             }
 
             if (b->corrected_delta_s > 15.0f) {

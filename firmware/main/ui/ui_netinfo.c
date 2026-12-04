@@ -88,8 +88,8 @@ static void refresh(void)
 } while (0)
     if (w.state == WIFI_MGR_STA_CONNECTED) {
         APP("Wi-Fi: #3ccf7a %s#  (%d dBm)\nIP address: #3fa7f5 %s#  /  %s\nGateway: %s\nMAC: %s\n"
-            "Internet: %s\nSettings: http://%s/\n",
-            w.sta_ssid, w.rssi, w.sta_ip, w.sta_netmask, w.sta_gw, w.sta_mac, net_text(&w), w.sta_ip);
+            "Internet: %s\nSettings: http://%s/   Rail HUD: http://%s/phone\n",
+            w.sta_ssid, w.rssi, w.sta_ip, w.sta_netmask, w.sta_gw, w.sta_mac, net_text(&w), w.sta_ip, w.sta_ip);
     } else if (w.state == WIFI_MGR_STA_CONNECTING) {
         APP("Wi-Fi: #f5b13f connecting to %s...#\nMAC: %s\n", w.sta_ssid, w.sta_mac);
     } else {
@@ -110,8 +110,10 @@ static void refresh(void)
     if (w.ap_active && !w.ap_left_s) lv_obj_add_state(s_ap_btn, LV_STATE_DISABLED);
     else lv_obj_remove_state(s_ap_btn, LV_STATE_DISABLED);
 
-    APP("\nAIS: %s%s%s", nmea_state_str(n.state), n.host[0] ? " to " : "", n.host);
-    if (n.host[0]) APP(":%u", n.port);
+    const char *pname = n.proto == 1 ? "UDP" : (n.proto == 2 ? "Signal K" : "TCP");
+    APP("\nAIS (%s): %s", pname, nmea_state_str(n.state));
+    if (n.host[0]) APP(" %s:%u", n.host, n.port);
+    else if (n.proto == 1 && n.port) APP(" :%u", n.port);
     if (n.state != NMEA_STATE_CONNECTED && n.last_error[0]) {
         APP("\n(%s)", n.last_error);
     }

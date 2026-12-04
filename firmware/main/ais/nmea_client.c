@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_heap_caps.h"
@@ -10,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "lwip/inet.h"
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
 
@@ -18,13 +20,14 @@
 #include "rx_stats.h"
 #include "sdr_probe.h"
 #include "settings.h"
+#include "signalk_parse.h"
 #include "vessel_db.h"
 #include "wifi_mgr.h"
 
 static const char *TAG = "nmea";
 
-#define NMEA_LINE_MAX            256
-#define STALE_TIMEOUT_US    (120LL * 1000000)   // reconnect if the feed goes quiet
+#define NMEA_LINE_MAX       256
+#define STALE_TIMEOUT_US    (120LL * 1000000)   // reconnect TCP/SignalK if the feed goes quiet
 #define CONNECT_TIMEOUT_MS  5000
 #define BACKOFF_MAX_MS      30000
 
@@ -98,6 +101,31 @@ static int connect_to(const char *host, uint16_t port)
     return sock;
 }
 
+static int bind_udp(uint16_t port)
+{
+    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (sock < 0) {
+        set_state(NMEA_STATE_DISCONNECTED, "UDP socket() failed");
+        return -1;
+    }
+    int yes = 1;
+    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &yes, sizeof(yes));
+    fcntl(sock, F_SETFL, fcntl(sock, F_GETFL, 0) | O_NONBLOCK);
+
+    struct sockaddr_in addr = {
+        .sin_family = AF_INET,
+        .sin_port = htons(port),
+        .sin_addr.s_addr = htonl(INADDR_ANY),
+    };
+    if (bind(sock, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        close(sock);
+        set_state(NMEA_STATE_DISCONNECTED, "UDP bind failed");
+        return -1;
+    }
+    return sock;
+}
+
 static void handle_line(const char *line)
 {
     ais_report_t report;
@@ -129,7 +157,7 @@ static void handle_line(const char *line)
     }
 }
 
-// Read lines until the connection drops or the settings change.
+// Read TCP NMEA 0183 lines until the connection drops or the settings change.
 static void read_loop(int sock)
 {
     static char line[NMEA_LINE_MAX];
@@ -199,6 +227,247 @@ static void read_loop(int sock)
     }
 }
 
+// Listen for UDP NMEA 0183 datagrams (unicast or broadcast) on cfg.ais_port.
+static void udp_loop(int sock, const char *filter_host)
+{
+    uint32_t filter_ip = 0;
+    if (filter_host && filter_host[0] && strcmp(filter_host, "0.0.0.0") != 0 &&
+        strcmp(filter_host, "255.255.255.255") != 0) {
+        struct in_addr ia;
+        if (inet_aton(filter_host, &ia)) {
+            filter_ip = ia.s_addr;
+        } else {
+            struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_DGRAM};
+            struct addrinfo *res = NULL;
+            if (getaddrinfo(filter_host, NULL, &hints, &res) == 0 && res) {
+                filter_ip = ((struct sockaddr_in *)res->ai_addr)->sin_addr.s_addr;
+                freeaddrinfo(res);
+            }
+        }
+    }
+
+    char buf[768];
+    char line[NMEA_LINE_MAX];
+    int64_t last_expire = 0;
+
+    for (;;) {
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(sock, &rfds);
+        struct timeval tv = {.tv_sec = 1};
+        int r = select(sock + 1, &rfds, NULL, NULL, &tv);
+
+        int64_t now = esp_timer_get_time();
+        if (now - last_expire > 1000000) {
+            vessel_db_expire();
+            last_expire = now;
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            s_status.stats = s_parser.stats;
+            xSemaphoreGive(s_lock);
+        }
+        if (xEventGroupGetBits(s_events) & SETTINGS_EV_AIS) {
+            ESP_LOGI(TAG, "UDP settings changed, rebinding");
+            return;
+        }
+        if (r < 0) {
+            set_state(NMEA_STATE_DISCONNECTED, "UDP socket error");
+            return;
+        }
+        if (r == 0) continue;
+
+        for (;;) {
+            struct sockaddr_in src = {0};
+            socklen_t slen = sizeof(src);
+            int n = recvfrom(sock, buf, sizeof(buf), 0, (struct sockaddr *)&src, &slen);
+            if (n <= 0) break;
+            if (filter_ip != 0 && src.sin_addr.s_addr != filter_ip) continue;
+
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            s_status.last_rx_us = now;
+            xSemaphoreGive(s_lock);
+
+            size_t len = 0;
+            bool overflow = false;
+            for (int i = 0; i < n; i++) {
+                char c = buf[i];
+                if (c == '\n' || c == '\r') {
+                    if (len > 0 && !overflow) {
+                        line[len] = '\0';
+                        handle_line(line);
+                    }
+                    len = 0;
+                    overflow = false;
+                } else if (len < NMEA_LINE_MAX - 1) {
+                    line[len++] = c;
+                } else {
+                    overflow = true;
+                }
+            }
+            if (len > 0 && !overflow) {
+                line[len] = '\0';
+                handle_line(line);
+            }
+        }
+    }
+}
+
+typedef struct {
+    int sock;
+    signalk_state_t state;
+} sk_run_ctx_t;
+
+static void on_sk_ctrl(uint8_t opcode, const uint8_t *payload, size_t len, void *user)
+{
+    sk_run_ctx_t *ctx = (sk_run_ctx_t *)user;
+    if (opcode == 0x9u && ctx && ctx->sock >= 0) {
+        uint8_t pong[136];
+        size_t plen = signalk_build_masked_pong(payload, len, pong, sizeof(pong));
+        if (plen > 0) send(ctx->sock, pong, plen, 0);
+    }
+}
+
+static void on_sk_msg(const char *json, size_t len, void *user)
+{
+    (void)len;
+    sk_run_ctx_t *ctx = (sk_run_ctx_t *)user;
+    signalk_event_t ev;
+    if (!signalk_parse_json(&ctx->state, json, &ev)) return;
+
+    s_parser.stats.reports++;
+    rx_stats_count(RX_NET, 'A');
+    if (ev.is_hello) return;
+
+    if (ev.is_self) {
+        if (ev.has_pos) {
+            race_mgr_update_own_gps(ev.lat, ev.lon, ev.sog_kn, ev.has_sog, ev.cog_deg, ev.has_cog,
+                                    ev.has_heading ? (int)ev.heading_deg : -1);
+            if (ev.mmsi != 0) {
+                ais_report_t rep = {
+                    .mmsi = ev.mmsi,
+                    .cls = AIS_CLASS_B,
+                    .is_own_ship = true,
+                    .fields = AIS_F_POS,
+                    .lat = ev.lat,
+                    .lon = ev.lon,
+                };
+                if (ev.has_sog) { rep.fields |= AIS_F_SOG; rep.sog_kn = ev.sog_kn; }
+                if (ev.has_cog) { rep.fields |= AIS_F_COG; rep.cog_deg = ev.cog_deg; }
+                if (ev.has_heading) { rep.fields |= AIS_F_HEADING; rep.heading = ev.heading_deg; }
+                if (ev.name[0]) { rep.fields |= AIS_F_NAME; strlcpy(rep.name, ev.name, sizeof(rep.name)); }
+                if (ev.callsign[0]) { rep.fields |= AIS_F_CALLSIGN; strlcpy(rep.callsign, ev.callsign, sizeof(rep.callsign)); }
+                vessel_db_update(&rep, RX_NET);
+            }
+        }
+        if (ev.has_stw || (!ev.has_pos && ev.has_heading)) {
+            race_mgr_update_own_water((float)ev.heading_deg, ev.has_heading, ev.stw_kn, ev.has_stw);
+        }
+        if (ev.has_true_wind) {
+            race_mgr_set_wind_source(ev.twd_deg, ev.tws_kn, RACE_WIND_SIGNALK);
+        } else if (ev.has_app_wind) {
+            race_mgr_on_mwv(ev.awa_deg_360, ev.aws_kn, false);
+        }
+        return;
+    }
+
+    if (ev.mmsi != 0) {
+        ais_report_t rep = {
+            .mmsi = ev.mmsi,
+            .cls = AIS_CLASS_B,
+        };
+        if (ev.has_pos) { rep.fields |= AIS_F_POS; rep.lat = ev.lat; rep.lon = ev.lon; }
+        if (ev.has_sog) { rep.fields |= AIS_F_SOG; rep.sog_kn = ev.sog_kn; }
+        if (ev.has_cog) { rep.fields |= AIS_F_COG; rep.cog_deg = ev.cog_deg; }
+        if (ev.has_heading) { rep.fields |= AIS_F_HEADING; rep.heading = ev.heading_deg; }
+        if (ev.name[0]) { rep.fields |= AIS_F_NAME; strlcpy(rep.name, ev.name, sizeof(rep.name)); }
+        if (ev.callsign[0]) { rep.fields |= AIS_F_CALLSIGN; strlcpy(rep.callsign, ev.callsign, sizeof(rep.callsign)); }
+        if (rep.fields != 0) {
+            vessel_db_update(&rep, RX_NET);
+        }
+    }
+}
+
+static void signalk_loop(int sock, const char *host, uint16_t port)
+{
+    signalk_stream_t *stream = heap_caps_malloc(sizeof(signalk_stream_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!stream) stream = malloc(sizeof(signalk_stream_t));
+    if (!stream) {
+        set_state(NMEA_STATE_DISCONNECTED, "out of memory");
+        return;
+    }
+    signalk_stream_init(stream);
+
+    sk_run_ctx_t ctx;
+    ctx.sock = sock;
+    signalk_state_init(&ctx.state);
+
+    char req[280];
+    int req_len = snprintf(req, sizeof(req),
+        "GET /signalk/v1/stream?subscribe=all HTTP/1.1\r\n"
+        "Host: %s:%u\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        "Sec-WebSocket-Version: 13\r\n\r\n",
+        host, port);
+    if (req_len > 0 && req_len < (int)sizeof(req)) {
+        send(sock, req, (size_t)req_len, 0);
+    }
+
+    uint8_t buf[512];
+    int64_t last_rx = esp_timer_get_time();
+    int64_t last_expire = 0;
+
+    for (;;) {
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(sock, &rfds);
+        struct timeval tv = {.tv_sec = 1};
+        int r = select(sock + 1, &rfds, NULL, NULL, &tv);
+
+        int64_t now = esp_timer_get_time();
+        if (now - last_expire > 1000000) {
+            vessel_db_expire();
+            last_expire = now;
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            s_status.stats = s_parser.stats;
+            xSemaphoreGive(s_lock);
+        }
+        if (xEventGroupGetBits(s_events) & SETTINGS_EV_AIS) {
+            ESP_LOGI(TAG, "Signal K server changed, reconnecting");
+            break;
+        }
+        if (r < 0) {
+            set_state(NMEA_STATE_DISCONNECTED, "socket error");
+            break;
+        }
+        if (r == 0) {
+            if (now - last_rx > STALE_TIMEOUT_US) {
+                set_state(NMEA_STATE_DISCONNECTED, "no data for 2 minutes");
+                break;
+            }
+            continue;
+        }
+
+        int n = recv(sock, buf, sizeof(buf), 0);
+        if (n <= 0) {
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+            set_state(NMEA_STATE_DISCONNECTED, n == 0 ? "server closed connection" : "receive error");
+            break;
+        }
+        last_rx = now;
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        s_status.last_rx_us = now;
+        xSemaphoreGive(s_lock);
+
+        if (!signalk_stream_feed(stream, buf, (size_t)n, on_sk_msg, on_sk_ctrl, &ctx)) {
+            set_state(NMEA_STATE_DISCONNECTED, "Signal K stream closed");
+            break;
+        }
+    }
+
+    free(stream);
+}
+
 static void nmea_task(void *arg)
 {
     uint32_t backoff_ms = 1000;
@@ -208,6 +477,7 @@ static void nmea_task(void *arg)
         xEventGroupClearBits(s_events, SETTINGS_EV_AIS);
 
         xSemaphoreTake(s_lock, portMAX_DELAY);
+        s_status.proto = cfg.net_proto;
         strlcpy(s_status.host, cfg.ais_host, sizeof(s_status.host));
         s_status.port = cfg.ais_port;
         xSemaphoreGive(s_lock);
@@ -218,30 +488,54 @@ static void nmea_task(void *arg)
             wait_or_settings_change(1000);
             continue;
         }
-        if (!cfg.ais_host[0] || !cfg.ais_port) {
+        bool need_host = (cfg.net_proto != NMEA_PROTO_UDP);
+        if (!cfg.ais_port || (need_host && !cfg.ais_host[0])) {
             set_state(NMEA_STATE_NOT_CONFIGURED, "");
             vessel_db_expire();
             wait_or_settings_change(1000);
             continue;
         }
-        if (!wifi_mgr_has_ip()) {
+        wifi_mgr_status_t ws;
+        wifi_mgr_get_status(&ws);
+        bool net_ready = wifi_mgr_has_ip() || (cfg.net_proto == NMEA_PROTO_UDP && ws.ap_active);
+        if (!net_ready) {
             set_state(NMEA_STATE_WAITING_NETWORK, "");
             vessel_db_expire();
             wait_or_settings_change(1000);
             continue;
         }
 
-        set_state(NMEA_STATE_CONNECTING, "");
-        ESP_LOGI(TAG, "connecting to %s:%u", cfg.ais_host, cfg.ais_port);
-        int sock = connect_to(cfg.ais_host, cfg.ais_port);
-        if (sock >= 0) {
-            ESP_LOGI(TAG, "connected");
-            set_state(NMEA_STATE_CONNECTED, "");
-            backoff_ms = 1000;
-            read_loop(sock);
-            close(sock);
-            if (s_status.state == NMEA_STATE_CONNECTED) set_state(NMEA_STATE_DISCONNECTED, "");
+        if (cfg.net_proto == NMEA_PROTO_UDP) {
+            set_state(NMEA_STATE_CONNECTING, "");
+            ESP_LOGI(TAG, "binding UDP NMEA listener on port %u", cfg.ais_port);
+            int sock = bind_udp(cfg.ais_port);
+            if (sock >= 0) {
+                set_state(NMEA_STATE_CONNECTED, "");
+                backoff_ms = 1000;
+                udp_loop(sock, cfg.ais_host);
+                close(sock);
+                if (s_status.state == NMEA_STATE_CONNECTED) set_state(NMEA_STATE_DISCONNECTED, "");
+            }
+        } else {
+            set_state(NMEA_STATE_CONNECTING, "");
+            ESP_LOGI(TAG, "connecting (%s) to %s:%u",
+                     cfg.net_proto == NMEA_PROTO_SIGNALK ? "Signal K" : "TCP",
+                     cfg.ais_host, cfg.ais_port);
+            int sock = connect_to(cfg.ais_host, cfg.ais_port);
+            if (sock >= 0) {
+                ESP_LOGI(TAG, "connected");
+                set_state(NMEA_STATE_CONNECTED, "");
+                backoff_ms = 1000;
+                if (cfg.net_proto == NMEA_PROTO_SIGNALK) {
+                    signalk_loop(sock, cfg.ais_host, cfg.ais_port);
+                } else {
+                    read_loop(sock);
+                }
+                close(sock);
+                if (s_status.state == NMEA_STATE_CONNECTED) set_state(NMEA_STATE_DISCONNECTED, "");
+            }
         }
+
         ESP_LOGW(TAG, "disconnected: %s; retry in %lu ms", s_status.last_error, (unsigned long)backoff_ms);
         if (wait_or_settings_change(backoff_ms)) {
             backoff_ms = 1000;

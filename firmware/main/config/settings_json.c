@@ -7,6 +7,7 @@
 
 static const char *const MODE_NAMES[] = {"label", "vessel"}; // filter_mode_t
 static const char *const ORDER_NAMES[] = {"speed", "size"};  // draw_order_t
+static const char *const NET_PROTO_NAMES[] = {"tcp", "udp", "signalk"}; // nmea_proto_t
 
 bool settings_json_str(const cJSON *o, const char *key, char *dst, size_t cap, const char **bad)
 {
@@ -163,6 +164,8 @@ cJSON *settings_to_json(const settings_t *s)
     cJSON_AddNumberToObject(o, "zoom_index", s->zoom_index);
     cJSON_AddNumberToObject(o, "brightness", s->brightness);
     cJSON_AddBoolToObject(o, "net_enabled", s->net_enabled);
+    cJSON_AddStringToObject(o, "net_proto",
+                            NET_PROTO_NAMES[s->net_proto <= NMEA_PROTO_SIGNALK ? s->net_proto : 0]);
     cJSON_AddBoolToObject(o, "sdr_enabled", s->sdr_enabled);
     cJSON_AddNumberToObject(o, "sdr_gain", s->sdr_gain);  // tenths of a dB, -1 tuner AGC, -2 best fixed
     cJSON_AddNumberToObject(o, "sdr_ppm", s->sdr_ppm_tenths / 10.0);
@@ -214,6 +217,8 @@ bool settings_from_json(const cJSON *o, settings_t *s, char *msg, size_t cap)
     if (get_num(o, "zoom_index", 0, 255, &d, &bad)) s->zoom_index = (uint8_t)d;
     if (get_num(o, "brightness", 5, 100, &d, &bad)) s->brightness = (uint8_t)d;
     get_bool(o, "net_enabled", &s->net_enabled, &bad);
+    if (!get_enum(o, "net_proto", NET_PROTO_NAMES, 3, &s->net_proto)) bad = "net_proto";
+    if (!valid_host(s->ais_host)) bad = "ais_host";
     get_bool(o, "sdr_enabled", &s->sdr_enabled, &bad);
     get_bool(o, "sdr_bias_tee", &s->sdr_bias_tee, &bad);
     if (get_num(o, "sdr_gain", SDR_GAIN_BEST, 500, &d, &bad)) s->sdr_gain = (int16_t)d;

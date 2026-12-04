@@ -124,7 +124,7 @@ typedef struct {
     void (*on_tap)(void);
 } pill_t;
 
-enum { PILL_TIME, PILL_TIDE, PILL_STATUS, PILL_ZOOM_IN, PILL_ZOOM, PILL_ZOOM_OUT, PILL_COUNT };
+enum { PILL_TIME, PILL_TIDE, PILL_STATUS, PILL_RACE, PILL_ZOOM_IN, PILL_ZOOM, PILL_ZOOM_OUT, PILL_COUNT };
 
 static lv_obj_t *s_scr, *s_maplayer, *s_overlay, *s_msg;
 static const map_manifest_t *s_shown_manifest;
@@ -1925,8 +1925,9 @@ static void overlay_draw_cb(lv_event_t *e)
                                  (adsb_stale(t, now) ? 1000 : 0);
         s_placed[n++] = (placed_t){.ac = t, .prio = prio, .layer = (emerg ? 4000000.0f : 3000000.0f) + prio, .labelled = true};
     }
-    // Bottom layer first: the weather stations, then the targets.
+    // Bottom layer first: the weather stations, race course/laylines, then the targets.
     draw_met_stations(layer, now);
+    ui_race_draw_map(layer, &s_view.bbox, s_view.m_per_px);
     qsort(s_placed, n, sizeof(s_placed[0]), placed_cmp);
     for (int i = 0; i < n; i++) {
         if (s_placed[i].ac) draw_adsb(layer, &s_placed[i], now);
@@ -2089,6 +2090,10 @@ static void update_border_text(void)
     if (s_status_icons.plane) snprintf(planes, sizeof(planes), "%d", nplanes);
     pill_set_text2(&s_pills[PILL_STATUS], planes, 2 * STATUS_ICON_GAP_PX + STATUS_ICON_PX);
 
+    char race_txt[48];
+    ui_race_pill_text(race_txt, sizeof(race_txt));
+    pill_set_text(&s_pills[PILL_RACE], race_txt);
+
     // Centre message for setup problems.
     wifi_mgr_status_t ws;
     wifi_mgr_get_status(&ws);
@@ -2196,6 +2201,7 @@ static void chooser_create(void)
     lv_obj_center(box);
     lv_obj_add_event_cb(ui_round_button(box, "Vessels", 260, 72), chooser_cb, LV_EVENT_CLICKED, ui_vessels_open);
     lv_obj_add_event_cb(ui_round_button(box, "Aircraft", 260, 72), chooser_cb, LV_EVENT_CLICKED, ui_aircraft_open);
+    lv_obj_add_event_cb(ui_round_button(box, "Race cockpit", 260, 72), chooser_cb, LV_EVENT_CLICKED, ui_race_open);
 }
 
 static void zoom_in(void) { set_zoom(s_zoom - 1); }
@@ -2274,6 +2280,7 @@ lv_obj_t *ui_map_create(void)
     s_pills[PILL_TIDE].lbl2 = pill_label(&s_pills[PILL_TIDE], &lv_font_montserrat_24, 90, LV_ARCLABEL_DIR_COUNTER_CLOCKWISE);
     pill_create(&s_pills[PILL_STATUS], &lv_font_montserrat_24, 180, 0, LV_ARCLABEL_DIR_CLOCKWISE, status_tap);
     s_pills[PILL_STATUS].lbl2 = pill_label(&s_pills[PILL_STATUS], &lv_font_montserrat_24, 180, LV_ARCLABEL_DIR_CLOCKWISE);
+    pill_create(&s_pills[PILL_RACE], &lv_font_montserrat_20, 225, 0, LV_ARCLABEL_DIR_CLOCKWISE, ui_race_open);
     // Zoom on the right edge: + above the current radius, - below.
     pill_create(&s_pills[PILL_ZOOM_IN], &lv_font_montserrat_28, -21, 9, LV_ARCLABEL_DIR_CLOCKWISE, zoom_in);
     pill_create(&s_pills[PILL_ZOOM], &lv_font_montserrat_24, 0, 0, LV_ARCLABEL_DIR_CLOCKWISE, NULL);
@@ -2285,6 +2292,7 @@ lv_obj_t *ui_map_create(void)
     ui_tide_create(s_scr);
     ui_weather_create(s_scr);
     ui_aircraft_create(s_scr);
+    ui_race_create(s_scr);
     chooser_create();
 
     view_go_home();
@@ -2297,6 +2305,11 @@ void ui_map_set_filter(const vessel_filter_t *f)
 {
     s_filter = *f;
     lv_obj_invalidate(s_overlay);
+}
+
+void ui_map_invalidate_overlay(void)
+{
+    if (s_overlay) lv_obj_invalidate(s_overlay);
 }
 
 void ui_map_on_show(void)

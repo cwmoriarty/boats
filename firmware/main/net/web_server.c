@@ -43,6 +43,12 @@ static const char *TAG = "web";
 
 extern const char index_html_start[] asm("_binary_index_html_start");
 extern const char index_html_end[] asm("_binary_index_html_end");
+extern const char phone_html_gz_start[] asm("_binary_phone_html_gz_start");
+extern const char phone_html_gz_end[] asm("_binary_phone_html_gz_end");
+extern const char shared_js_gz_start[] asm("_binary_shared_js_gz_start");
+extern const char shared_js_gz_end[] asm("_binary_shared_js_gz_end");
+extern const char icon_svg_gz_start[] asm("_binary_icon_svg_gz_start");
+extern const char icon_svg_gz_end[] asm("_binary_icon_svg_gz_end");
 
 static void add_cors_headers(httpd_req_t *req);
 
@@ -92,6 +98,54 @@ static esp_err_t index_get(httpd_req_t *req)
 {
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     return httpd_resp_send(req, index_html_start, index_html_end - index_html_start - 1);
+}
+
+static esp_err_t send_gzip_asset(httpd_req_t *req, const char *start, const char *end, const char *type)
+{
+    add_cors_headers(req);
+    httpd_resp_set_type(req, type);
+    httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+    return httpd_resp_send(req, start, end - start);
+}
+
+static esp_err_t phone_get(httpd_req_t *req)
+{
+    return send_gzip_asset(req, phone_html_gz_start, phone_html_gz_end, "text/html; charset=utf-8");
+}
+
+static esp_err_t shared_js_get(httpd_req_t *req)
+{
+    return send_gzip_asset(req, shared_js_gz_start, shared_js_gz_end, "application/javascript; charset=utf-8");
+}
+
+static esp_err_t icon_svg_get(httpd_req_t *req)
+{
+    return send_gzip_asset(req, icon_svg_gz_start, icon_svg_gz_end, "image/svg+xml");
+}
+
+static cJSON *read_json_large(httpd_req_t *req, size_t max_bytes)
+{
+    if (req->content_len <= 0 || req->content_len > max_bytes) return NULL;
+    char *buf = heap_caps_malloc(req->content_len + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!buf) buf = malloc(req->content_len + 1);
+    if (!buf) return NULL;
+    size_t got = 0;
+    int timeouts = 0;
+    while (got < req->content_len) {
+        int n = httpd_req_recv(req, buf + got, req->content_len - got);
+        if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+            if (++timeouts >= 3) { free(buf); return NULL; }
+            continue;
+        }
+        if (n <= 0) { free(buf); return NULL; }
+        timeouts = 0;
+        got += (size_t)n;
+    }
+    buf[got] = '\0';
+    cJSON *parsed = cJSON_Parse(buf);
+    free(buf);
+    return parsed;
 }
 
 static esp_err_t config_get(httpd_req_t *req)
@@ -319,6 +373,9 @@ static esp_err_t status_get(httpd_req_t *req)
     nmea_client_get_status(&n);
     cJSON *aj = cJSON_AddObjectToObject(o, "ais");
     cJSON_AddStringToObject(aj, "state", nmea_state_str(n.state));
+    cJSON_AddStringToObject(aj, "proto",
+                            n.proto == NMEA_PROTO_UDP     ? "udp"
+                            : n.proto == NMEA_PROTO_SIGNALK ? "signalk" : "tcp");
     cJSON_AddStringToObject(aj, "error", n.last_error);
     cJSON_AddNumberToObject(aj, "lines", n.stats.lines);
     cJSON_AddNumberToObject(aj, "reports", n.stats.reports);
@@ -1107,14 +1164,18 @@ static esp_err_t gps_post(httpd_req_t *req)
     const cJSON *jlon = cJSON_GetObjectItem(root, "lon");
     const cJSON *jsog = cJSON_GetObjectItem(root, "sog");
     const cJSON *jcog = cJSON_GetObjectItem(root, "cog");
+    const cJSON *jhdg = cJSON_GetObjectItem(root, "heading");
     if (!cJSON_IsNumber(jlat) || !cJSON_IsNumber(jlon)) {
         cJSON_Delete(root);
         return send_error(req, "400 Bad Request", "missing lat/lon coordinates");
     }
     double lat = jlat->valuedouble;
     double lon = jlon->valuedouble;
-    double sog = cJSON_IsNumber(jsog) ? jsog->valuedouble : 0.0;
-    double cog = cJSON_IsNumber(jcog) ? jcog->valuedouble : 0.0;
+    bool has_sog = cJSON_IsNumber(jsog);
+    bool has_cog = cJSON_IsNumber(jcog);
+    double sog = has_sog ? jsog->valuedouble : 0.0;
+    double cog = has_cog ? jcog->valuedouble : 0.0;
+    int hdg = cJSON_IsNumber(jhdg) ? jhdg->valueint : 511;
     cJSON_Delete(root);
     if (!isfinite(lat) || !isfinite(lon) || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0 ||
         !isfinite(sog) || !isfinite(cog)) {
@@ -1124,15 +1185,264 @@ static esp_err_t gps_post(httpd_req_t *req)
     if (sog > 102.2) sog = 102.2;
     cog = fmod(cog, 360.0);
     if (cog < 0.0) cog += 360.0;
-    race_mgr_update_own_gps(lat, lon, (float)sog, (float)cog);
+    race_mgr_update_own_gps(lat, lon, (float)sog, has_sog, (float)cog, has_cog, hdg);
     return race_get(req);
+}
+
+static esp_err_t course_post(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    cJSON *root = read_json_large(req, 16384);
+    if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
+
+    const cJSON *jwps = cJSON_GetObjectItem(root, "waypoints");
+    const cJSON *jact = cJSON_GetObjectItem(root, "active_mark_idx");
+    const cJSON *jstep = cJSON_GetObjectItem(root, "step");
+    const cJSON *jleg = cJSON_GetObjectItem(root, "leg");
+
+    if (cJSON_IsArray(jwps)) {
+        race_mark_t marks[RACE_MAX_MARKS];
+        memset(marks, 0, sizeof(marks));
+        int count = 0;
+        const cJSON *item = NULL;
+        cJSON_ArrayForEach(item, jwps) {
+            if (count >= RACE_MAX_MARKS) break;
+            const cJSON *mlat = cJSON_GetObjectItem(item, "lat");
+            const cJSON *mlon = cJSON_GetObjectItem(item, "lon");
+            const cJSON *mname = cJSON_GetObjectItem(item, "name");
+            if (!cJSON_IsNumber(mlat) || !cJSON_IsNumber(mlon)) continue;
+            double lat = mlat->valuedouble, lon = mlon->valuedouble;
+            if (!isfinite(lat) || !isfinite(lon) || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) continue;
+            marks[count].lat = lat;
+            marks[count].lon = lon;
+            if (cJSON_IsString(mname) && mname->valuestring) {
+                strlcpy(marks[count].name, mname->valuestring, sizeof(marks[count].name));
+            } else {
+                snprintf(marks[count].name, sizeof(marks[count].name), "Mark %d", count + 1);
+            }
+            count++;
+        }
+        int active_idx = cJSON_IsNumber(jact) ? jact->valueint : 0;
+        cJSON_Delete(root);
+        if (count <= 0 || !race_mgr_set_waypoints(marks, count, active_idx)) {
+            return send_error(req, "400 Bad Request", "course needs at least one valid waypoint");
+        }
+        return race_get(req);
+    }
+
+    if (cJSON_IsNumber(jstep)) {
+        int delta = jstep->valueint;
+        cJSON_Delete(root);
+        race_mgr_step_mark(delta);
+        return race_get(req);
+    }
+
+    if (cJSON_IsString(jleg) && jleg->valuestring) {
+        bool want_leeward = (strcmp(jleg->valuestring, "leeward") == 0);
+        cJSON_Delete(root);
+        race_session_t *snap = heap_caps_malloc(sizeof(race_session_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!snap) snap = malloc(sizeof(race_session_t));
+        if (snap) {
+            if (race_mgr_get_snapshot(snap) && snap->course.mark_count >= 2) {
+                int idx = want_leeward ? (snap->course.mark_count - 1) : 0;
+                race_mgr_set_waypoints(snap->course.marks, snap->course.mark_count, idx);
+            }
+            free(snap);
+        }
+        return race_get(req);
+    }
+
+    cJSON_Delete(root);
+    return send_error(req, "400 Bad Request", "provide waypoints, step, or leg");
+}
+
+static esp_err_t polars_post(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    cJSON *root = read_json_large(req, 32768);
+    if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
+
+    const cJSON *jpreset = cJSON_GetObjectItem(root, "preset");
+    if (cJSON_IsString(jpreset) && jpreset->valuestring &&
+        (strcmp(jpreset->valuestring, "reset") == 0 || strcmp(jpreset->valuestring, "sabre36") == 0)) {
+        cJSON_Delete(root);
+        race_mgr_reset_polar();
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddBoolToObject(o, "ok", true);
+        cJSON_AddStringToObject(o, "boat_class", "Sabre 36-2");
+        return send_json(req, o);
+    }
+
+    const cJSON *jcsv = cJSON_GetObjectItem(root, "csv");
+    const cJSON *jcls = cJSON_GetObjectItem(root, "boat_class");
+    if (!cJSON_IsString(jcsv) || !jcsv->valuestring || !jcsv->valuestring[0]) {
+        cJSON_Delete(root);
+        return send_error(req, "400 Bad Request", "missing polar csv text");
+    }
+    char cls_buf[32];
+    strlcpy(cls_buf, (cJSON_IsString(jcls) && jcls->valuestring && jcls->valuestring[0]) ? jcls->valuestring : "Custom Polar", sizeof(cls_buf));
+    bool ok = race_mgr_set_polar_csv(jcsv->valuestring, cls_buf);
+    cJSON_Delete(root);
+    if (!ok) return send_error(req, "400 Bad Request", "invalid ORC or CSV polar table");
+
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", true);
+    cJSON_AddStringToObject(o, "boat_class", cls_buf);
+    return send_json(req, o);
+}
+
+static esp_err_t scratch_sheet_post(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    cJSON *root = read_json_large(req, 32768);
+    if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
+
+    const cJSON *jcsv = cJSON_GetObjectItem(root, "csv");
+    const cJSON *jrep = cJSON_GetObjectItem(root, "replace");
+    if (!cJSON_IsString(jcsv) || !jcsv->valuestring || !jcsv->valuestring[0]) {
+        cJSON_Delete(root);
+        return send_error(req, "400 Bad Request", "missing scratch-sheet csv text");
+    }
+    bool replace = cJSON_IsTrue(jrep);
+    int imported = race_mgr_import_scratch(jcsv->valuestring, replace);
+    cJSON_Delete(root);
+    if (imported <= 0) {
+        return send_error(req, "400 Bad Request", "no valid boat and PHRF rows found in CSV");
+    }
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", true);
+    cJSON_AddNumberToObject(o, "imported", imported);
+    return send_json(req, o);
+}
+
+static esp_err_t debrief_get(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    cJSON *o = race_mgr_debrief_to_json();
+    if (!o) return httpd_resp_send_500(req);
+    return send_json(req, o);
+}
+
+static esp_err_t debrief_post(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    cJSON *root = (req->content_len > 0) ? read_json(req) : cJSON_CreateObject();
+    if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
+    const cJSON *jact = cJSON_GetObjectItem(root, "action");
+    if (cJSON_IsString(jact) && jact->valuestring && strcmp(jact->valuestring, "reset") == 0) {
+        race_mgr_reset_track();
+    }
+    cJSON_Delete(root);
+    return debrief_get(req);
+}
+
+static void xml_escape_copy(char *dst, size_t cap, const char *src)
+{
+    if (!cap) return;
+    size_t j = 0;
+    for (size_t i = 0; src && src[i] && j + 7 < cap; i++) {
+        char c = src[i];
+        const char *rep = NULL;
+        if (c == '&') rep = "&amp;";
+        else if (c == '<') rep = "&lt;";
+        else if (c == '>') rep = "&gt;";
+        else if (c == '"') rep = "&quot;";
+        if (rep) {
+            size_t rl = strlen(rep);
+            memcpy(dst + j, rep, rl);
+            j += rl;
+        } else if ((unsigned char)c >= 0x20) {
+            dst[j++] = c;
+        }
+    }
+    dst[j] = '\0';
+}
+
+static esp_err_t export_gpx_get(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    race_track_pt_t *pts = heap_caps_malloc(RACE_TRACK_MAX * sizeof(race_track_pt_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    race_session_t *snap = heap_caps_malloc(sizeof(race_session_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    char *chunk = heap_caps_malloc(2048, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!pts || !snap || !chunk) {
+        free(pts);
+        free(snap);
+        free(chunk);
+        return send_error(req, "500 Internal Server Error", "out of memory");
+    }
+
+    int npts = race_mgr_copy_track(pts, RACE_TRACK_MAX);
+    race_mgr_get_snapshot(snap);
+    const race_boat_t *own = race_get_own_boat(snap);
+    char own_esc[64];
+    xml_escape_copy(own_esc, sizeof(own_esc), (own && own->name[0]) ? own->name : "SailSight");
+
+    httpd_resp_set_type(req, "application/gpx+xml; charset=utf-8");
+    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"sailsight-track.gpx\"");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+
+    int len = snprintf(chunk, 2048,
+                       "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                       "<gpx version=\"1.1\" creator=\"SailSight ESP32\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n"
+                       "  <metadata><name>%s Race Track</name></metadata>\n",
+                       own_esc);
+    if (snap->course.has_start_line) {
+        len += snprintf(chunk + len, 2048 - len,
+                        "  <wpt lat=\"%.6f\" lon=\"%.6f\"><name>Start Pin</name></wpt>\n"
+                        "  <wpt lat=\"%.6f\" lon=\"%.6f\"><name>RC Boat</name></wpt>\n",
+                        snap->course.start_pin.lat, snap->course.start_pin.lon,
+                        snap->course.start_boat.lat, snap->course.start_boat.lon);
+    }
+    for (int i = 0; i < snap->course.mark_count && len < 1700; i++) {
+        char m_esc[64];
+        xml_escape_copy(m_esc, sizeof(m_esc), snap->course.marks[i].name[0] ? snap->course.marks[i].name : "Mark");
+        len += snprintf(chunk + len, 2048 - len,
+                        "  <wpt lat=\"%.6f\" lon=\"%.6f\"><name>M%d %s</name></wpt>\n",
+                        snap->course.marks[i].lat, snap->course.marks[i].lon, i + 1, m_esc);
+    }
+    len += snprintf(chunk + len, 2048 - len, "  <trk><name>%s Track</name><trkseg>\n", own_esc);
+    esp_err_t err = httpd_resp_send_chunk(req, chunk, len);
+
+    len = 0;
+    for (int i = 0; i < npts && err == ESP_OK; i++) {
+        time_t ts = (time_t)pts[i].epoch_s;
+        struct tm tm_utc;
+        gmtime_r(&ts, &tm_utc);
+        char iso[32];
+        if (pts[i].epoch_s > 1000000000u) {
+            strftime(iso, sizeof(iso), "%Y-%m-%dT%H:%M:%SZ", &tm_utc);
+        } else {
+            snprintf(iso, sizeof(iso), "1970-01-01T%02u:%02u:%02uZ",
+                     (pts[i].epoch_s / 3600u) % 24u, (pts[i].epoch_s / 60u) % 60u, pts[i].epoch_s % 60u);
+        }
+        len += snprintf(chunk + len, 2048 - len,
+                        "    <trkpt lat=\"%.6f\" lon=\"%.6f\"><time>%s</time><speed>%.2f</speed><course>%u</course></trkpt>\n",
+                        (double)pts[i].lat, (double)pts[i].lon, iso,
+                        (double)(pts[i].sog_kn * 0.514444f), (unsigned)pts[i].cog_deg);
+        if (len > 1750) {
+            err = httpd_resp_send_chunk(req, chunk, len);
+            len = 0;
+        }
+    }
+    if (err == ESP_OK) {
+        len += snprintf(chunk + len, 2048 - len, "  </trkseg></trk>\n</gpx>\n");
+        err = httpd_resp_send_chunk(req, chunk, len);
+    }
+    if (err == ESP_OK) {
+        err = httpd_resp_send_chunk(req, NULL, 0);
+    }
+
+    free(pts);
+    free(snap);
+    free(chunk);
+    return err;
 }
 
 void web_server_start(void)
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.stack_size = 8192;
-    cfg.max_uri_handlers = 40;
+    cfg.max_uri_handlers = 60;
     cfg.lru_purge_enable = true;
     cfg.recv_wait_timeout = 30;
     cfg.send_wait_timeout = 30;
@@ -1144,6 +1454,10 @@ void web_server_start(void)
     }
     static const httpd_uri_t uris[] = {
         {.uri = "/", .method = HTTP_GET, .handler = index_get},
+        {.uri = "/phone", .method = HTTP_GET, .handler = phone_get},
+        {.uri = "/phone.html", .method = HTTP_GET, .handler = phone_get},
+        {.uri = "/shared.js", .method = HTTP_GET, .handler = shared_js_get},
+        {.uri = "/icon.svg", .method = HTTP_GET, .handler = icon_svg_get},
         {.uri = "/api/config", .method = HTTP_GET, .handler = config_get},
         {.uri = "/api/config", .method = HTTP_POST, .handler = config_post},
         {.uri = "/api/config", .method = HTTP_OPTIONS, .handler = cors_options},
@@ -1161,6 +1475,17 @@ void web_server_start(void)
         {.uri = "/api/countdown", .method = HTTP_OPTIONS, .handler = cors_options},
         {.uri = "/api/gps", .method = HTTP_POST, .handler = gps_post},
         {.uri = "/api/gps", .method = HTTP_OPTIONS, .handler = cors_options},
+        {.uri = "/api/course", .method = HTTP_POST, .handler = course_post},
+        {.uri = "/api/course", .method = HTTP_OPTIONS, .handler = cors_options},
+        {.uri = "/api/polars", .method = HTTP_POST, .handler = polars_post},
+        {.uri = "/api/polars", .method = HTTP_OPTIONS, .handler = cors_options},
+        {.uri = "/api/scratch_sheet", .method = HTTP_POST, .handler = scratch_sheet_post},
+        {.uri = "/api/scratch_sheet", .method = HTTP_OPTIONS, .handler = cors_options},
+        {.uri = "/api/debrief", .method = HTTP_GET, .handler = debrief_get},
+        {.uri = "/api/debrief", .method = HTTP_POST, .handler = debrief_post},
+        {.uri = "/api/debrief", .method = HTTP_OPTIONS, .handler = cors_options},
+        {.uri = "/api/export.gpx", .method = HTTP_GET, .handler = export_gpx_get},
+        {.uri = "/api/export.gpx", .method = HTTP_OPTIONS, .handler = cors_options},
         {.uri = "/api/map", .method = HTTP_POST, .handler = map_post},
         {.uri = "/api/flags", .method = HTTP_POST, .handler = flags_post},
         {.uri = "/api/coprocessor", .method = HTTP_POST, .handler = coprocessor_post},

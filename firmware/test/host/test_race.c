@@ -339,6 +339,70 @@ int main(void)
     CHECK(race_find_boat(&leg, 368000099) == NULL);
     CHECK(race_get_own_boat(&leg) != NULL);
 
+    // 16. Test Custom ORC / CSV Polar Table Parsing, Bilinear Interpolation, and VMG Angle Solver
+    const char *orc_polar =
+        "# J/105 ORC Polar\n"
+        "twa/tws;6;8;10;12;16;20\n"
+        "40;4.9;5.8;6.3;6.6;6.8;6.9\n"
+        "52;5.5;6.4;6.9;7.2;7.5;7.7\n"
+        "75;5.9;6.8;7.4;7.9;8.5;9.1\n"
+        "90;6.0;7.0;7.7;8.3;9.2;10.1\n"
+        "120;5.6;6.7;7.6;8.4;9.8;11.4\n"
+        "150;4.2;5.4;6.5;7.5;9.1;10.8\n"
+        "170;3.4;4.5;5.6;6.6;8.1;9.6\n";
+    race_polar_table_t j105_pol;
+    CHECK(race_parse_polar_csv(&j105_pol, orc_polar, "J/105") == true);
+    CHECK(j105_pol.ntws == 6);
+    CHECK(j105_pol.ntwa == 7);
+    CHECK_NEAR(race_polar_target_speed(&j105_pol, 12.0f, 90.0f), 8.3f, 0.05f);
+    // Midpoint interpolation at 11 kn, 46 deg (between 10/12 kn and 40/52 deg)
+    float mid_spd = race_polar_target_speed(&j105_pol, 11.0f, 46.0f);
+    CHECK_NEAR(mid_spd, 6.75f, 0.1f);
+    float pol_up = 0.0f, pol_dn = 0.0f, pol_vmg_spd = 0.0f;
+    race_polar_target_vmg_angles(&j105_pol, 12.0f, &pol_up, &pol_dn, &pol_vmg_spd);
+    CHECK(pol_up >= 38.0f && pol_up <= 46.0f);
+    CHECK(pol_dn >= 145.0f && pol_dn <= 170.0f);
+
+    race_set_polar_table(&leg, &j105_pol);
+    race_set_wind(&leg, 0.0f, 12.0f);
+    race_update_boat_telemetry(&leg, 368000001, 42.5600, -70.7720, 8.3f, 90.0f, 90, 2000000);
+    race_recompute(&leg, 2000000);
+    CHECK_NEAR(leg.target_sog_kn, 8.3f, 0.05f);
+    CHECK_NEAR(leg.polar_perf_pct, 100.0f, 1.0f);
+
+    // 17. Test YachtScoring / Clubspot Scratch-Sheet CSV Import & AIS Identity Adoption
+    const char *scratch_csv =
+        "Boat Name,Sail Number,Boat Type,PHRF,MMSI\n"
+        "\"Osprey\",USA 32767,C&C 44,69,\n"
+        "Mischief,USA 73335,Frers 38,81,368000003\n"
+        "Puffin,USA 227,Pearson 10M,150,\n";
+    int n_imp = race_import_scratch_csv(&leg, scratch_csv, true);
+    CHECK(n_imp == 3);
+    CHECK(race_get_own_boat(&leg) != NULL); // Own boat preserved on replace_non_own
+    const race_boat_t *mischief = race_find_boat(&leg, 368000003);
+    CHECK(mischief != NULL && mischief->phrf == 81);
+
+    // Osprey had no MMSI in CSV; when real AIS MMSI 368000002 reports "OSPREY", adopt its PHRF 69!
+    CHECK(race_adopt_scratch_identity(&leg, 368000002, "OSPREY", "") == true);
+    const race_boat_t *osprey = race_find_boat(&leg, 368000002);
+    CHECK(osprey != NULL && osprey->phrf == 69 && strcmp(osprey->boat_model, "C&C 44") == 0);
+
+    // 18. Test Multi-Leg Government-Mark Course Distance, Stepping, & Full-Course PHRF Allowance
+    race_session_t tri;
+    race_init(&tri);
+    race_set_own_mmsi(&tri, 368000001);
+    race_set_wind(&tri, 10.0f, 14.0f);
+    race_set_start_line(&tri, 42.5535, -70.7745, 42.5535, -70.7685);
+    race_add_mark(&tri, "House Island", 42.5695, -70.7720, RACE_ROUNDING_PORT, 0);     // Leg 1 (~0.96 nm)
+    race_add_mark(&tri, "Newcomb Ledge", 42.5535, -70.7420, RACE_ROUNDING_STARBOARD, 0); // Leg 2 (~1.64 nm)
+    race_add_mark(&tri, "Gales Finish", 42.5535, -70.7715, RACE_ROUNDING_PORT, 0);     // Leg 3 (~1.31 nm)
+    float total_tri = race_course_total_nm(&tri);
+    float tail_tri = race_course_remaining_tail_nm(&tri);
+    CHECK(total_tri > 3.7f && total_tri < 4.2f);
+    CHECK(tail_tri > 2.7f && tail_tri < 3.2f);
+    CHECK(race_step_mark(&tri, 1) == true && tri.course.active_mark_idx == 1);
+    CHECK(race_step_mark(&tri, -1) == true && tri.course.active_mark_idx == 0);
+
     printf("all race engine tests passed!\n");
     return 0;
 }

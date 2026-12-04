@@ -28,7 +28,8 @@ tools/web_preview/phone.html Responsive rectangular phone companion web app
 | **Tide** | Tap the tide at the bottom edge | Predicted water level from 6 hours ago to 24 hours ahead, with highs, lows and the current level. |
 | **Vessels** | Tap the vessel count on the left edge | **Vessels** tab: every vessel heard, nearest first, with distance and speed; tap one for its details. **Receiver** tab: the RTL-SDR's state, decoder CPU load, gain, noise floor and tuning correction, then packets per channel from the SDR and from the network feed (last minute and since boot), and how many vessels only one of them heard. **Options** tab: minimum length (0–300 ft) and speed (0–50 kn) for vessels on the map, whether vessels that report no size or speed are kept, whether vessels below the limits lose just their label or aren't drawn at all, whose label wins when labels overlap (fastest or largest), and whether labels show names and/or speeds. |
 | **Vessel detail** | Tap a vessel | Name, MMSI, call sign, AIS class, vessel type, navigational status, course, heading, speed, distance and bearing from your position, size, destination, and when it was last heard. It updates live. Swipe right or tap **Map** to go back. |
-| **Network** | Hold one finger anywhere for **10 s**. A countdown ring appears after 2 s. | The Wi-Fi network, IP address and config page URL, plus AIS feed, RTL-SDR and tide status. **Reset to AP mode** (tap twice to confirm) switches the display to a setup access point and shows its SSID and password. Saved settings are kept. |
+| **Race cockpit** | Tap the **Race** pill at the lower-left rim (or choose **Race cockpit** from the status menu) | Live pre-start countdown (`5m Start`, `Sync Gun`, `Stop`), GPS start-line and mark pinging (`Ping Pin`, `Ping RC`, `Ping Mark`), multi-leg mark stepping (`Prev Leg`, `Next Leg`), PHRF rank and handicap delta, speed vs. polar target %, VMC/DTM, wind shift, and session track summary. Also draws the start line, numbered course marks, active leg, and port/starboard laylines directly on the chart. |
+| **Network** | Hold one finger anywhere for **10 s**. A countdown ring appears after 2 s. | The Wi-Fi network, IP address, settings URL, and `/phone` companion URL, plus AIS feed (TCP, UDP, or Signal K), RTL-SDR, and tide status. **Reset to AP mode** (tap twice to confirm) switches the display to a setup access point and shows its SSID and password. Saved settings are kept. |
 
 Vessel colours: green cargo, red tanker, blue passenger, orange fishing, violet sailing or pleasure, teal tug, amber pilot / SAR / law enforcement / high-speed craft, grey other or unknown. They're chosen to avoid the chart's own colours, and each hull has a dark outline inside a light rim so it stands out on water and land alike.
 
@@ -36,7 +37,10 @@ Vessel colours: green cargo, red tanker, blue passenger, orange fishing, violet 
 
 Open `http://<display-ip>/`. The Network screen shows the address. In setup mode it's `http://192.168.4.1/`, and most phones open the page automatically after you join the access point.
 
-- **AIS data server**: host and TCP port of the NMEA 0183 feed, and whether to use it. Timestamped feeds are fine: NMEA 4 TAG blocks, leading ISO or epoch timestamps, and trailing fields are all handled. Unsupported or corrupt sentences are counted and ignored. Decoded message types: 1, 2, 3, 5, 18, 19, 24 and 27.
+- **AIS data server**: protocol (`TCP client`, `UDP listener`, or `Signal K` WebSocket/JSON stream), host/IP, and port. In UDP mode, the display listens on the configured port on both station Wi-Fi and its own access point, with an optional sender IP filter. In Signal K mode, it subscribes to `/signalk/v1/stream?subscribe=all` for own-ship GPS, water speed, wind, and AIS targets. Timestamped NMEA 0183 feeds (NMEA 4 TAG blocks, ISO or epoch prefixes, and trailing fields) are handled automatically.
+- **Sailing race & `/phone` companion**:
+  - Serves the full **Rail HUD & Tactical Chart** companion directly from ESP32 flash at `http://<display-ip>/phone` (`phone.html.gz`, `shared.js.gz`, and `icon.svg.gz` embedded in firmware).
+  - Configure own-ship MMSI and PHRF rating, import YachtScoring / Clubspot CSV or TSV scratch sheets (`/api/scratch_sheet`), upload custom ORC `;` or comma-CSV hull polar tables (`/api/polars`), step multi-leg marks (`/api/course`), and download GPX 1.1 race tracks (`/api/export.gpx`).
 - **Map**: upload the `map_set.zip` produced by the map builder; the page shows progress. It's stored on the display's microSD card, which must be formatted **FAT32** (cards over 32 GB usually come as exFAT and need reformatting). The chart's centre becomes the configured position. You can still edit the centre latitude and longitude by hand.
 - **Tides & time**:
   - **Tide station**: a NOAA CO-OPS tide station ID. Find one on the [station map](https://tidesandcurrents.noaa.gov/map/).
@@ -155,6 +159,15 @@ Built as a pure C99 modular library with zero mandatory ESP-IDF dependencies, fu
     $$\text{Pin Advantage (m)} = (\vec{p}_{\text{pin}} - \vec{p}_{\text{rc}}) \cdot \hat{w}$$
     $$\text{Bias Angle} = \arcsin\left(\frac{|\text{Pin Advantage}|}{L_{\text{line}}}\right)$$
   * Distance to Line, OCS over-early detection, and **Time-to-Burn** against countdown remaining.
+* **Scratch-Sheet & Hull Polar Imports**:
+  * Import YachtScoring, Clubspot, or generic CSV/TSV scratch sheets (`/api/scratch_sheet`). Boats without an MMSI in the CSV automatically bind onto live AIS targets when their name or sail number transmits.
+  * Upload custom ORC `;`-delimited or comma-CSV 2D `(TWS, TWA)` polar tables (`/api/polars`), or choose built-in `Sabre 36-2`, `J/105`, and `TP52` presets, with bilinear speed interpolation and a true VMG upwind/downwind target angle solver.
+* **Government-Mark & Multi-Leg Courses**:
+  * Includes NOAA/USCG government buoy catalogs for **Manchester / Salem Sound** and **Newport / Narragansett Bay** (`/api/buoys`), preset courses (`Windward-Leeward`, `Government Triangle`, `Around the Islands`), custom multi-mark course building, and full multi-leg PHRF ToD scoring (`/api/course`).
+* **Post-Race Debrief & GPX 1.1 Export**:
+  * Tracks distance sailed, tack and gybe counts, average/peak SOG, VMC, and polar target %, and exports standard GPX 1.1 files (`/api/export.gpx`) with course marks and trackpoints.
+* **Dead-ESP32 Failover & Offline HTML**:
+  * Live `/api/race` snapshots back up the active course, fleet ratings, and polars to `localStorage`. If the ESP32 loses power, 1 tap switches `phone.html` to Phone GPS / local mode without losing marks or scratch-sheet ratings, and **Save offline HTML** downloads a self-contained single-file HUD.
 * **Fleet Ranking**: Real-time rank sorting ($O(N \log N)$) across all fleet boats.
 
 ### 2. Standalone Regatta Simulator (`tools/race_sim.py`)

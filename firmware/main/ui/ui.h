@@ -23,6 +23,7 @@
 #define UI_COLOR_OK         lv_color_hex(0x3ccf7a)
 #define UI_COLOR_BAD        lv_color_hex(0xf2545b)
 #define UI_COLOR_WARN       lv_color_hex(0xf5b13f)
+#define UI_COLOR_RACE       lv_color_hex(0x74c69d)  // milkweed.app green dark-mode accent
 
 // Start the UI (call once the display is running).
 void ui_start(void);
@@ -59,6 +60,13 @@ lv_obj_t *ui_weather_create(lv_obj_t *parent);
 void ui_weather_open(void);
 lv_obj_t *ui_aircraft_create(lv_obj_t *parent);    // the ADS-B aircraft list
 void ui_aircraft_open(void);
+lv_obj_t *ui_race_create(lv_obj_t *parent);        // sailing race cockpit + map course/laylines
+void ui_race_open(void);
+bool ui_race_map_enabled(void);
+void ui_race_pill_text(char *buf, size_t cap);
+struct geo_bbox_s;
+void ui_race_draw_map(lv_layer_t *layer, const void *bbox_ptr, float m_per_px);
+void ui_map_invalidate_overlay(void);
 
 // AIS safety broadcasts (ui_safety.c): popups over any screen, and helpers
 // for listing them.

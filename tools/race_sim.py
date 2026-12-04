@@ -17,8 +17,11 @@ Usage:
 
 import argparse
 from collections import OrderedDict, deque
+import csv
 import datetime
+import html
 import http.server
+import io
 import json
 import math
 import os
@@ -77,36 +80,273 @@ def geo_project(lat, lon, brg_deg, dist_nm):
 # Polar Performance, Laylines, Current, & CPA Collision Engines
 # ---------------------------------------------------------------------------
 
-POLAR_TWS_GRID = [6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0]
-POLAR_TWA_GRID = [35.0, 40.0, 45.0, 52.0, 60.0, 75.0, 90.0, 110.0, 120.0, 135.0, 150.0, 165.0]
-POLAR_SPEED_GRID = [
-    [4.1, 4.8, 5.2, 5.5, 5.8, 6.0, 6.0, 5.9, 5.6, 5.0, 4.3, 3.6],  # 6 kn
-    [5.1, 5.8, 6.2, 6.5, 6.8, 7.0, 7.0, 6.9, 6.6, 6.1, 5.4, 4.6],  # 8 kn
-    [5.7, 6.4, 6.8, 7.1, 7.4, 7.6, 7.7, 7.6, 7.4, 6.9, 6.3, 5.5],  # 10 kn
-    [6.0, 6.7, 7.1, 7.4, 7.7, 7.9, 8.1, 8.1, 8.0, 7.6, 7.0, 6.3],  # 12 kn
-    [6.2, 6.9, 7.3, 7.6, 7.9, 8.2, 8.4, 8.5, 8.4, 8.1, 7.6, 6.9],  # 14 kn
-    [6.3, 7.0, 7.4, 7.7, 8.0, 8.4, 8.7, 8.9, 8.8, 8.5, 8.1, 7.5],  # 16 kn
-    [6.4, 7.1, 7.5, 7.8, 8.2, 8.6, 9.1, 9.4, 9.5, 9.3, 8.9, 8.3],  # 20 kn
-]
+POLAR_PRESETS = {
+    "sabre36": {
+        "boat_class": "Sabre 36-2",
+        "tws": [6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0],
+        "twa": [35.0, 40.0, 45.0, 52.0, 60.0, 75.0, 90.0, 110.0, 120.0, 135.0, 150.0, 165.0],
+        "speed": [
+            [4.1, 4.8, 5.2, 5.5, 5.8, 6.0, 6.0, 5.9, 5.6, 5.0, 4.3, 3.6],
+            [5.1, 5.8, 6.2, 6.5, 6.8, 7.0, 7.0, 6.9, 6.6, 6.1, 5.4, 4.6],
+            [5.7, 6.4, 6.8, 7.1, 7.4, 7.6, 7.7, 7.6, 7.4, 6.9, 6.3, 5.5],
+            [6.0, 6.7, 7.1, 7.4, 7.7, 7.9, 8.1, 8.1, 8.0, 7.6, 7.0, 6.3],
+            [6.2, 6.9, 7.3, 7.6, 7.9, 8.2, 8.4, 8.5, 8.4, 8.1, 7.6, 6.9],
+            [6.3, 7.0, 7.4, 7.7, 8.0, 8.4, 8.7, 8.9, 8.8, 8.5, 8.1, 7.5],
+            [6.4, 7.1, 7.5, 7.8, 8.2, 8.6, 9.1, 9.4, 9.5, 9.3, 8.9, 8.3],
+        ],
+    },
+    "j105": {
+        "boat_class": "J/105",
+        "tws": [6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0],
+        "twa": [38.0, 42.0, 46.0, 52.0, 60.0, 75.0, 90.0, 110.0, 125.0, 140.0, 152.0, 168.0],
+        "speed": [
+            [4.5, 5.1, 5.4, 5.8, 6.1, 6.3, 6.2, 6.0, 5.6, 5.0, 4.3, 3.5],
+            [5.4, 6.0, 6.3, 6.7, 7.0, 7.2, 7.3, 7.2, 6.9, 6.4, 5.7, 4.7],
+            [5.9, 6.5, 6.8, 7.2, 7.5, 7.8, 8.0, 8.1, 7.9, 7.5, 6.9, 5.8],
+            [6.2, 6.7, 7.0, 7.4, 7.8, 8.2, 8.5, 8.8, 8.7, 8.5, 7.9, 6.8],
+            [6.4, 6.9, 7.2, 7.6, 8.0, 8.5, 9.0, 9.5, 9.6, 9.4, 8.9, 7.7],
+            [6.5, 7.0, 7.3, 7.7, 8.2, 8.8, 9.5, 10.3, 10.7, 10.6, 10.0, 8.6],
+            [6.6, 7.1, 7.5, 7.9, 8.5, 9.3, 10.4, 11.8, 12.6, 12.8, 12.1, 10.4],
+        ],
+    },
+    "tp52": {
+        "boat_class": "TP52",
+        "tws": [6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0],
+        "twa": [34.0, 38.0, 42.0, 50.0, 60.0, 75.0, 90.0, 110.0, 125.0, 140.0, 152.0, 166.0],
+        "speed": [
+            [6.4, 7.1, 7.5, 8.1, 8.6, 9.1, 9.3, 9.4, 9.1, 8.4, 7.3, 6.0],
+            [7.5, 8.2, 8.6, 9.2, 9.8, 10.4, 10.9, 11.3, 11.2, 10.6, 9.5, 7.9],
+            [8.1, 8.8, 9.2, 9.8, 10.5, 11.4, 12.2, 13.0, 13.3, 12.8, 11.7, 9.8],
+            [8.4, 9.1, 9.5, 10.2, 11.0, 12.2, 13.4, 14.6, 15.3, 15.0, 13.9, 11.8],
+            [8.6, 9.3, 9.8, 10.5, 11.5, 13.0, 14.5, 16.2, 17.2, 17.1, 16.0, 13.7],
+            [8.8, 9.5, 10.0, 10.8, 12.0, 13.8, 15.6, 17.8, 19.1, 19.2, 18.1, 15.6],
+            [9.0, 9.7, 10.3, 11.3, 12.8, 15.0, 17.4, 20.4, 22.2, 22.6, 21.5, 18.8],
+        ],
+    },
+}
+
+
+def eval_polar_speed(polar_tbl, tws_kn, twa_deg):
+    tbl = polar_tbl or POLAR_PRESETS["sabre36"]
+    tws_grid = tbl["tws"]
+    twa_grid = tbl["twa"]
+    spd_grid = tbl["speed"]
+    raw_tws = float(tws_kn) if math.isfinite(tws_kn) else tws_grid[0]
+    light_scale = max(0.0, raw_tws / tws_grid[0]) if (raw_tws < tws_grid[0] and tws_grid[0] > 0.1) else 1.0
+    tws = max(tws_grid[0], min(tws_grid[-1], raw_tws))
+
+    abs_twa = abs(float(twa_deg)) if math.isfinite(twa_deg) else twa_grid[0]
+    pinch_scale = 1.0
+    if abs_twa < twa_grid[0] and twa_grid[0] > 0.1:
+        r = max(0.0, abs_twa / twa_grid[0])
+        pinch_scale = r * r
+    twa = max(twa_grid[0], min(twa_grid[-1], abs_twa))
+
+    si = 0
+    while si < len(tws_grid) - 2 and tws_grid[si + 1] <= tws:
+        si += 1
+    ai = 0
+    while ai < len(twa_grid) - 2 and twa_grid[ai + 1] <= twa:
+        ai += 1
+
+    dw = tws_grid[si + 1] - tws_grid[si]
+    da = twa_grid[ai + 1] - twa_grid[ai]
+    u = (tws - tws_grid[si]) / dw if dw > 1e-4 else 0.0
+    v = (twa - twa_grid[ai]) / da if da > 1e-4 else 0.0
+    p00 = spd_grid[si][ai]
+    p01 = spd_grid[si][ai + 1]
+    p10 = spd_grid[si + 1][ai]
+    p11 = spd_grid[si + 1][ai + 1]
+    base = (1.0 - u) * ((1.0 - v) * p00 + v * p01) + u * ((1.0 - v) * p10 + v * p11)
+    return base * light_scale * pinch_scale
+
+
+def solve_polar_vmg_angles(polar_tbl, tws_kn):
+    best_up_vmg, best_up_twa = -1.0, 42.0
+    for deg in range(30, 73):
+        spd = eval_polar_speed(polar_tbl, tws_kn, deg)
+        vmg = spd * math.cos(math.radians(deg))
+        if vmg > best_up_vmg:
+            best_up_vmg = vmg
+            best_up_twa = float(deg)
+    best_dn_vmg, best_dn_twa = -1.0, 146.0
+    for deg in range(115, 179):
+        spd = eval_polar_speed(polar_tbl, tws_kn, deg)
+        vmg = -spd * math.cos(math.radians(deg))
+        if vmg > best_dn_vmg:
+            best_dn_vmg = vmg
+            best_dn_twa = float(deg)
+    return best_up_twa, best_dn_twa
+
+
+def parse_polar_csv_text(csv_text, boat_class="Custom Polar"):
+    if not csv_text or not isinstance(csv_text, str):
+        raise ValueError("empty polar CSV")
+    tws_cols = []
+    rows_by_twa = {}
+    for raw_line in csv_text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or line.startswith("!"):
+            continue
+        delim = "\t" if "\t" in line else (";" if line.count(";") > line.count(",") else ",")
+        parts = [p.strip().strip('"').strip("'") for p in line.split(delim)]
+        if len(parts) < 3:
+            continue
+        if not tws_cols:
+            cand = []
+            for cell in parts[1:]:
+                try:
+                    w = float(cell)
+                    if 0.0 < w <= 60.0 and (not cand or w > cand[-1]):
+                        cand.append(w)
+                    else:
+                        break
+                except ValueError:
+                    break
+            if len(cand) >= 2:
+                tws_cols = cand[:16]
+            continue
+        try:
+            twa = float(parts[0])
+        except ValueError:
+            continue
+        if not (0.0 < twa <= 180.0):
+            continue
+        spds = []
+        for idx in range(len(tws_cols)):
+            val = 0.0
+            if idx + 1 < len(parts):
+                try:
+                    dv = float(parts[idx + 1])
+                    if 0.0 <= dv <= 50.0 and math.isfinite(dv):
+                        val = dv
+                except ValueError:
+                    pass
+            spds.append(val)
+        rows_by_twa[round(twa, 2)] = spds
+
+    if len(tws_cols) < 2 or len(rows_by_twa) < 3:
+        raise ValueError("polar table needs at least 2 TWS columns and 3 TWA rows")
+    sorted_twas = sorted(rows_by_twa.keys())[:24]
+    speed_grid = []
+    for s_idx in range(len(tws_cols)):
+        speed_grid.append([rows_by_twa[a][s_idx] for a in sorted_twas])
+    return {
+        "boat_class": (boat_class or "Custom Polar").strip()[:28] or "Custom Polar",
+        "tws": tws_cols,
+        "twa": [float(a) for a in sorted_twas],
+        "speed": speed_grid,
+        "custom": True,
+    }
+
+
+SCRATCH_SYNTH_BASE = 369900000
+SCRATCH_SYNTH_SPAN = 89999
+
+
+def _scratch_hash_mmsi(name, sail_no):
+    h = 2166136261
+    for part in (name or "", sail_no or ""):
+        for ch in part:
+            if not ch.isspace():
+                h ^= ord(ch.upper())
+                h = (h * 16777619) & 0xFFFFFFFF
+        h ^= ord("|")
+        h = (h * 16777619) & 0xFFFFFFFF
+    return SCRATCH_SYNTH_BASE + (h % SCRATCH_SYNTH_SPAN) + 1
+
+
+def _norm_ident(s):
+    return "".join(ch.lower() for ch in str(s or "") if ch.isalnum())
+
+
+def parse_scratch_sheet_csv(csv_text):
+    if not csv_text or not isinstance(csv_text, str):
+        return []
+    col_name = col_sail = col_model = col_phrf = col_mmsi = -1
+    header_checked = False
+    entries = []
+    for raw_line in csv_text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        delim = "\t" if "\t" in line else (";" if line.count(";") > line.count(",") else ",")
+        row = next(csv.reader([line], delimiter=delim))
+        fields = [c.strip() for c in row]
+        if len(fields) < 2:
+            continue
+        if not header_checked:
+            header_checked = True
+            low = [f.lower() for f in fields]
+            if any(("phrf" in f or "rating" in f or "handicap" in f or f == "tod" or "mmsi" in f or "boat" in f or "yacht" in f) for f in low):
+                for idx, f in enumerate(low):
+                    if col_mmsi < 0 and "mmsi" in f:
+                        col_mmsi = idx
+                    elif col_phrf < 0 and ("phrf" in f or "rating" in f or "handicap" in f or f == "tod"):
+                        col_phrf = idx
+                    elif col_sail < 0 and "sail" in f:
+                        col_sail = idx
+                    elif col_model < 0 and ("type" in f or "model" in f or "design" in f or "make" in f or f == "class"):
+                        col_model = idx
+                    elif col_name < 0 and ("boat" in f or "yacht" in f or "name" in f):
+                        col_name = idx
+                continue
+
+        name, sail_no, model, phrf_val, mmsi = "", "", "", None, 0
+        if col_name >= 0 or col_phrf >= 0:
+            if 0 <= col_name < len(fields):
+                name = fields[col_name]
+            if 0 <= col_sail < len(fields):
+                sail_no = fields[col_sail]
+            if 0 <= col_model < len(fields):
+                model = fields[col_model]
+            if 0 <= col_phrf < len(fields):
+                try:
+                    phrf_val = int(round(float(fields[col_phrf])))
+                except ValueError:
+                    phrf_val = None
+            if 0 <= col_mmsi < len(fields):
+                try:
+                    mv = int(round(float(fields[col_mmsi])))
+                    if 100000000 <= mv <= 999999999:
+                        mmsi = mv
+                except ValueError:
+                    pass
+        else:
+            name = fields[0]
+            try:
+                if len(fields) == 2:
+                    phrf_val = int(round(float(fields[1])))
+                elif len(fields) == 3:
+                    sail_no = fields[1]
+                    phrf_val = int(round(float(fields[2])))
+                else:
+                    sail_no = fields[1]
+                    model = fields[2]
+                    phrf_val = int(round(float(fields[3])))
+                    if len(fields) >= 5:
+                        mv = int(round(float(fields[4])))
+                        if 100000000 <= mv <= 999999999:
+                            mmsi = mv
+            except ValueError:
+                phrf_val = None
+
+        if not name or phrf_val is None or not (-250 <= phrf_val <= 2000):
+            continue
+        if mmsi == 0:
+            mmsi = _scratch_hash_mmsi(name, sail_no)
+        entries.append({
+            "mmsi": mmsi,
+            "name": name[:24],
+            "sail_no": sail_no[:14],
+            "model": (model or "Scratch Entry")[:24],
+            "phrf": phrf_val,
+        })
+    return entries
 
 
 def calc_target_speed(tws_kn, twa_deg):
-    tws = max(6.0, min(20.0, float(tws_kn)))
-    twa = max(35.0, min(165.0, abs(float(twa_deg))))
-    si = 0
-    while si < len(POLAR_TWS_GRID) - 2 and POLAR_TWS_GRID[si + 1] <= tws:
-        si += 1
-    ai = 0
-    while ai < len(POLAR_TWA_GRID) - 2 and POLAR_TWA_GRID[ai + 1] <= twa:
-        ai += 1
-
-    u = (tws - POLAR_TWS_GRID[si]) / (POLAR_TWS_GRID[si + 1] - POLAR_TWS_GRID[si])
-    v = (twa - POLAR_TWA_GRID[ai]) / (POLAR_TWA_GRID[ai + 1] - POLAR_TWA_GRID[ai])
-    p00 = POLAR_SPEED_GRID[si][ai]
-    p01 = POLAR_SPEED_GRID[si][ai + 1]
-    p10 = POLAR_SPEED_GRID[si + 1][ai]
-    p11 = POLAR_SPEED_GRID[si + 1][ai + 1]
-    return (1.0 - u) * ((1.0 - v) * p00 + v * p01) + u * ((1.0 - v) * p10 + v * p11)
+    return eval_polar_speed(POLAR_PRESETS["sabre36"], tws_kn, twa_deg)
 
 
 def calc_laylines(mark_lat, mark_lon, twd_deg, opt_twa_deg=42.0):
@@ -356,6 +596,81 @@ VENUES = {
 }
 
 
+GOVERNMENT_BUOYS = {
+    "manchester": [
+        {"id": "G1", "name": 'G "1" House Island', "lat": 42.5620, "lon": -70.7700},
+        {"id": "R2", "name": 'R "2" Gales Ledge Bell', "lat": 42.5500, "lon": -70.7640},
+        {"id": "C3", "name": 'C "3" West Beach', "lat": 42.5670, "lon": -70.7745},
+        {"id": "N4", "name": 'N "4" Channel', "lat": 42.5520, "lon": -70.7705},
+        {"id": "MISERY", "name": 'G "5" Great Misery', "lat": 42.5495, "lon": -70.7935},
+        {"id": "BAKERS", "name": 'RG "BI" Bakers Island', "lat": 42.5360, "lon": -70.7860},
+    ],
+    "newport": [
+        {"id": "R2", "name": 'R "2" Brenton Reef Bell', "lat": 41.4520, "lon": -71.3640},
+        {"id": "G3", "name": 'G "3" Castle Hill', "lat": 41.4620, "lon": -71.3620},
+        {"id": "G5", "name": 'G "5" Fort Adams Gong', "lat": 41.4760, "lon": -71.3450},
+        {"id": "R6", "name": 'R "6" Goat Island', "lat": 41.4860, "lon": -71.3350},
+        {"id": "ROSE", "name": 'GR "RI" Rose Island', "lat": 41.4960, "lon": -71.3430},
+        {"id": "DUMPLINGS", "name": 'G "7" Dumplings', "lat": 41.4780, "lon": -71.3680},
+    ],
+}
+
+COURSE_PRESETS = {
+    "manchester": {
+        "windward_leeward": {
+            "label": "Windward-Leeward (2 marks)",
+            "waypoints": [
+                {"name": "House Island", "lat": 42.5695, "lon": -70.7720},
+                {"name": "Gales Ledge Gate", "lat": 42.5450, "lon": -70.7720},
+            ],
+        },
+        "gov_triangle": {
+            "label": "Government Triangle (3 buoys)",
+            "waypoints": [
+                {"name": 'C "3" West Beach', "lat": 42.5670, "lon": -70.7745},
+                {"name": 'G "5" Great Misery', "lat": 42.5495, "lon": -70.7935},
+                {"name": 'R "2" Gales Ledge Bell', "lat": 42.5500, "lon": -70.7640},
+            ],
+        },
+        "around_islands": {
+            "label": "Around the Islands (4 buoys)",
+            "waypoints": [
+                {"name": 'G "1" House Island', "lat": 42.5620, "lon": -70.7700},
+                {"name": 'G "5" Great Misery', "lat": 42.5495, "lon": -70.7935},
+                {"name": 'RG "BI" Bakers Island', "lat": 42.5360, "lon": -70.7860},
+                {"name": 'N "4" Channel', "lat": 42.5520, "lon": -70.7705},
+            ],
+        },
+    },
+    "newport": {
+        "windward_leeward": {
+            "label": "Windward-Leeward (2 marks)",
+            "waypoints": [
+                {"name": "Rose Island", "lat": 41.4920, "lon": -71.3520},
+                {"name": "Brenton Cove", "lat": 41.4580, "lon": -71.3550},
+            ],
+        },
+        "gov_triangle": {
+            "label": "Government Triangle (3 buoys)",
+            "waypoints": [
+                {"name": 'GR "RI" Rose Island', "lat": 41.4960, "lon": -71.3430},
+                {"name": 'G "7" Dumplings', "lat": 41.4780, "lon": -71.3680},
+                {"name": 'G "3" Castle Hill', "lat": 41.4620, "lon": -71.3620},
+            ],
+        },
+        "around_islands": {
+            "label": "Around the Islands (4 buoys)",
+            "waypoints": [
+                {"name": 'GR "RI" Rose Island', "lat": 41.4960, "lon": -71.3430},
+                {"name": 'R "6" Goat Island', "lat": 41.4860, "lon": -71.3350},
+                {"name": 'R "2" Brenton Reef Bell', "lat": 41.4520, "lon": -71.3640},
+                {"name": 'G "5" Fort Adams Gong', "lat": 41.4760, "lon": -71.3450},
+            ],
+        },
+    },
+}
+
+
 TRACK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "race_track.nmea")
 MAX_LIVE_FLEET = 48
 LIVE_STALE_SEC = 300.0
@@ -371,6 +686,10 @@ class RaceSim:
         self.twd_shift = 0.0
         self.last_wind_history_t = 0.0
         self.current_leg = "windward"
+        self.course_preset = "windward_leeward"
+        self.waypoints = []
+        self.active_mark_idx = 0
+        self.polar_table = dict(POLAR_PRESETS["sabre36"], custom=False)
         self.target_sog = 7.0
         self.opt_upwind_twa = 42.0
         self.opt_downwind_twa = 145.0
@@ -389,6 +708,12 @@ class RaceSim:
         self.replay_frames = []
         self.replay_idx = 0
         self.venue_mmsis = set()
+        self.signalk_self_ctx = ""
+        self.track_points = deque(maxlen=1800)
+        self.debrief_tacks = 0
+        self.debrief_gybes = 0
+        self._last_maneuver_ts = 0.0
+        self._last_tack_stbd = None
         self.set_venue(venue, center_lat, center_lon)
 
     def set_venue(self, venue_id, center_lat=None, center_lon=None):
@@ -417,13 +742,25 @@ class RaceSim:
                 self.rc_lat, self.rc_lon = geo_project(self.center_lat, self.center_lon, 90.0, 0.12)
                 self.windward_lat, self.windward_lon = geo_project(self.center_lat, self.center_lon, self.twd, 1.2)
                 self.leeward_lat, self.leeward_lon = geo_project(self.center_lat, self.center_lon, (self.twd + 180.0) % 360.0, 0.8)
+                self.waypoints = [
+                    {"name": "Windward Mark", "lat": self.windward_lat, "lon": self.windward_lon},
+                    {"name": "Leeward Gate", "lat": self.leeward_lat, "lon": self.leeward_lon},
+                ]
             else:
                 self.pin_lat, self.pin_lon = v["marks"]["pin"]
                 self.rc_lat, self.rc_lon = v["marks"]["rc"]
                 self.windward_lat, self.windward_lon = v["marks"]["windward"]
                 self.leeward_lat, self.leeward_lon = v["marks"]["leeward"]
-            self.target_lat = self.windward_lat
-            self.target_lon = self.windward_lon
+                mnames = v.get("mark_names", {})
+                self.waypoints = [
+                    {"name": mnames.get("windward", "Windward"), "lat": self.windward_lat, "lon": self.windward_lon},
+                    {"name": mnames.get("leeward", "Leeward"), "lat": self.leeward_lat, "lon": self.leeward_lon},
+                ]
+            self.course_preset = "windward_leeward"
+            self.active_mark_idx = 0
+            self.target_lat = self.waypoints[0]["lat"]
+            self.target_lon = self.waypoints[0]["lon"]
+            self.reset_debrief()
 
             p0_lat, p0_lon = geo_project(self.center_lat, self.center_lon, 180.0, 0.05)
             self.fleet = []
@@ -494,20 +831,109 @@ class RaceSim:
                     self.fleet.append(nb)
                     self.venue_mmsis.add(mmsi)
 
+    def reset_debrief(self):
+        with self.lock:
+            self.track_points.clear()
+            self.debrief_tacks = 0
+            self.debrief_gybes = 0
+            self._last_maneuver_ts = 0.0
+            self._last_tack_stbd = None
+
+    def set_course_waypoints(self, waypoints, active_idx=0, preset_name="custom"):
+        with self.lock:
+            clean = []
+            for idx, wp in enumerate(waypoints or []):
+                if not isinstance(wp, dict):
+                    continue
+                try:
+                    lat = float(wp["lat"])
+                    lon = float(wp["lon"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if not (math.isfinite(lat) and math.isfinite(lon) and -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                    continue
+                name = str(wp.get("name") or f"M{idx + 1}").strip()[:28] or f"M{idx + 1}"
+                clean.append({"name": name, "lat": lat, "lon": lon})
+                if len(clean) >= 8:
+                    break
+            if not clean:
+                raise ValueError("at least 1 valid waypoint is required")
+            self.waypoints = clean
+            self.course_preset = str(preset_name or "custom")
+            self.active_mark_idx = max(0, min(len(clean) - 1, int(active_idx or 0)))
+            self.windward_lat, self.windward_lon = clean[0]["lat"], clean[0]["lon"]
+            if len(clean) >= 2:
+                self.leeward_lat, self.leeward_lon = clean[-1]["lat"], clean[-1]["lon"]
+            self.target_lat = clean[self.active_mark_idx]["lat"]
+            self.target_lon = clean[self.active_mark_idx]["lon"]
+            self.current_leg = "windward" if self.active_mark_idx % 2 == 0 else "leeward"
+            for b in self.fleet:
+                b.leg_idx = self.active_mark_idx
+            return self.waypoints
+
+    def step_course_mark(self, delta):
+        with self.lock:
+            if not self.waypoints:
+                return 0
+            nxt = max(0, min(len(self.waypoints) - 1, self.active_mark_idx + int(delta)))
+            self.active_mark_idx = nxt
+            self.target_lat = self.waypoints[nxt]["lat"]
+            self.target_lon = self.waypoints[nxt]["lon"]
+            self.current_leg = "windward" if nxt % 2 == 0 else "leeward"
+            if self.fleet:
+                self.fleet[0].leg_idx = nxt
+            return self.active_mark_idx
+
+    def set_polar_config(self, preset=None, csv_text=None, boat_class=None):
+        with self.lock:
+            if csv_text:
+                self.polar_table = parse_polar_csv_text(csv_text, boat_class=boat_class or "Custom Polar")
+            elif preset in ("reset", "sabre36", None):
+                self.polar_table = dict(POLAR_PRESETS["sabre36"], custom=False)
+            elif preset in POLAR_PRESETS:
+                self.polar_table = dict(POLAR_PRESETS[preset], custom=True)
+            else:
+                raise ValueError(f"unknown polar preset: {preset}")
+            return self.polar_table
+
+    def import_scratch_sheet(self, csv_text, replace=False):
+        entries = parse_scratch_sheet_csv(csv_text)
+        if not entries:
+            raise ValueError("no valid boat rows found in scratch sheet")
+        cf_map = {}
+        for e in entries:
+            cf_map[str(e["mmsi"])] = e
+        with CONFIG_LOCK:
+            if replace:
+                SERVER_CONFIG["custom_fleet"] = dict(cf_map)
+            else:
+                SERVER_CONFIG["custom_fleet"].update(cf_map)
+            save_server_config()
+        with self.lock:
+            if replace and self.fleet:
+                self.fleet = [b for b in self.fleet if b.is_own_ship]
+                self.venue_mmsis = {b.mmsi for b in self.fleet}
+            self.apply_custom_fleet(cf_map)
+        return len(entries)
+
     def set_active_leg(self, leg):
         with self.lock:
             if leg == "toggle":
+                if len(self.waypoints) > 2:
+                    nxt = (self.active_mark_idx + 1) % len(self.waypoints)
+                    return self.step_course_mark(nxt - self.active_mark_idx)
                 leg = "leeward" if self.current_leg == "windward" else "windward"
             if leg not in ("windward", "leeward"):
                 return self.current_leg
             self.current_leg = leg
             if leg == "windward":
+                self.active_mark_idx = 0
                 self.target_lat, self.target_lon = self.windward_lat, self.windward_lon
             else:
+                self.active_mark_idx = min(1, max(0, len(self.waypoints) - 1))
                 self.target_lat, self.target_lon = self.leeward_lat, self.leeward_lon
             for b in self.fleet:
-                if (b.leg_idx % 2 == 0) != (leg == "windward"):
-                    b.leg_idx += 1
+                b.leg_idx = self.active_mark_idx
             return self.current_leg
 
     def set_user_gps(self, lat, lon, sog=None, cog=None, heading=None):
@@ -569,13 +995,27 @@ class RaceSim:
                 "leeward": {"name": "Leeward Mark", "lat": self.leeward_lat, "lon": self.leeward_lon},
             }
 
-    def ingest_live_target(self, mmsi, name=None, lat=None, lon=None, sog=None, cog=None, heading=None):
+    def ingest_live_target(self, mmsi, name=None, lat=None, lon=None, sog=None, cog=None, heading=None, callsign=None):
         with self.lock:
             target = None
             for b in self.fleet:
                 if b.mmsi == mmsi:
                     target = b
                     break
+
+            # Adopt synthetic scratch-sheet entry when a real MMSI matches by boat name or sail number
+            if target is None and not (SCRATCH_SYNTH_BASE <= mmsi <= SCRATCH_SYNTH_BASE + SCRATCH_SYNTH_SPAN + 1):
+                n_key = _norm_ident(name)
+                c_key = _norm_ident(callsign)
+                if n_key or c_key:
+                    for b in self.fleet:
+                        if SCRATCH_SYNTH_BASE <= b.mmsi <= SCRATCH_SYNTH_BASE + SCRATCH_SYNTH_SPAN + 1:
+                            if (n_key and _norm_ident(b.name) == n_key) or (c_key and _norm_ident(b.sail_no) == c_key):
+                                self.venue_mmsis.discard(b.mmsi)
+                                b.mmsi = mmsi
+                                self.venue_mmsis.add(mmsi)
+                                target = b
+                                break
 
             now = time.time()
             if target:
@@ -627,6 +1067,81 @@ class RaceSim:
                     new_boat.last_heard = now
                     self.fleet.append(new_boat)
 
+    def ingest_signalk_delta(self, obj):
+        if not isinstance(obj, dict):
+            return False
+        with self.lock:
+            if "self" in obj and "updates" not in obj:
+                self.signalk_self_ctx = str(obj.get("self") or "")
+                return True
+            updates = obj.get("updates")
+            if not isinstance(updates, list):
+                return False
+            ctx = str(obj.get("context") or "vessels.self")
+            if not (ctx.startswith("vessels.") or ctx == "self"):
+                return False
+            is_self = (ctx in ("vessels.self", "self") or (self.signalk_self_ctx and ctx == self.signalk_self_ctx))
+            mmsi = 0
+            if "mmsi:" in ctx:
+                tail = ctx.split("mmsi:", 1)[1][:9]
+                if tail.isdigit() and len(tail) == 9:
+                    mmsi = int(tail)
+
+            lat = lon = sog = stw = cog = hdg = twd = tws = None
+            name = callsign = None
+            for upd in updates:
+                for kv in (upd.get("values") or []):
+                    if not isinstance(kv, dict):
+                        continue
+                    path = kv.get("path")
+                    val = kv.get("value")
+                    if path == "" and isinstance(val, dict):
+                        name = val.get("name") or name
+                        if isinstance(val.get("communication"), dict):
+                            callsign = val["communication"].get("callsignVhf") or callsign
+                        raw_m = str(val.get("mmsi") or "")
+                        if raw_m.isdigit() and len(raw_m) == 9:
+                            mmsi = int(raw_m)
+                    elif path == "name" and isinstance(val, str):
+                        name = val
+                    elif path == "communication.callsignVhf" and isinstance(val, str):
+                        callsign = val
+                    elif path == "navigation.position" and isinstance(val, dict):
+                        if "latitude" in val and "longitude" in val:
+                            lat = float(val["latitude"])
+                            lon = float(val["longitude"])
+                    elif path == "navigation.speedOverGround" and isinstance(val, (int, float)):
+                        sog = float(val) * 1.94384449
+                    elif path == "navigation.speedThroughWater" and isinstance(val, (int, float)):
+                        stw = float(val) * 1.94384449
+                    elif path in ("navigation.courseOverGroundTrue", "navigation.courseOverGroundMagnetic") and isinstance(val, (int, float)):
+                        if cog is None or path.endswith("True"):
+                            cog = (math.degrees(float(val)) + 360.0) % 360.0
+                    elif path in ("navigation.headingTrue", "navigation.headingMagnetic") and isinstance(val, (int, float)):
+                        if hdg is None or path.endswith("True"):
+                            hdg = (math.degrees(float(val)) + 360.0) % 360.0
+                    elif path in ("environment.wind.speedTrue", "environment.wind.speedOverGround") and isinstance(val, (int, float)):
+                        tws = max(0.0, float(val) * 1.94384449)
+                    elif path in ("environment.wind.directionTrue", "environment.wind.directionMagnetic") and isinstance(val, (int, float)):
+                        if twd is None or path.endswith("True"):
+                            twd = (math.degrees(float(val)) + 360.0) % 360.0
+
+            if is_self:
+                if twd is not None:
+                    self.base_twd = twd
+                    self.twd = twd
+                if tws is not None:
+                    self.tws = tws
+                if stw is not None and self.fleet:
+                    self.fleet[0].stw = stw
+                if lat is not None and lon is not None:
+                    self.set_user_gps(lat, lon, sog=sog, cog=cog, heading=hdg)
+                return True
+            if mmsi > 0:
+                self.ingest_live_target(mmsi=mmsi, name=name, lat=lat, lon=lon, sog=sog, cog=cog, heading=hdg, callsign=callsign)
+                return True
+            return False
+
     def get_own_identity(self):
         with self.lock:
             if self.fleet:
@@ -671,29 +1186,32 @@ class RaceSim:
             self.set_deg = (base_set + 6.0 * math.sin(self.wind_shift_t / 60.0)) % 360.0
             self.drift_kn = max(0.1, base_drift + 0.15 * math.cos(self.wind_shift_t / 45.0))
 
-            # Per-boat leg progression so lead boats round marks without flipping trailing boats' targets
+            # Multi-waypoint leg progression (loops cleanly across ordered waypoints)
+            wps = self.waypoints or [
+                {"name": "Windward", "lat": self.windward_lat, "lon": self.windward_lon},
+                {"name": "Leeward", "lat": self.leeward_lat, "lon": self.leeward_lon},
+            ]
+            n_wp = len(wps)
             for b in self.fleet:
-                b_upwind = (b.leg_idx % 2 == 0)
-                t_lat = self.windward_lat if b_upwind else self.leeward_lat
-                t_lon = self.windward_lon if b_upwind else self.leeward_lon
-                b.step(dt, t_lat, t_lon, self.twd, self.tws, upwind=b_upwind,
+                wp = wps[b.leg_idx % n_wp]
+                brg_wp = geo_bearing_deg(b.lat, b.lon, wp["lat"], wp["lon"])
+                b_upwind = abs((brg_wp - self.twd + 540.0) % 360.0 - 180.0) <= 95.0
+                b.step(dt, wp["lat"], wp["lon"], self.twd, self.tws, upwind=b_upwind,
                        set_deg=self.set_deg, drift_kn=self.drift_kn)
                 if b.dtm < 0.025 and not getattr(b, "is_live", False):
                     b.leg_idx += 1
-                    b_upwind = (b.leg_idx % 2 == 0)
-                    t_lat = self.windward_lat if b_upwind else self.leeward_lat
-                    t_lon = self.windward_lon if b_upwind else self.leeward_lon
-                    b.dtm = geo_distance_nm(b.lat, b.lon, t_lat, t_lon)
+                    wp = wps[b.leg_idx % n_wp]
+                    b.dtm = geo_distance_nm(b.lat, b.lon, wp["lat"], wp["lon"])
 
             own = self.fleet[0]
             if getattr(own, "is_live", False) and own.dtm < 0.025:
                 own.leg_idx += 1
-            if own.leg_idx % 2 == 0:
-                self.current_leg = "windward"
-                self.target_lat, self.target_lon = self.windward_lat, self.windward_lon
-            else:
-                self.current_leg = "leeward"
-                self.target_lat, self.target_lon = self.leeward_lat, self.leeward_lon
+            self.active_mark_idx = own.leg_idx % n_wp
+            active_wp = wps[self.active_mark_idx]
+            self.target_lat, self.target_lon = active_wp["lat"], active_wp["lon"]
+            own_brg = geo_bearing_deg(own.lat, own.lon, self.target_lat, self.target_lon)
+            is_upwind_leg = abs((own_brg - self.twd + 540.0) % 360.0 - 180.0) <= 95.0
+            self.current_leg = "windward" if is_upwind_leg else "leeward"
 
             if self.countdown_active and self.countdown_rem > 0:
                 self.countdown_acc += max(0.0, float(dt))
@@ -702,25 +1220,55 @@ class RaceSim:
                     self.countdown_acc -= whole
                     self.countdown_rem = max(0, self.countdown_rem - whole)
 
-            # Polars & Laylines
+            # Polars & Laylines (honoring custom or preset polar table)
             twa = abs((own.cog - self.twd + 540.0) % 360.0 - 180.0)
-            self.target_sog = calc_target_speed(self.tws, twa)
-            self.opt_upwind_twa = max(38.0, 44.5 - (self.tws * 0.22))
-            self.opt_downwind_twa = min(165.0, 142.0 + (self.tws * 0.75))
+            self.target_sog = eval_polar_speed(self.polar_table, self.tws, twa)
+            self.opt_upwind_twa, self.opt_downwind_twa = solve_polar_vmg_angles(self.polar_table, self.tws)
             self.polar_perf_pct = (own.sog / max(self.target_sog, 0.5)) * 100.0
 
-            lay_twa = self.opt_upwind_twa if self.current_leg == "windward" else self.opt_downwind_twa
+            lay_twa = self.opt_upwind_twa if is_upwind_leg else self.opt_downwind_twa
             port_lay, stbd_lay = calc_laylines(self.target_lat, self.target_lon, self.twd, lay_twa)
             self.port_layline_brg = port_lay
             self.stbd_layline_brg = stbd_lay
 
-            leg_len_nm = max(0.25, geo_distance_nm(self.leeward_lat, self.leeward_lon, self.windward_lat, self.windward_lon))
+            # Track own-ship breadcrumb & tack/gybe debrief stats
+            if self._last_tack_stbd is not None and own.starboard_tack != self._last_tack_stbd:
+                if own.sog >= 2.0 and (now - self._last_maneuver_ts) >= 15.0:
+                    if twa <= 95.0:
+                        self.debrief_tacks += 1
+                    else:
+                        self.debrief_gybes += 1
+                    self._last_maneuver_ts = now
+            self._last_tack_stbd = own.starboard_tack
+            if not self.track_points or (now - self.track_points[-1]["ts"]) >= 2.0:
+                self.track_points.append({
+                    "ts": now,
+                    "lat": own.lat,
+                    "lon": own.lon,
+                    "sog": round(own.sog, 2),
+                    "cog": round(own.cog, 1),
+                    "vmc": round(own.vmc, 2),
+                    "polar_pct": round(self.polar_perf_pct, 1),
+                })
+
+            # Multi-leg segment distances for PHRF Time-on-Distance scoring
+            seg_lens = []
+            for i in range(n_wp):
+                nxt_wp = wps[(i + 1) % n_wp]
+                seg_lens.append(max(0.15, geo_distance_nm(wps[i]["lat"], wps[i]["lon"], nxt_wp["lat"], nxt_wp["lon"])))
             start_mid_lat = (self.pin_lat + self.rc_lat) * 0.5
             start_mid_lon = (self.pin_lon + self.rc_lon) * 0.5
-            first_leg_nm = max(0.25, geo_distance_nm(start_mid_lat, start_mid_lon, self.windward_lat, self.windward_lon))
-            top_leg = max(x.leg_idx for x in self.fleet)
-            total_course_nm = first_leg_nm + top_leg * leg_len_nm
-            own_rem_nm = own.dtm + (top_leg - own.leg_idx) * leg_len_nm
+            first_leg_nm = max(0.15, geo_distance_nm(start_mid_lat, start_mid_lon, wps[0]["lat"], wps[0]["lon"]))
+            top_leg = max(max(x.leg_idx for x in self.fleet), n_wp - 1)
+            total_course_nm = first_leg_nm + sum(seg_lens[(j - 1) % n_wp] for j in range(1, top_leg + 1))
+
+            def rem_to_top(boat):
+                rem = boat.dtm
+                for j in range(boat.leg_idx, top_leg):
+                    rem += seg_lens[j % n_wp]
+                return rem
+
+            own_rem_nm = rem_to_top(own)
 
             # Calculate handicap standings & CPA relative to own boat
             for b in self.fleet:
@@ -733,7 +1281,7 @@ class RaceSim:
                     b.is_collision_hazard = False
                     continue
 
-                comp_rem_nm = b.dtm + (top_leg - b.leg_idx) * leg_len_nm
+                comp_rem_nm = rem_to_top(b)
                 # Distance ahead (+) or behind (-) along course progression
                 b.dist_delta_m = (comp_rem_nm - own_rem_nm) * METERS_PER_NM
 
@@ -919,12 +1467,76 @@ class RaceSim:
         print(" [Serving NMEA over TCP/UDP port 10110] | [Web Dashboard on http://localhost:8088]")
         print(" Press Ctrl+C to stop.")
 
+    def get_debrief(self):
+        with self.lock:
+            pts = list(self.track_points)
+            dist_nm = 0.0
+            for i in range(1, len(pts)):
+                d = geo_distance_nm(pts[i - 1]["lat"], pts[i - 1]["lon"], pts[i]["lat"], pts[i]["lon"])
+                if d < 1.0:
+                    dist_nm += d
+            dur_s = max(0, int(pts[-1]["ts"] - pts[0]["ts"])) if len(pts) >= 2 else 0
+            avg_sog = sum(p["sog"] for p in pts) / len(pts) if pts else 0.0
+            max_sog = max((p["sog"] for p in pts), default=0.0)
+            avg_vmc = sum(p["vmc"] for p in pts) / len(pts) if pts else 0.0
+            avg_pol = sum(p["polar_pct"] for p in pts) / len(pts) if pts else 0.0
+            return {
+                "samples": len(pts),
+                "duration_s": dur_s,
+                "distance_nm": round(dist_nm, 2),
+                "tacks": self.debrief_tacks,
+                "gybes": self.debrief_gybes,
+                "avg_sog": round(avg_sog, 2),
+                "max_sog": round(max_sog, 2),
+                "avg_vmc": round(avg_vmc, 2),
+                "avg_polar_pct": round(avg_pol, 1),
+            }
+
+    def export_gpx_xml(self):
+        with self.lock:
+            pts = list(self.track_points)
+            wps = list(self.waypoints)
+            pin = (self.pin_lat, self.pin_lon)
+            rc = (self.rc_lat, self.rc_lon)
+            own_name = self.fleet[0].name if self.fleet else "SailSight"
+            venue_name = VENUES.get(self.venue_id, {}).get("name", "SailSight Regatta")
+
+        buf = io.StringIO()
+        buf.write('<?xml version="1.0" encoding="UTF-8"?>\n')
+        buf.write('<gpx version="1.1" creator="SailSight" xmlns="http://www.topografix.com/GPX/1/1">\n')
+        buf.write(f'  <metadata><name>{html.escape(venue_name)} - {html.escape(own_name)}</name></metadata>\n')
+        buf.write(f'  <wpt lat="{pin[0]:.6f}" lon="{pin[1]:.6f}"><name>Start Pin</name></wpt>\n')
+        buf.write(f'  <wpt lat="{rc[0]:.6f}" lon="{rc[1]:.6f}"><name>RC Boat</name></wpt>\n')
+        for idx, wp in enumerate(wps):
+            buf.write(f'  <wpt lat="{wp["lat"]:.6f}" lon="{wp["lon"]:.6f}"><name>{html.escape("M" + str(idx + 1) + " " + wp["name"])}</name></wpt>\n')
+        buf.write(f'  <trk><name>{html.escape(own_name)} Track</name><trkseg>\n')
+        for p in pts:
+            iso_t = datetime.datetime.fromtimestamp(p["ts"], tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            buf.write(
+                f'    <trkpt lat="{p["lat"]:.6f}" lon="{p["lon"]:.6f}">'
+                f'<time>{iso_t}</time><speed>{p["sog"] * 0.514444:.2f}</speed><course>{p["cog"]:.1f}</course></trkpt>\n'
+            )
+        buf.write("  </trkseg></trk>\n</gpx>\n")
+        return buf.getvalue()
+
     def get_state_json(self):
         with self.lock:
             v = VENUES.get(self.venue_id, VENUES["manchester"])
             mnames = v.get("mark_names", {})
-            ww_name = mnames.get("windward", "Windward")
-            lw_name = mnames.get("leeward", "Leeward")
+            wps = list(self.waypoints) or [
+                {"name": mnames.get("windward", "Windward"), "lat": self.windward_lat, "lon": self.windward_lon},
+                {"name": mnames.get("leeward", "Leeward"), "lat": self.leeward_lat, "lon": self.leeward_lon},
+            ]
+            act_idx = max(0, min(len(wps) - 1, self.active_mark_idx))
+            act_wp = wps[act_idx]
+            ww_wp = wps[0]
+            lw_wp = wps[-1] if len(wps) > 1 else {"name": mnames.get("leeward", "Leeward"), "lat": self.leeward_lat, "lon": self.leeward_lon}
+            mid_lat = (self.pin_lat + self.rc_lat) * 0.5
+            mid_lon = (self.pin_lon + self.rc_lon) * 0.5
+            course_nm = geo_distance_nm(mid_lat, mid_lon, wps[0]["lat"], wps[0]["lon"])
+            for i in range(1, len(wps)):
+                course_nm += geo_distance_nm(wps[i - 1]["lat"], wps[i - 1]["lon"], wps[i]["lat"], wps[i]["lon"])
+
             return {
                 "venue": self.venue_id,
                 "venue_name": v["name"],
@@ -949,6 +1561,8 @@ class RaceSim:
                     "drift": round(self.drift_kn, 2),
                 },
                 "polars": {
+                    "boat_class": self.polar_table.get("boat_class", "Sabre 36-2"),
+                    "custom": bool(self.polar_table.get("custom")),
                     "target_sog": round(self.target_sog, 1),
                     "opt_upwind_twa": round(self.opt_upwind_twa, 1),
                     "opt_downwind_twa": round(self.opt_downwind_twa, 1),
@@ -959,13 +1573,18 @@ class RaceSim:
                     "starboard": round(self.stbd_layline_brg, 1),
                 },
                 "course": {
+                    "preset": self.course_preset,
                     "pin": {"name": mnames.get("pin", "Pin End"), "lat": self.pin_lat, "lon": self.pin_lon},
                     "rc": {"name": mnames.get("rc", "RC Boat"), "lat": self.rc_lat, "lon": self.rc_lon},
-                    "windward": {"name": ww_name, "lat": self.windward_lat, "lon": self.windward_lon},
-                    "leeward": {"name": lw_name, "lat": self.leeward_lat, "lon": self.leeward_lon},
-                    "active_target": {"name": ww_name if self.current_leg == "windward" else lw_name, "lat": self.target_lat, "lon": self.target_lon},
+                    "windward": {"name": ww_wp["name"], "lat": ww_wp["lat"], "lon": ww_wp["lon"]},
+                    "leeward": {"name": lw_wp["name"], "lat": lw_wp["lat"], "lon": lw_wp["lon"]},
+                    "waypoints": wps,
+                    "active_mark_idx": act_idx,
+                    "active_target": {"name": act_wp["name"], "lat": act_wp["lat"], "lon": act_wp["lon"]},
+                    "total_nm": round(course_nm, 2),
                     "leg": self.current_leg,
                 },
+                "debrief": self.get_debrief(),
                 "fleet": [
                     {
                         "mmsi": b.mmsi,
@@ -1519,6 +2138,34 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, sim_instance.get_replay_status(), head_only=head_only)
             return
 
+        if clean_path == "/api/buoys":
+            with sim_instance.lock:
+                vid = sim_instance.venue_id
+            self._send_json(200, {
+                "venue": vid,
+                "buoys": GOVERNMENT_BUOYS.get(vid, []),
+                "presets": COURSE_PRESETS.get(vid, {}),
+            }, head_only=head_only)
+            return
+
+        if clean_path == "/api/debrief":
+            self._send_json(200, sim_instance.get_debrief() if sim_instance else {}, head_only=head_only)
+            return
+
+        if clean_path in ("/api/export.gpx", "/api/track.gpx"):
+            xml_str = sim_instance.export_gpx_xml() if sim_instance else ""
+            self._send_bytes(
+                200,
+                "application/gpx+xml; charset=utf-8",
+                xml_str.encode("utf-8"),
+                head_only=head_only,
+                extra_headers={
+                    "Content-Disposition": 'attachment; filename="sailsight-track.gpx"',
+                    "Cache-Control": "no-store",
+                },
+            )
+            return
+
         if clean_path == "/api/chart_wms":
             raw_bbox = qs.get("bbox", ["-7880136,5242310,-7876247,5246199"])[0]
             norm_bbox = _normalize_bbox(raw_bbox)
@@ -1788,9 +2435,99 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         if clean_path == "/api/course":
             try:
                 data = json.loads(body) if body else {}
+                if "waypoints" in data and isinstance(data["waypoints"], list):
+                    wps = sim_instance.set_course_waypoints(
+                        data["waypoints"],
+                        active_idx=data.get("active_mark_idx", 0),
+                        preset_name=data.get("preset", "custom"),
+                    )
+                    cobj = sim_instance.get_state_json().get("course", {}) if sim_instance else {}
+                    self._send_json(200, {"ok": True, "status": "ok", "waypoints": wps, "active_mark_idx": sim_instance.active_mark_idx, "course": cobj})
+                    return
+                if "preset" in data and sim_instance:
+                    vid = sim_instance.venue_id
+                    preset_id = str(data["preset"])
+                    preset_obj = COURSE_PRESETS.get(vid, {}).get(preset_id)
+                    if not preset_obj:
+                        raise ValueError(f"unknown course preset: {preset_id}")
+                    wps = sim_instance.set_course_waypoints(preset_obj["waypoints"], active_idx=0, preset_name=preset_id)
+                    cobj = sim_instance.get_state_json().get("course", {})
+                    self._send_json(200, {"ok": True, "status": "ok", "preset": preset_id, "waypoints": wps, "active_mark_idx": 0, "course": cobj})
+                    return
+                if "step" in data and sim_instance:
+                    idx = sim_instance.step_course_mark(int(data["step"]))
+                    cobj = sim_instance.get_state_json().get("course", {})
+                    self._send_json(200, {"ok": True, "status": "ok", "active_mark_idx": idx, "course": cobj})
+                    return
                 leg = str(data.get("leg", "toggle"))
                 active_leg = sim_instance.set_active_leg(leg) if sim_instance else "windward"
-                self._send_json(200, {"status": "ok", "leg": active_leg})
+                cobj = sim_instance.get_state_json().get("course", {}) if sim_instance else {}
+                self._send_json(200, {"ok": True, "status": "ok", "leg": active_leg, "active_mark_idx": sim_instance.active_mark_idx if sim_instance else 0, "course": cobj})
+                return
+            except Exception as e:
+                self._send_json(400, {"error": str(e)})
+                return
+
+        if clean_path == "/api/polars":
+            try:
+                data = json.loads(body) if body else {}
+                tbl = sim_instance.set_polar_config(
+                    preset=data.get("preset"),
+                    csv_text=data.get("csv"),
+                    boat_class=data.get("boat_class"),
+                )
+                pobj = sim_instance.get_state_json().get("polars", {}) if sim_instance else {}
+                self._send_json(200, {"ok": True, "status": "ok", "boat_class": tbl["boat_class"], "custom": bool(tbl.get("custom")), "polars": pobj})
+                return
+            except Exception as e:
+                self._send_json(400, {"error": str(e)})
+                return
+
+        if clean_path == "/api/scratch_sheet":
+            try:
+                data = json.loads(body) if body else {}
+                csv_text = data.get("csv") or ""
+                replace = bool(data.get("replace", False))
+                imported = sim_instance.import_scratch_sheet(csv_text, replace=replace)
+                self._send_json(200, {"ok": True, "status": "ok", "imported": imported})
+                return
+            except Exception as e:
+                self._send_json(400, {"error": str(e)})
+                return
+
+        if clean_path == "/api/ingest_signalk":
+            try:
+                count = 0
+                stripped = body.strip()
+                if stripped:
+                    try:
+                        parsed = json.loads(stripped)
+                        items = parsed if isinstance(parsed, list) else [parsed]
+                        for item in items:
+                            if sim_instance and sim_instance.ingest_signalk_delta(item):
+                                count += 1
+                    except json.JSONDecodeError:
+                        for raw in stripped.splitlines():
+                            raw = raw.strip()
+                            if raw and sim_instance and sim_instance.ingest_signalk_delta(json.loads(raw)):
+                                count += 1
+                self._send_json(200, {"ok": True, "status": "ok", "ingested": count})
+                return
+            except Exception as e:
+                self._send_json(400, {"error": str(e)})
+                return
+
+        if clean_path == "/api/debrief":
+            try:
+                data = json.loads(body) if body else {}
+                if data.get("action") == "reset" and sim_instance:
+                    sim_instance.reset_debrief()
+                deb = sim_instance.get_debrief() if sim_instance else {}
+                out = dict(deb)
+                out["ok"] = True
+                out["status"] = "ok"
+                out["debrief"] = deb
+                self._send_json(200, out)
                 return
             except Exception as e:
                 self._send_json(400, {"error": str(e)})
@@ -1863,6 +2600,92 @@ def run_tcp_client(decoder, host, port):
         time.sleep(3.0)
 
 
+def run_signalk_client(sim, host, port):
+    print(f" [Signal K Ingestion] Connecting to {host}:{port}...")
+    while True:
+        s = None
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.settimeout(10.0)
+            s.connect((host, port))
+            req = (
+                f"GET /signalk/v1/stream?subscribe=all HTTP/1.1\r\n"
+                f"Host: {host}:{port}\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                "Sec-WebSocket-Version: 13\r\n\r\n"
+            ).encode("ascii")
+            s.sendall(req)
+            s.settimeout(30.0)
+            buf = bytearray()
+            ws_mode = None
+            while True:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                buf.extend(chunk)
+                if ws_mode is None:
+                    stripped = bytes(buf).lstrip()
+                    if stripped.startswith(b"{"):
+                        ws_mode = False
+                    elif b"\r\n\r\n" in buf:
+                        idx = buf.find(b"\r\n\r\n") + 4
+                        del buf[:idx]
+                        ws_mode = True
+                    else:
+                        continue
+                if not ws_mode:
+                    while b"\n" in buf:
+                        ln, _, rest = buf.partition(b"\n")
+                        buf = bytearray(rest)
+                        txt = ln.decode("utf-8", errors="ignore").strip()
+                        if txt.startswith("{"):
+                            try:
+                                sim.ingest_signalk_delta(json.loads(txt))
+                            except Exception:
+                                pass
+                else:
+                    while len(buf) >= 2:
+                        opcode = buf[0] & 0x0F
+                        plen = buf[1] & 0x7F
+                        hdr = 2
+                        if plen == 126:
+                            if len(buf) < 4:
+                                break
+                            plen = (buf[2] << 8) | buf[3]
+                            hdr = 4
+                        elif plen == 127:
+                            if len(buf) < 10:
+                                break
+                            plen = int.from_bytes(buf[2:10], "big")
+                            hdr = 10
+                        if len(buf) < hdr + plen:
+                            break
+                        payload = bytes(buf[hdr:hdr + plen])
+                        del buf[:hdr + plen]
+                        if opcode == 0x8:
+                            raise ConnectionError("closed")
+                        if opcode == 0x9:
+                            mask = b"\x37\xfa\x21\x3d"
+                            masked = bytes(b ^ mask[i & 3] for i, b in enumerate(payload[:125]))
+                            s.sendall(bytes([0x8A, 0x80 | len(masked)]) + mask + masked)
+                        elif opcode in (0x0, 0x1) and payload:
+                            try:
+                                sim.ingest_signalk_delta(json.loads(payload.decode("utf-8", errors="ignore")))
+                            except Exception:
+                                pass
+        except Exception:
+            pass
+        finally:
+            if s is not None:
+                try:
+                    s.close()
+                except Exception:
+                    pass
+        time.sleep(3.0)
+
+
 def run_tcp_server(sim, port):
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -1903,6 +2726,7 @@ def main():
     parser.add_argument("--web", type=int, default=8088, help="Web dashboard port (default 8088)")
     parser.add_argument("--ais-in-tcp", type=str, default=None, help="Connect to external AIS NMEA TCP feed (HOST:PORT)")
     parser.add_argument("--ais-in-udp", type=int, default=None, help="Listen for incoming AIS NMEA UDP datagrams on PORT")
+    parser.add_argument("--signalk-in", type=str, default=None, help="Connect to Signal K WebSocket/TCP stream (HOST:PORT)")
     args = parser.parse_args()
 
     initial_venue = args.venue or SERVER_CONFIG.get("venue", "manchester")
@@ -1923,6 +2747,14 @@ def main():
             t_tcp_in.start()
         except Exception as e:
             print(f"Invalid --ais-in-tcp format (expected HOST:PORT): {e}")
+
+    if args.signalk_in:
+        try:
+            h, p = args.signalk_in.split(":")
+            t_sk_in = threading.Thread(target=run_signalk_client, args=(sim_instance, h, int(p)), daemon=True)
+            t_sk_in.start()
+        except Exception as e:
+            print(f"Invalid --signalk-in format (expected HOST:PORT): {e}")
 
     # Start TCP server
     t_tcp = threading.Thread(target=run_tcp_server, args=(sim_instance, args.port), daemon=True)

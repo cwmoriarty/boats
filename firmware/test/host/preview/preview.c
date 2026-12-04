@@ -18,6 +18,8 @@
 #include "map_store.h"
 #include "map_tiles.h"
 #include "nmea_client.h"
+#include "race.h"
+#include "race_mgr.h"
 #include "settings.h"
 #include "tide.h"
 #include "ui.h"
@@ -81,6 +83,33 @@ static float tide_height(time_t t)
 }
 
 bool clock_is_set(void) { return true; }
+
+static race_session_t s_preview_race;
+static bool s_preview_race_init;
+bool race_mgr_get_snapshot(race_session_t *out)
+{
+    if (!s_preview_race_init) {
+        race_init(&s_preview_race);
+        s_preview_race_init = true;
+    }
+    if (!out) return false;
+    *out = s_preview_race;
+    return true;
+}
+void race_mgr_get_debrief(race_debrief_t *out) { if (out) memset(out, 0, sizeof(*out)); }
+void race_mgr_start_countdown(int seconds) { race_start_countdown(&s_preview_race, seconds, esp_timer_get_time()); }
+void race_mgr_sync_countdown(int round_to_min) { race_sync_countdown(&s_preview_race, round_to_min, esp_timer_get_time()); }
+void race_mgr_stop(void) { race_cancel_countdown(&s_preview_race); s_preview_race.state = RACE_STATE_IDLE; }
+bool race_mgr_ping_line(const char *end, double lat, double lon, bool use_own_pos)
+{
+    (void)end; (void)lat; (void)lon; (void)use_own_pos;
+    return false;
+}
+int race_mgr_step_mark(int delta)
+{
+    race_step_mark(&s_preview_race, delta);
+    return s_preview_race.course.active_mark_idx;
+}
 
 // Simulated weather: set_weather() picks a scenario.
 static weather_data_t s_wx;

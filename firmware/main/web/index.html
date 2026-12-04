@@ -70,7 +70,7 @@
     margin-bottom: 16px;
   }
   label { display: block; margin: 12px 0 4px; color: var(--muted); font-size: 13px; font-weight: 500; }
-  input, select {
+  input, select, textarea {
     width: 100%;
     min-block-size: var(--target-size);
     padding: 8px 12px;
@@ -78,15 +78,16 @@
     border: 1px solid var(--border-strong);
     background: var(--surface-raised);
     color: var(--fg);
-    font-size: 15px;
+    font: inherit;
+    font-size: max(1rem, 1em);
   }
-  input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {
+  input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
   .row { display: flex; gap: 12px; flex-wrap: wrap; }
   .row > div { flex: 1 1 140px; min-inline-size: 0; }
-  button {
+  button, a.btn-link {
     margin-top: 16px;
     min-block-size: var(--target-size);
     padding: 8px 16px;
@@ -97,9 +98,25 @@
     font-weight: 600;
     font-size: 14px;
     cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     transition: background-color 0.14s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  button:hover:not(:disabled) { background: var(--accent-hover); }
+  button:hover:not(:disabled), a.btn-link:hover { background: var(--accent-hover); }
+  button.secondary, a.btn-link.secondary {
+    background: var(--surface-raised);
+    color: var(--fg);
+    border: 1px solid var(--border-strong);
+    font-weight: 500;
+  }
+  button.secondary:hover:not(:disabled), a.btn-link.secondary:hover {
+    background: var(--card);
+  }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .btn-row button, .btn-row a.btn-link { margin-top: 0; }
+  hr.sep { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
   button:disabled { opacity: 0.5; cursor: default; }
   progress { width: 100%; height: 8px; margin-top: 8px; border-radius: 4px; }
   .msg { margin-top: 8px; font-size: 14px; min-height: 1.2em; }
@@ -157,16 +174,35 @@
     <h2>AIS data server</h2>
     <label class="check"><input id="net_enabled" type="checkbox"> Use this network feed</label>
     <div class="row">
-      <div><label for="ais_host">Host name or IP</label><input id="ais_host" placeholder="192.168.1.50"></div>
-      <div style="flex:0 1 120px"><label for="ais_port">TCP port</label><input id="ais_port" type="number" min="1" max="65535"></div>
+      <div style="flex:1 1 180px">
+        <label for="net_proto">Protocol</label>
+        <select id="net_proto" onchange="protoChanged()">
+          <option value="tcp">TCP client (NMEA 0183)</option>
+          <option value="udp">UDP listener (NMEA 0183)</option>
+          <option value="signalk">Signal K stream (WebSocket / JSON)</option>
+        </select>
+      </div>
+      <div style="flex:2 1 200px">
+        <label id="ais_host_lbl" for="ais_host">Host name or IP</label>
+        <input id="ais_host" placeholder="192.168.1.50" autocorrect="off" autocapitalize="none" spellcheck="false">
+      </div>
+      <div style="flex:0 1 120px">
+        <label id="ais_port_lbl" for="ais_port">TCP port</label>
+        <input id="ais_port" type="number" min="1" max="65535" placeholder="10110">
+      </div>
     </div>
-    <div class="hint">NMEA 0183 over TCP (AIS, GPS RMC, wind MWV/MWD, and water speed VHW). Timestamped lines are fine; unsupported messages are ignored.</div>
-    <button onclick="saveConfig(['net_enabled','ais_host','ais_port'], 'ais_msg')">Save</button>
+    <div class="hint" id="ais_proto_hint">NMEA 0183 over TCP (AIS, GPS RMC, wind MWV/MWD, and water speed VHW). Timestamped lines are fine; unsupported messages are ignored.</div>
+    <button type="button" onclick="saveConfig(['net_enabled','net_proto','ais_host','ais_port'], 'ais_msg')">Save</button>
     <div class="msg" id="ais_msg"></div>
   </section>
 
   <section>
     <h2>Sailing race</h2>
+    <div class="btn-row" style="margin-top:4px; margin-bottom:8px;">
+      <a class="btn-link" href="/phone" target="_blank" rel="noopener">Open Rail HUD companion (/phone)</a>
+      <a class="btn-link secondary" href="/api/export.gpx" download="sailsight-track.gpx">Download GPX track</a>
+    </div>
+    <div class="hint">Open <code>/phone</code> on crew phones connected to this display's Wi-Fi for live tactical start bias, laylines, polar targets, and PHRF standings.</div>
     <div class="row">
       <div>
         <label for="own_mmsi">Own boat MMSI</label>
@@ -177,9 +213,37 @@
         <input id="own_phrf" type="number" min="-150" max="400" placeholder="108">
       </div>
     </div>
-    <div class="hint">Used by the tactical race engine and companion web app (<code>/api/race</code>) to score live PHRF Time-on-Distance standings against nearby AIS vessels. Leave MMSI at 0 if your boat only sends <code>!AIVDO</code> or <code>$GPRMC</code>.</div>
-    <button onclick="saveConfig(['own_mmsi','own_phrf'], 'race_msg')">Save</button>
+    <div class="hint">Leave MMSI at 0 if your boat only sends <code>!AIVDO</code> or <code>$GPRMC</code>.</div>
+    <button type="button" onclick="saveConfig(['own_mmsi','own_phrf'], 'race_msg')">Save boat rating</button>
     <div class="msg" id="race_msg"></div>
+
+    <hr class="sep">
+    <label for="scratch_file">Scratch sheet (YachtScoring / Clubspot CSV or TSV)</label>
+    <input id="scratch_file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain">
+    <div class="btn-row">
+      <button type="button" class="secondary" onclick="uploadScratchCsv(false)">Import scratch sheet</button>
+      <button type="button" class="secondary" onclick="uploadScratchCsv(true)">Replace fleet entries</button>
+    </div>
+    <div class="hint">Matches entries to AIS vessels by MMSI, boat name, or sail number and saves to the microSD card.</div>
+    <div class="msg" id="scratch_msg"></div>
+
+    <hr class="sep">
+    <label for="polar_file">Custom hull polar table (ORC <code>;</code> or comma CSV)</label>
+    <input id="polar_file" type="file" accept=".csv,.pol,.txt,text/csv,text/plain">
+    <div class="btn-row">
+      <button type="button" class="secondary" onclick="uploadPolarCsv()">Upload polars</button>
+      <button type="button" class="secondary" onclick="resetPolars()">Reset to Sabre 36-2</button>
+    </div>
+    <div class="msg" id="polar_msg"></div>
+
+    <hr class="sep">
+    <label>Course marks and debrief</label>
+    <div class="btn-row">
+      <button type="button" class="secondary" onclick="stepRaceMark(-1)">Previous mark</button>
+      <button type="button" class="secondary" onclick="stepRaceMark(1)">Next mark</button>
+      <button type="button" class="secondary" onclick="resetRaceDebrief()">Reset track debrief</button>
+    </div>
+    <div class="msg" id="course_msg"></div>
   </section>
 
   <section>
@@ -447,11 +511,101 @@ function fillGains() {
   for (const g of SDR_GAINS) sel.add(new Option((g / 10).toFixed(1) + " dB", String(g)));
 }
 
+function protoChanged() {
+  const p = $("net_proto") ? $("net_proto").value : "tcp";
+  if ($("ais_host_lbl")) {
+    $("ais_host_lbl").textContent = p === "udp" ? "Source IP filter (optional)" : (p === "signalk" ? "Signal K host or IP" : "Host name or IP");
+  }
+  if ($("ais_host")) {
+    $("ais_host").placeholder = p === "udp" ? "any sender" : (p === "signalk" ? "192.168.1.50" : "192.168.1.50");
+  }
+  if ($("ais_port_lbl")) {
+    $("ais_port_lbl").textContent = p === "udp" ? "UDP port" : (p === "signalk" ? "Port" : "TCP port");
+  }
+  if ($("ais_port")) {
+    $("ais_port").placeholder = p === "signalk" ? "3000" : "10110";
+  }
+  if ($("ais_proto_hint")) {
+    $("ais_proto_hint").textContent = p === "udp"
+      ? "Listens for broadcast or unicast NMEA 0183 UDP datagrams on this port (works on boat Wi-Fi or the display's own access point). Leave source IP empty to accept any sender."
+      : p === "signalk"
+      ? "Connects to Signal K v1 delta stream (/signalk/v1/stream?subscribe=all over WebSocket, or raw JSON TCP) for GPS, speed, wind, and AIS vessels."
+      : "NMEA 0183 over TCP (AIS, GPS RMC, wind MWV/MWD, and water speed VHW). Timestamped lines are fine; unsupported messages are ignored.";
+  }
+}
+
+async function uploadScratchCsv(replace) {
+  const f = $("scratch_file").files[0];
+  if (!f) return setMsg("scratch_msg", "Choose a CSV or TSV scratch sheet first.", "bad");
+  try {
+    const csv = await f.text();
+    const r = await api("/api/scratch_sheet", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ csv, replace: !!replace })
+    });
+    setMsg("scratch_msg", `Imported ${r.imported ?? 0} scratch-sheet boat(s).`, "ok");
+  } catch (e) { setMsg("scratch_msg", e.message, "bad"); }
+}
+
+async function uploadPolarCsv() {
+  const f = $("polar_file").files[0];
+  if (!f) return setMsg("polar_msg", "Choose a polar CSV or .pol file first.", "bad");
+  try {
+    const csv = await f.text();
+    const boat_class = f.name.replace(/\.(csv|pol|txt)$/i, "").slice(0, 28) || "Custom Polar";
+    const r = await api("/api/polars", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ csv, boat_class })
+    });
+    setMsg("polar_msg", `Loaded polar table (${r.boat_class || boat_class}).`, "ok");
+  } catch (e) { setMsg("polar_msg", e.message, "bad"); }
+}
+
+async function resetPolars() {
+  try {
+    await api("/api/polars", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preset: "reset" })
+    });
+    setMsg("polar_msg", "Reset to default Sabre 36-2 polars.", "ok");
+  } catch (e) { setMsg("polar_msg", e.message, "bad"); }
+}
+
+async function stepRaceMark(delta) {
+  try {
+    const r = await api("/api/course", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ step: delta })
+    });
+    const idx = r.course && typeof r.course.active_mark_idx === "number" ? r.course.active_mark_idx + 1 : "";
+    setMsg("course_msg", idx ? `Active mark set to M${idx}.` : "Updated active mark.", "ok");
+  } catch (e) { setMsg("course_msg", e.message, "bad"); }
+}
+
+async function resetRaceDebrief() {
+  try {
+    await api("/api/debrief", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "reset" })
+    });
+    setMsg("course_msg", "Cleared session track and debrief counters.", "ok");
+  } catch (e) { setMsg("course_msg", e.message, "bad"); }
+}
+
 function showConfig(c) {
   cfg = c;
   for (const k of ["net_enabled", "sdr_enabled", "sdr_bias_tee", "adsb_enabled"]) {
     if (k in c && document.activeElement !== $(k)) $(k).checked = c[k];
   }
+  if ("net_proto" in c && $("net_proto") && document.activeElement !== $("net_proto")) {
+    $("net_proto").value = c.net_proto || "tcp";
+  }
+  protoChanged();
   if ("sdr_gain" in c && document.activeElement !== $("sdr_gain")) $("sdr_gain").value = String(c.sdr_gain);
   if ("sdr_ppm" in c && document.activeElement !== $("sdr_ppm")) $("sdr_ppm").value = c.sdr_ppm;
   if (c.retransmit) showFwd(c.retransmit);

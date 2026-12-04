@@ -892,9 +892,12 @@
       font-size: 0.86rem;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
+    input.form-input, textarea.form-input {
+      font-size: max(1rem, 1em);
+    }
     select.form-input {
       font-family: inherit;
-      font-size: 0.79rem;
+      font-size: 0.84rem;
       padding-inline: 8px 22px;
     }
 
@@ -1085,6 +1088,33 @@
     .opt-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
     .opt-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 
+    strong, b { font-weight: 600; }
+    h1, h2, h3 { text-wrap: balance; }
+    p { text-wrap: pretty; }
+
+    dialog:modal {
+      overscroll-behavior: contain;
+    }
+    dialog::backdrop {
+      background: rgba(0, 0, 0, 0.62);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+    dialog.marine-dialog {
+      background: var(--surface);
+      color: var(--fg);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 16px;
+      width: min(92vw, 440px);
+      margin: auto;
+    }
+    dialog.marine-dialog[open] {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
     @media (max-width: 380px) {
       .opt-grid-3 { grid-template-columns: 1fr; }
     }
@@ -1115,7 +1145,10 @@
     </div>
   </header>
 
-  <div id="stale-banner" class="stale-banner" role="alert">Telemetry feed disconnected — showing last known fleet positions</div>
+  <div id="stale-banner" class="stale-banner" role="alert">
+    <span>ESP32 link lost — holding last course and fleet</span>
+    <button type="button" class="marine-pill is-on" style="margin-left:8px; min-block-size:32px; padding:2px 10px;" onclick="failoverToLocalBackup()">Switch to Phone GPS</button>
+  </div>
 
   <main class="app-main">
     <div id="cockpit-workspace" class="cockpit-workspace split-active">
@@ -1323,6 +1356,8 @@
             </button>
             <button type="button" class="ctrl-btn" style="flex:0 0 44px;" onclick="zoomChart(0.8)" aria-label="Zoom in">+</button>
             <button type="button" class="ctrl-btn" style="flex:0 0 44px;" onclick="zoomChart(1.25)" aria-label="Zoom out">-</button>
+            <button type="button" class="ctrl-btn" onclick="stepCourseLeg(-1)" aria-label="Previous leg">Prev leg</button>
+            <button type="button" class="ctrl-btn" onclick="stepCourseLeg(1)" aria-label="Next leg">Next leg</button>
             <button type="button" class="ctrl-btn" onclick="resetChart()">Reset</button>
           </div>
         </div>
@@ -1334,9 +1369,55 @@
       <div class="tile">
         <div class="tile-header">
           <h2 class="tile-lbl">Fleet scratch sheet</h2>
-          <span class="tile-badge badge-accent">PHRF-NE ToD</span>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <button type="button" class="marine-pill" onclick="openScratchDialog()">Import CSV</button>
+            <span class="tile-badge badge-accent">PHRF ToD</span>
+          </div>
         </div>
         <div id="fleet-list" class="table-wrapper" tabindex="0" role="region" aria-label="Fleet standings table"></div>
+      </div>
+
+      <div class="tile">
+        <div class="tile-header">
+          <h2 class="tile-lbl">Post-race debrief and GPX</h2>
+          <span id="debrief-samples-badge" class="tile-badge badge-muted">0 fixes</span>
+        </div>
+        <div class="marine-grid" style="margin-bottom:12px;">
+          <div class="grid-cell">
+            <div class="grid-lbl">Distance</div>
+            <div id="db-dist" class="grid-val">0.00</div>
+            <div class="grid-sub">nm sailed</div>
+          </div>
+          <div class="grid-cell">
+            <div class="grid-lbl">Maneuvers</div>
+            <div id="db-tacks" class="grid-val">0 / 0</div>
+            <div class="grid-sub">tacks / gybes</div>
+          </div>
+          <div class="grid-cell">
+            <div class="grid-lbl">Duration</div>
+            <div id="db-dur" class="grid-val">00:00</div>
+            <div class="grid-sub">mm:ss</div>
+          </div>
+          <div class="grid-cell">
+            <div class="grid-lbl">Avg SOG</div>
+            <div id="db-avg-sog" class="grid-val">0.0</div>
+            <div id="db-max-sog" class="grid-sub">max 0.0 kn</div>
+          </div>
+          <div class="grid-cell">
+            <div class="grid-lbl">Avg VMC</div>
+            <div id="db-avg-vmc" class="grid-val green">0.0</div>
+            <div class="grid-sub">kn to mark</div>
+          </div>
+          <div class="grid-cell">
+            <div class="grid-lbl">Polar pace</div>
+            <div id="db-avg-pol" class="grid-val pos">100%</div>
+            <div class="grid-sub">avg target</div>
+          </div>
+        </div>
+        <div class="opt-grid-2">
+          <button type="button" class="marine-btn primary" onclick="exportSessionGpx()">Export GPX track</button>
+          <button type="button" class="marine-btn" onclick="resetSessionDebrief()">Reset track</button>
+        </div>
       </div>
     </section>
 
@@ -1634,13 +1715,18 @@
           <input id="inp-server-url" type="url" class="form-input" placeholder="http://192.168.4.1">
         </div>
 
-        <div class="form-group" style="margin-bottom:0;">
+        <div class="form-group" style="margin-bottom:12px;">
           <label class="form-lbl" for="inp-server-pass">ESP32 admin password</label>
           <span id="srv-pass-hint" class="form-hint">Optional HTTP Basic Auth password when connecting to a protected ESP32 display</span>
           <div style="display:flex; gap:8px;">
             <input id="inp-server-pass" type="password" class="form-input" aria-describedby="srv-pass-hint" autocomplete="current-password" placeholder="Leave blank if open">
             <button type="button" class="marine-btn primary" style="flex-shrink:0;" onclick="saveServerUrl()">Connect</button>
           </div>
+        </div>
+
+        <div class="opt-grid-2">
+          <button type="button" class="marine-btn" onclick="failoverToLocalBackup()">Restore cached race</button>
+          <button type="button" class="marine-btn" onclick="downloadStandaloneHtml()">Save offline HTML</button>
         </div>
       </div>
 
@@ -1676,8 +1762,49 @@
 
       <div class="tile">
         <div class="tile-header">
+          <h2 class="tile-lbl">Course and government buoys</h2>
+          <span id="course-summary-badge" class="tile-badge badge-accent">2 marks</span>
+        </div>
+        <div class="form-group">
+          <label class="form-lbl" for="sel-course-preset">Course preset</label>
+          <select id="sel-course-preset" class="form-input" onchange="applyCoursePreset(this.value)">
+            <option value="windward_leeward">Windward-Leeward (2 marks)</option>
+            <option value="gov_triangle">Government Triangle (3 buoys)</option>
+            <option value="around_islands">Around the Islands (4 buoys)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-lbl" for="sel-gov-buoy">Append NOAA government buoy</label>
+          <div style="display:flex; gap:8px;">
+            <select id="sel-gov-buoy" class="form-input" style="flex:1;"></select>
+            <button type="button" class="marine-btn" style="flex-shrink:0;" onclick="appendSelectedGovBuoy()">Add mark</button>
+          </div>
+        </div>
+        <div id="course-waypoints-summary" style="font-size:0.76rem; color:var(--fg-muted); margin-bottom:10px; line-height:1.45;"></div>
+        <div class="opt-grid-2">
+          <button type="button" class="marine-btn" onclick="stepCourseLeg(-1)">Previous leg</button>
+          <button type="button" class="marine-btn" onclick="stepCourseLeg(1)">Next leg</button>
+        </div>
+      </div>
+
+      <div class="tile">
+        <div class="tile-header">
+          <h2 class="tile-lbl">Hull polar targets</h2>
+          <span id="polar-class-badge" class="tile-badge badge-accent">Sabre 36-2</span>
+        </div>
+        <div class="opt-grid-3" style="margin-bottom:8px;">
+          <button type="button" id="btn-pol-sabre36" class="marine-btn active-opt" onclick="selectPolarPreset('sabre36')">Sabre 36-2</button>
+          <button type="button" id="btn-pol-j105" class="marine-btn" onclick="selectPolarPreset('j105')">J/105</button>
+          <button type="button" id="btn-pol-tp52" class="marine-btn" onclick="selectPolarPreset('tp52')">TP52</button>
+        </div>
+        <button type="button" class="marine-btn" style="width:100%;" onclick="openPolarDialog()">Import custom ORC / CSV polars</button>
+      </div>
+
+      <div class="tile">
+        <div class="tile-header">
           <h2 class="tile-lbl">Manage fleet</h2>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="marine-pill" onclick="openScratchDialog()">Import CSV</button>
             <button type="button" class="marine-pill" onclick="resetFleetDefaults()">Reset defaults</button>
             <button type="button" class="marine-pill is-on" onclick="toggleAddBoatForm()">Add boat</button>
           </div>
@@ -1762,6 +1889,58 @@
       <span>Settings</span>
     </button>
   </nav>
+
+  <dialog id="dlg-import-scratch" class="marine-dialog" closedby="any" aria-labelledby="dlg-scratch-title">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <h1 id="dlg-scratch-title" style="font-size:0.96rem; font-weight:600; margin:0;">Import scratch sheet</h1>
+      <button type="button" class="marine-pill" onclick="document.getElementById('dlg-import-scratch').close()">Close</button>
+    </div>
+    <p style="font-size:0.76rem; color:var(--fg-muted); margin:0; line-height:1.45;">
+      Upload or paste YachtScoring, Clubspot, or CSV rows (Boat, Sail #, Model, PHRF, optional MMSI). Boats without MMSIs auto-adopt live AIS targets by name or sail number.
+    </p>
+    <div>
+      <label class="form-lbl" for="inp-scratch-file">CSV or TSV file</label>
+      <input id="inp-scratch-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" class="form-input" onchange="onScratchFilePicked(event)">
+    </div>
+    <div>
+      <label class="form-lbl" for="inp-scratch-text">Scratch-sheet rows</label>
+      <textarea id="inp-scratch-text" rows="5" class="form-input" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="Boat Name,Sail Number,Boat Type,PHRF&#10;Osprey,USA 32767,C&C 44,69&#10;Valkyrie,USA 412,J/105,90"></textarea>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <input type="checkbox" id="chk-scratch-replace" style="accent-color:var(--accent); width:18px; height:18px;">
+      <label for="chk-scratch-replace" style="font-size:0.78rem; color:var(--fg);">Replace existing competitors</label>
+    </div>
+    <div class="opt-grid-2">
+      <button type="button" class="marine-btn primary" onclick="applyScratchCsvImport()">Import fleet</button>
+      <button type="button" class="marine-btn" onclick="document.getElementById('dlg-import-scratch').close()">Cancel</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-import-polar" class="marine-dialog" closedby="any" aria-labelledby="dlg-polar-title">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <h1 id="dlg-polar-title" style="font-size:0.96rem; font-weight:600; margin:0;">Import hull polars</h1>
+      <button type="button" class="marine-pill" onclick="document.getElementById('dlg-import-polar').close()">Close</button>
+    </div>
+    <p style="font-size:0.76rem; color:var(--fg-muted); margin:0; line-height:1.45;">
+      Upload or paste an ORC semicolon (`twa/tws;6;8;10;12;14;16;20`) or comma-separated polar speed table in knots.
+    </p>
+    <div>
+      <label class="form-lbl" for="inp-polar-class">Boat class name</label>
+      <input id="inp-polar-class" type="text" class="form-input" placeholder="J/105 Custom">
+    </div>
+    <div>
+      <label class="form-lbl" for="inp-polar-file">Polar file (.pol, .csv, .txt)</label>
+      <input id="inp-polar-file" type="file" accept=".pol,.csv,.tsv,.txt,text/csv,text/plain" class="form-input" onchange="onPolarFilePicked(event)">
+    </div>
+    <div>
+      <label class="form-lbl" for="inp-polar-text">ORC or CSV polar table</label>
+      <textarea id="inp-polar-text" rows="5" class="form-input" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="twa/tws;6;8;10;12;14;16;20&#10;40;4.9;5.8;6.3;6.6;6.8;6.9;7.0&#10;52;5.5;6.5;7.0;7.3;7.5;7.7;7.9&#10;90;6.0;7.1;7.8;8.3;8.8;9.3;10.1&#10;150;4.2;5.4;6.5;7.4;8.3;9.2;11.0"></textarea>
+    </div>
+    <div class="opt-grid-2">
+      <button type="button" class="marine-btn primary" onclick="applyPolarCsvImport()">Apply polars</button>
+      <button type="button" class="marine-btn" onclick="document.getElementById('dlg-import-polar').close()">Cancel</button>
+    </div>
+  </dialog>
 
   <script>
     const MS = window.MarineShared;
@@ -2118,6 +2297,13 @@
     }
 
     function toggleCourseLeg() {
+      const wps = state.course && Array.isArray(state.course.waypoints) ? state.course.waypoints : [];
+      if (wps.length >= 2) {
+        const curIdx = Number(state.course.active_mark_idx) || 0;
+        const delta = curIdx + 1 < wps.length ? 1 : -curIdx;
+        stepCourseLeg(delta);
+        return;
+      }
       if (!state.course) state.course = {};
       const vMarks = (MS.REGATTA_VENUES[currentVenue] || MS.REGATTA_VENUES.manchester).marks;
       const nextLeg = (state.course.leg === 'leeward') ? 'windward' : 'leeward';
@@ -2130,17 +2316,387 @@
         if (((b.leg_idx || 0) % 2 === 0) !== wantEven) b.leg_idx = (b.leg_idx || 0) + 1;
       }
 
-      if (!isExternalHardwareServer()) {
-        fetch(`${serverBase}/api/course`, {
-          method: 'POST',
-          headers: apiHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ leg: nextLeg })
-        }).catch(() => {});
-      }
+      fetch(`${serverBase}/api/course`, {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ leg: nextLeg })
+      }).catch(() => {});
 
       updateHUD();
       markChartDirty();
       showToast(`Active leg: ${nextLeg === 'windward' ? 'Windward' : 'Leeward'}`);
+    }
+
+    function populateGovBuoys() {
+      const sel = document.getElementById('sel-gov-buoy');
+      if (!sel) return;
+      const buoys = (MS.GOVERNMENT_BUOYS && MS.GOVERNMENT_BUOYS[currentVenue]) || [];
+      sel.innerHTML = '';
+      buoys.forEach((b, i) => {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = b.name;
+        sel.appendChild(opt);
+      });
+    }
+
+    function renderCourseSummary() {
+      const c = state.course || {};
+      const wps = Array.isArray(c.waypoints) && c.waypoints.length
+        ? c.waypoints
+        : [c.windward, c.leeward].filter(Boolean);
+      const actIdx = Math.max(0, Math.min(wps.length - 1, Number(c.active_mark_idx) || 0));
+      setTextIfChanged('course-summary-badge', `${wps.length} mark${wps.length === 1 ? '' : 's'}${c.total_nm ? ` · ${Number(c.total_nm).toFixed(2)} nm` : ''}`);
+      const summaryEl = document.getElementById('course-waypoints-summary');
+      if (summaryEl) {
+        summaryEl.textContent = wps.map((wp, i) => `${i === actIdx ? '[' : ''}M${i + 1} ${wp.name || 'Mark'}${i === actIdx ? ']' : ''}`).join('  ->  ');
+      }
+      const presetSel = document.getElementById('sel-course-preset');
+      if (presetSel && c.preset && [...presetSel.options].some(o => o.value === c.preset)) {
+        presetSel.value = c.preset;
+      }
+    }
+
+    function pushCourseWaypoints(wps, activeIdx, presetId) {
+      if (!Array.isArray(wps) || !wps.length) return;
+      const idx = Math.max(0, Math.min(wps.length - 1, Number(activeIdx) || 0));
+      if (!state.course) state.course = {};
+      state.course.waypoints = wps.map((w, i) => ({ name: w.name || `M${i + 1}`, lat: Number(w.lat), lon: Number(w.lon) }));
+      state.course.active_mark_idx = idx;
+      state.course.active_target = state.course.waypoints[idx];
+      state.course.windward = state.course.waypoints[0];
+      state.course.leeward = state.course.waypoints[state.course.waypoints.length - 1];
+      state.course.preset = presetId || 'custom';
+      for (const b of state.fleet) b.leg_idx = idx;
+      try { localStorage.setItem(`myc_course_${currentVenue}`, JSON.stringify(state.course)); } catch (e) {}
+
+      fetch(`${serverBase}/api/course`, {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ waypoints: state.course.waypoints, active_mark_idx: idx, preset: presetId || 'custom' })
+      }).catch(() => {});
+
+      renderCourseSummary();
+      updateHUD();
+      markChartDirty();
+    }
+
+    function applyCoursePreset(presetId) {
+      const presets = (MS.COURSE_PRESETS && MS.COURSE_PRESETS[currentVenue]) || {};
+      const p = presets[presetId];
+      if (!p) return;
+      pushCourseWaypoints(p.waypoints, 0, presetId);
+      showToast(`Course: ${p.label}`);
+    }
+
+    function appendSelectedGovBuoy() {
+      const sel = document.getElementById('sel-gov-buoy');
+      const buoys = (MS.GOVERNMENT_BUOYS && MS.GOVERNMENT_BUOYS[currentVenue]) || [];
+      const b = sel ? buoys[Number(sel.value)] : null;
+      if (!b) return;
+      const cur = (state.course && Array.isArray(state.course.waypoints) && state.course.waypoints.length)
+        ? [...state.course.waypoints]
+        : [state.course.windward, state.course.leeward].filter(Boolean);
+      if (cur.length >= 8) {
+        showToast('Maximum 8 course marks');
+        return;
+      }
+      cur.push({ name: b.name, lat: b.lat, lon: b.lon });
+      pushCourseWaypoints(cur, state.course.active_mark_idx || 0, 'custom');
+      showToast(`Added ${b.name} as M${cur.length}`);
+    }
+
+    function stepCourseLeg(delta) {
+      const c = state.course || {};
+      const wps = Array.isArray(c.waypoints) && c.waypoints.length
+        ? c.waypoints
+        : [c.windward, c.leeward].filter(Boolean);
+      if (!wps.length) return;
+      const curIdx = Number(c.active_mark_idx) || 0;
+      const nextIdx = Math.max(0, Math.min(wps.length - 1, curIdx + Number(delta)));
+      state.course.waypoints = wps;
+      state.course.active_mark_idx = nextIdx;
+      state.course.active_target = wps[nextIdx];
+      state.course.leg = (nextIdx % 2 === 0) ? 'windward' : 'leeward';
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      if (own) own.leg_idx = nextIdx;
+
+      fetch(`${serverBase}/api/course`, {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ step: Number(delta) })
+      }).catch(() => {});
+
+      renderCourseSummary();
+      updateHUD();
+      markChartDirty();
+      showToast(`Active leg: M${nextIdx + 1} ${wps[nextIdx].name || 'Mark'}`);
+    }
+
+    function updatePolarUI(presetKey, className) {
+      ['sabre36', 'j105', 'tp52'].forEach(k => {
+        const btn = document.getElementById(`btn-pol-${k}`);
+        if (btn) btn.classList.toggle('active-opt', presetKey === k);
+      });
+      setTextIfChanged('polar-class-badge', className || 'Sabre 36-2');
+    }
+
+    function selectPolarPreset(presetKey) {
+      const tbl = MS.POLAR_PRESETS && MS.POLAR_PRESETS[presetKey];
+      if (!tbl) return;
+      state._polarTable = Object.assign({}, tbl, { custom: presetKey !== 'sabre36' });
+      try { localStorage.setItem('sailsight_polar_tbl', JSON.stringify(state._polarTable)); } catch (e) {}
+      updatePolarUI(presetKey, tbl.boat_class);
+
+      fetch(`${serverBase}/api/polars`, {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ preset: presetKey })
+      }).catch(() => {});
+
+      if (!appConfig.flags.polars) toggleFlag('polars', true);
+      updateHUD();
+      markChartDirty();
+      showToast(`Polars: ${tbl.boat_class}`);
+    }
+
+    function openPolarDialog() {
+      const dlg = document.getElementById('dlg-import-polar');
+      if (dlg && dlg.showModal) dlg.showModal();
+    }
+
+    function onPolarFilePicked(ev) {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const clsInp = document.getElementById('inp-polar-class');
+      if (clsInp && !clsInp.value.trim()) {
+        clsInp.value = file.name.replace(/\.[^.]+$/, '').slice(0, 24);
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const ta = document.getElementById('inp-polar-text');
+        if (ta) ta.value = String(reader.result || '');
+      };
+      reader.readAsText(file);
+    }
+
+    function applyPolarCsvImport() {
+      const csvText = (document.getElementById('inp-polar-text') || {}).value || '';
+      const boatClass = ((document.getElementById('inp-polar-class') || {}).value || '').trim() || 'Custom Polar';
+      try {
+        const tbl = MS.parsePolarCsv(csvText, boatClass);
+        state._polarTable = tbl;
+        try { localStorage.setItem('sailsight_polar_tbl', JSON.stringify(tbl)); } catch (e) {}
+        updatePolarUI('custom', tbl.boat_class);
+        fetch(`${serverBase}/api/polars`, {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ csv: csvText, boat_class: tbl.boat_class })
+        }).catch(() => {});
+        const dlg = document.getElementById('dlg-import-polar');
+        if (dlg) dlg.close();
+        if (!appConfig.flags.polars) toggleFlag('polars', true);
+        updateHUD();
+        markChartDirty();
+        showToast(`Loaded ${tbl.boat_class} polars (${tbl.twa.length}x${tbl.tws.length})`);
+      } catch (err) {
+        showToast(err.message || 'Invalid polar CSV');
+      }
+    }
+
+    function openScratchDialog() {
+      const dlg = document.getElementById('dlg-import-scratch');
+      if (dlg && dlg.showModal) dlg.showModal();
+    }
+
+    function onScratchFilePicked(ev) {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const ta = document.getElementById('inp-scratch-text');
+        if (ta) ta.value = String(reader.result || '');
+      };
+      reader.readAsText(file);
+    }
+
+    function applyScratchCsvImport() {
+      const csvText = (document.getElementById('inp-scratch-text') || {}).value || '';
+      const replace = !!(document.getElementById('chk-scratch-replace') || {}).checked;
+      const entries = MS.parseScratchSheetCsv(csvText);
+      if (!entries.length) {
+        showToast('No valid boat rows found in CSV');
+        return;
+      }
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      if (replace) {
+        state.fleet = own ? [own] : [];
+        customFleetMap = {};
+      }
+      entries.forEach((e, idx) => {
+        customFleetMap[String(e.mmsi)] = e;
+        const existing = state.fleet.find(b => Number(b.mmsi) === Number(e.mmsi) || (b.name && b.name.toLowerCase() === e.name.toLowerCase()));
+        if (existing) {
+          existing.name = e.name;
+          existing.sail_no = e.sail_no;
+          existing.model = e.model;
+          existing.phrf = e.phrf;
+        } else if (own) {
+          state.fleet.push({
+            mmsi: e.mmsi,
+            sail_no: e.sail_no,
+            name: e.name,
+            model: e.model,
+            phrf: e.phrf,
+            lat: own.lat - 0.0015 * ((idx % 5) + 1),
+            lon: own.lon + 0.0012 * ((idx % 3) - 1),
+            sog: 6.2,
+            cog: own.cog || 330,
+            heading: own.heading || 332,
+            is_own_ship: false,
+            starboard_tack: true,
+            leg_idx: own.leg_idx || 0,
+            dtm: own.dtm || 0.75,
+            vmc: 5.5,
+            dist_delta_m: 0,
+            corrected_delta_s: 0,
+            status: 'TIE',
+            rank: state.fleet.length + 1
+          });
+        }
+      });
+      syncCustomFleetToServer(false, null);
+      fetch(`${serverBase}/api/scratch_sheet`, {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ csv: csvText, replace })
+      }).catch(() => {});
+
+      const dlg = document.getElementById('dlg-import-scratch');
+      if (dlg) dlg.close();
+      lastFleetHtml = '';
+      renderFleetManager();
+      renderFleetList();
+      initCalcTab();
+      updateHUD();
+      markChartDirty();
+      showToast(`Imported ${entries.length} scratch-sheet boats`);
+    }
+
+    function renderDebriefCard() {
+      const db = state.debrief || MS.computeTrackDebrief(state._trackPoints || [], state._debriefTacks || 0, state._debriefGybes || 0);
+      setTextIfChanged('debrief-samples-badge', `${db.samples || 0} fixes`);
+      setTextIfChanged('db-dist', Number(db.distance_nm || 0).toFixed(2));
+      setTextIfChanged('db-tacks', `${db.tacks || 0} / ${db.gybes || 0}`);
+      setTextIfChanged('db-dur', MS.formatTimer(db.duration_s || 0));
+      setTextIfChanged('db-avg-sog', Number(db.avg_sog || 0).toFixed(1));
+      setTextIfChanged('db-max-sog', `max ${Number(db.max_sog || 0).toFixed(1)} kn`);
+      setTextIfChanged('db-avg-vmc', Number(db.avg_vmc || 0).toFixed(1));
+      setTextIfChanged('db-avg-pol', `${Math.round(Number(db.avg_polar_pct || 100))}%`);
+    }
+
+    async function exportSessionGpx() {
+      let xml = '';
+      if (currentMode === 'http' || (!isExternalHardwareServer() && (!state._trackPoints || state._trackPoints.length < 2))) {
+        try {
+          const res = await fetch(`${serverBase}/api/export.gpx`, { headers: apiHeaders() });
+          if (res.ok) xml = await res.text();
+        } catch (e) {}
+      }
+      if (!xml || !xml.includes('<gpx')) {
+        xml = MS.buildGpxXml(state, state._trackPoints || []);
+      }
+      const blob = new Blob([xml], { type: 'application/gpx+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `sailsight-${currentVenue}-${new Date().toISOString().slice(0, 10)}.gpx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showToast('GPX 1.1 track exported');
+    }
+
+    function resetSessionDebrief() {
+      state._trackPoints = [];
+      state._debriefTacks = 0;
+      state._debriefGybes = 0;
+      state.debrief = MS.computeTrackDebrief([], 0, 0);
+      fetch(`${serverBase}/api/debrief`, {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ action: 'reset' })
+      }).catch(() => {});
+      renderDebriefCard();
+      showToast('Session track reset');
+    }
+
+    function saveEspLiveBackup() {
+      try {
+        localStorage.setItem('sailsight_esp_backup', JSON.stringify({
+          ts: Date.now(),
+          venue: currentVenue,
+          twd: state.twd,
+          tws: state.tws,
+          course: state.course,
+          polars: state.polars,
+          fleet: state.fleet
+        }));
+      } catch (e) {}
+    }
+
+    function failoverToLocalBackup() {
+      try {
+        const raw = localStorage.getItem('sailsight_esp_backup');
+        if (raw) {
+          const snap = JSON.parse(raw);
+          if (snap.course) state.course = snap.course;
+          if (Array.isArray(snap.fleet) && snap.fleet.length) state.fleet = snap.fleet;
+          if (snap.polars) state.polars = snap.polars;
+          if (snap.twd != null) { state.twd = snap.twd; state._baseTwd = snap.twd; }
+          if (snap.tws != null) state.tws = snap.tws;
+        }
+      } catch (e) {}
+      const banner = document.getElementById('stale-banner');
+      if (banner) banner.classList.remove('visible');
+      if (window.isSecureContext && navigator.geolocation) {
+        setSourceMode('gps');
+        showToast('Failover active: Phone GPS + cached course & fleet');
+      } else {
+        setSourceMode('demo');
+        showToast('Failover active: local course & fleet preserved');
+      }
+      renderCourseSummary();
+      renderFleetList();
+      updateHUD();
+      markChartDirty();
+    }
+
+    async function downloadStandaloneHtml() {
+      try {
+        let sharedSrc = '';
+        try {
+          const r = await fetch('/shared.js');
+          if (r.ok) sharedSrc = await r.text();
+        } catch (e) {}
+        let docHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+        if (sharedSrc) {
+          docHtml = docHtml.replace(/<script\s+src=["'][^"']*shared\.js["']\s*><\/script>/i, () => `<script>\n${sharedSrc}\n<\/script>`);
+        }
+        const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'sailsight-offline-hud.html';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showToast('Saved standalone offline HTML');
+      } catch (e) {
+        showToast('Could not generate standalone HTML');
+      }
     }
 
     function updatePhoneReplayButtons() {
@@ -2987,6 +3543,10 @@
         MS.drawHaloText(ctx, 'RC', rc.x - 6, rc.y + 19, pal.labelPrimary, pal.labelHalo, 2.8);
       }
 
+      if (MS.drawCourseWaypoints && state.course) {
+        MS.drawCourseWaypoints(ctx, (la, lo) => projectChart(la, lo, own.lat, own.lon, rotAngle, cssW, cssH), state.course, pal);
+      }
+
       const wwMark = courseTargetMark();
       if (wwMark) {
         const ww = projectChart(ptLat(wwMark), ptLon(wwMark), own.lat, own.lon, rotAngle, cssW, cssH);
@@ -3223,6 +3783,7 @@
         lastFleetHtml = html;
         container.innerHTML = html;
       }
+      renderDebriefCard();
     }
 
     function renderFleetManager() {
@@ -3459,7 +4020,11 @@
       }
 
       const tgt = courseTargetMark();
-      const legName = (state.course && state.course.leg === 'leeward') ? 'Leeward' : 'Windward';
+      const wps = state.course && Array.isArray(state.course.waypoints) ? state.course.waypoints : [];
+      const actIdx = Number(state.course && state.course.active_mark_idx) || 0;
+      const legName = wps.length > 2
+        ? `Leg ${actIdx + 1}/${wps.length}`
+        : ((state.course && state.course.leg === 'leeward') ? 'Leeward' : 'Windward');
       const markName = (tgt && tgt.name) || MS.REGATTA_VENUES[currentVenue].marks.windward.name;
       setTextIfChanged('rail-val-mark-txt', `${legName} · ${markName}`);
       setTextIfChanged('rail-val-vmc', (own.vmc != null ? own.vmc : own.sog).toFixed(1));
@@ -3567,6 +4132,8 @@
         showToast(v.name);
       }
 
+      populateGovBuoys();
+      renderCourseSummary();
       updateHUD();
       renderFleetList();
       renderFleetManager();
@@ -3590,13 +4157,18 @@
             if (Array.isArray(data.wind_history)) state.wind_history = data.wind_history;
             if (data.tws != null) state.tws = data.tws;
             if (data.current) state.current = data.current;
-            if (data.polars) state.polars = data.polars;
+            if (data.polars) {
+              state.polars = data.polars;
+              if (data.polars.boat_class) setTextIfChanged('polar-class-badge', data.polars.boat_class);
+            }
             if (data.laylines) state.laylines = data.laylines;
             if (data.course) state.course = Object.assign({}, state.course, data.course);
+            if (data.debrief) state.debrief = data.debrief;
             if (Array.isArray(data.fleet) && data.fleet.length) {
               state.fleet = data.fleet;
               if (isExternalHardwareServer()) applyCustomFleetToState();
             }
+            saveEspLiveBackup();
             if (data.countdown != null && currentMode === 'http') countdownSec = data.countdown;
             if (data.replay) {
               replayState = data.replay;
@@ -3679,9 +4251,33 @@
     }
 
     // Boot
+    try {
+      const savedPol = localStorage.getItem('sailsight_polar_tbl');
+      if (savedPol) {
+        const parsedPol = JSON.parse(savedPol);
+        if (parsedPol && Array.isArray(parsedPol.tws)) {
+          state._polarTable = parsedPol;
+          updatePolarUI(parsedPol.custom ? 'custom' : 'sabre36', parsedPol.boat_class);
+        }
+      }
+    } catch (e) {}
+    if (MS.installDialogLightDismissFallback) MS.installDialogLightDismissFallback();
     setVenue(currentVenue, false);
     applyConfig();
     syncWorkspaceLayout();
+
+    // Auto-connect to ESP32 hardware feed when opened directly at /phone on an ESP32 display
+    if (!localStorage.getItem('marine_config') && window.location.protocol.startsWith('http')) {
+      fetch('/api/status', { headers: apiHeaders() })
+        .then(r => r.ok ? r.json() : null)
+        .then(hw => {
+          if (hw && (hw.nmea || hw.wifi || hw.vessels !== undefined)) {
+            serverBase = window.location.origin;
+            chartMgr.setApiBase(serverBase);
+            setSourceMode('http');
+          }
+        }).catch(() => {});
+    }
     fetch(`${serverBase}/api/config`, { headers: apiHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(serverCfg => {
