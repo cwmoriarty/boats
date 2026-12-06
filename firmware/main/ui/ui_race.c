@@ -160,30 +160,28 @@ void ui_race_draw_map(lv_layer_t *layer, const void *bbox_ptr, float m_per_px)
 
     const race_session_t *rp = take_snap();
     if (!rp) return;
-    #define r (*rp)
-    if (r.state == RACE_STATE_IDLE && !r.course.has_start_line && r.course.mark_count <= 0) {
-        #undef r
+    if (rp->state == RACE_STATE_IDLE && !rp->course.has_start_line && rp->course.mark_count <= 0) {
         return;
     }
 
     // 1. Multi-leg course lines
     lv_point_precise_t prev_pt = {0, 0};
     bool have_prev = false;
-    if (r.course.has_start_line) {
-        double mid_lat = (r.course.start_pin.lat + r.course.start_boat.lat) * 0.5;
-        double dlon = r.course.start_pin.lon - r.course.start_boat.lon;
+    if (rp->course.has_start_line) {
+        double mid_lat = (rp->course.start_pin.lat + rp->course.start_boat.lat) * 0.5;
+        double dlon = rp->course.start_pin.lon - rp->course.start_boat.lon;
         if (dlon > 180.0) dlon -= 360.0;
         else if (dlon < -180.0) dlon += 360.0;
-        double mid_lon = r.course.start_boat.lon + dlon * 0.5;
+        double mid_lon = rp->course.start_boat.lon + dlon * 0.5;
         geo_project(bbox, UI_SIZE, UI_SIZE, mid_lat, mid_lon, &prev_pt.x, &prev_pt.y);
         have_prev = true;
     }
 
-    for (int i = 0; i < r.course.mark_count; i++) {
+    for (int i = 0; i < rp->course.mark_count; i++) {
         lv_point_precise_t mp;
-        geo_project(bbox, UI_SIZE, UI_SIZE, r.course.marks[i].lat, r.course.marks[i].lon, &mp.x, &mp.y);
+        geo_project(bbox, UI_SIZE, UI_SIZE, rp->course.marks[i].lat, rp->course.marks[i].lon, &mp.x, &mp.y);
         if (have_prev && (on_round_screen(prev_pt.x, prev_pt.y, 260) || on_round_screen(mp.x, mp.y, 260))) {
-            bool active_leg = (i == r.course.active_mark_idx);
+            bool active_leg = (i == rp->course.active_mark_idx);
             draw_halo_dashed(layer, prev_pt, mp,
                              active_leg ? UI_COLOR_RACE : UI_COLOR_MUTED,
                              active_leg ? 3 : 2,
@@ -195,15 +193,15 @@ void ui_race_draw_map(lv_layer_t *layer, const void *bbox_ptr, float m_per_px)
     }
 
     // 2. Port & starboard laylines from active mark
-    if (r.course.mark_count > 0 && r.course.active_mark_idx >= 0 &&
-        r.course.active_mark_idx < r.course.mark_count && m_per_px > 0.05f) {
-        const race_mark_t *am = &r.course.marks[r.course.active_mark_idx];
+    if (rp->course.mark_count > 0 && rp->course.active_mark_idx >= 0 &&
+        rp->course.active_mark_idx < rp->course.mark_count && m_per_px > 0.05f) {
+        const race_mark_t *am = &rp->course.marks[rp->course.active_mark_idx];
         lv_point_precise_t mk;
         geo_project(bbox, UI_SIZE, UI_SIZE, am->lat, am->lon, &mk.x, &mk.y);
         if (on_round_screen(mk.x, mk.y, 280)) {
-            float opt_twa = r.opt_upwind_twa > 20.0f ? r.opt_upwind_twa : 42.0f;
+            float opt_twa = rp->opt_upwind_twa > 20.0f ? rp->opt_upwind_twa : 42.0f;
             float port_brg = 0.0f, stbd_brg = 0.0f;
-            race_calc_laylines(am->lat, am->lon, r.twd_deg, opt_twa, &port_brg, &stbd_brg);
+            race_calc_laylines(am->lat, am->lon, rp->twd_deg, opt_twa, &port_brg, &stbd_brg);
             float ray_px = fminf((LAYLINE_LEN_NM * 1852.0f) / m_per_px, LAYLINE_MAX_PX);
 
             float pr = port_brg * (float)M_PI / 180.0f;
@@ -218,12 +216,12 @@ void ui_race_draw_map(lv_layer_t *layer, const void *bbox_ptr, float m_per_px)
     }
 
     // 3. Start line (Pin + RC)
-    if (r.course.has_start_line) {
+    if (rp->course.has_start_line) {
         lv_point_precise_t pin, rc;
-        geo_project(bbox, UI_SIZE, UI_SIZE, r.course.start_pin.lat, r.course.start_pin.lon, &pin.x, &pin.y);
-        geo_project(bbox, UI_SIZE, UI_SIZE, r.course.start_boat.lat, r.course.start_boat.lon, &rc.x, &rc.y);
+        geo_project(bbox, UI_SIZE, UI_SIZE, rp->course.start_pin.lat, rp->course.start_pin.lon, &pin.x, &pin.y);
+        geo_project(bbox, UI_SIZE, UI_SIZE, rp->course.start_boat.lat, rp->course.start_boat.lon, &rc.x, &rc.y);
         if (on_round_screen(pin.x, pin.y, 200) || on_round_screen(rc.x, rc.y, 200)) {
-            bool ocs = (r.state == RACE_STATE_PRESTART && r.own_dist_to_line_m < 0.0f);
+            bool ocs = (rp->state == RACE_STATE_PRESTART && rp->own_dist_to_line_m < 0.0f);
             draw_halo_dashed(layer, pin, rc, ocs ? UI_COLOR_BAD : UI_COLOR_WARN, 3, LV_OPA_COVER, 8.0f, 5.0f);
             if (on_round_screen(pin.x, pin.y, 20)) {
                 draw_diamond(layer, pin.x, pin.y, 8.0f, UI_COLOR_WARN, lv_color_white());
@@ -237,12 +235,12 @@ void ui_race_draw_map(lv_layer_t *layer, const void *bbox_ptr, float m_per_px)
     }
 
     // 4. Ordered course marks
-    for (int i = 0; i < r.course.mark_count; i++) {
-        const race_mark_t *m = &r.course.marks[i];
+    for (int i = 0; i < rp->course.mark_count; i++) {
+        const race_mark_t *m = &rp->course.marks[i];
         float mx, my;
         geo_project(bbox, UI_SIZE, UI_SIZE, m->lat, m->lon, &mx, &my);
         if (!on_round_screen(mx, my, 20)) continue;
-        bool active = (i == r.course.active_mark_idx);
+        bool active = (i == rp->course.active_mark_idx);
         draw_diamond(layer, mx, my, active ? 10.0f : 7.0f,
                      active ? UI_COLOR_RACE : UI_COLOR_PANEL,
                      active ? lv_color_white() : UI_COLOR_MUTED);
@@ -251,7 +249,6 @@ void ui_race_draw_map(lv_layer_t *layer, const void *bbox_ptr, float m_per_px)
         else snprintf(tag, sizeof(tag), "M%d", i + 1);
         draw_badge(layer, mx, my + (active ? 13.0f : 10.0f), tag, active ? UI_COLOR_RACE : UI_COLOR_TEXT);
     }
-    #undef r
 }
 
 // ---------------------------------------------------------------------------
@@ -323,29 +320,28 @@ static void show_toast(const char *msg)
 
 static void refresh_cockpit(void)
 {
-    if (!s_root || lv_obj_has_flag(s_root, LV_OBJ_FLAG_HIDDEN)) return;
+    if (!s_root || lv_obj_is_hidden(s_root)) return;
 
     const race_session_t *rp = take_snap();
     if (!rp) return;
-    #define r (*rp)
     race_debrief_t db;
     race_mgr_get_debrief(&db);
 
-    const race_boat_t *own = race_get_own_boat(&r);
-    const race_boat_t *riv = find_nearest_rival(&r, own);
+    const race_boat_t *own = race_get_own_boat(rp);
+    const race_boat_t *riv = find_nearest_rival(rp, own);
     int64_t now_us = esp_timer_get_time();
 
     // Header & subtitle / transient toast
-    const char *st_str = r.state == RACE_STATE_PRESTART ? "Pre-start"
-                       : (r.state == RACE_STATE_RACING ? "Racing"
-                       : (r.state == RACE_STATE_FINISHED ? "Finished" : "Standby"));
+    const char *st_str = rp->state == RACE_STATE_PRESTART ? "Pre-start"
+                       : (rp->state == RACE_STATE_RACING ? "Racing"
+                       : (rp->state == RACE_STATE_FINISHED ? "Finished" : "Standby"));
     char buf[96];
-    if (r.course.mark_count > 0) {
-        int idx = r.course.active_mark_idx;
-        if (idx < 0 || idx >= r.course.mark_count) idx = 0;
-        const char *mname = r.course.marks[idx].name[0] ? r.course.marks[idx].name : "Mark";
+    if (rp->course.mark_count > 0) {
+        int idx = rp->course.active_mark_idx;
+        if (idx < 0 || idx >= rp->course.mark_count) idx = 0;
+        const char *mname = rp->course.marks[idx].name[0] ? rp->course.marks[idx].name : "Mark";
         snprintf(buf, sizeof(buf), "Race cockpit  ·  %s  ·  Leg %d/%d %s",
-                 st_str, idx + 1, r.course.mark_count, mname);
+                 st_str, idx + 1, rp->course.mark_count, mname);
     } else {
         snprintf(buf, sizeof(buf), "Race cockpit  ·  %s", st_str);
     }
@@ -355,19 +351,19 @@ static void refresh_cockpit(void)
         lv_label_set_text(s_sub_lbl, s_toast_msg);
     } else {
         s_toast_since = 0;
-        const char *pol_name = r.custom_polar.valid ? r.custom_polar.boat_class : "Sabre 36-2";
-        snprintf(buf, sizeof(buf), "Polar: %s   Course: %.2f nm", pol_name, race_course_total_nm(&r));
+        const char *pol_name = rp->custom_polar.valid ? rp->custom_polar.boat_class : "Sabre 36-2";
+        snprintf(buf, sizeof(buf), "Polar: %s   Course: %.2f nm", pol_name, race_course_total_nm(rp));
         lv_label_set_text(s_sub_lbl, buf);
     }
 
     // Primary timer + start line bias/burn
-    if (r.state == RACE_STATE_PRESTART) {
-        int rem = r.countdown_rem_s < 0 ? 0 : r.countdown_rem_s;
+    if (rp->state == RACE_STATE_PRESTART) {
+        int rem = rp->countdown_rem_s < 0 ? 0 : rp->countdown_rem_s;
         snprintf(buf, sizeof(buf), "-%02d:%02d", rem / 60, rem % 60);
         lv_label_set_text(s_clock_lbl, buf);
         lv_obj_set_style_text_color(s_clock_lbl, rem <= 60 ? UI_COLOR_WARN : UI_COLOR_RACE, 0);
-    } else if (r.state == RACE_STATE_RACING && r.race_start_us > 0 && now_us >= r.race_start_us) {
-        int el = (int)((now_us - r.race_start_us) / 1000000LL);
+    } else if (rp->state == RACE_STATE_RACING && rp->race_start_us > 0 && now_us >= rp->race_start_us) {
+        int el = (int)((now_us - rp->race_start_us) / 1000000LL);
         if (el >= 3600) snprintf(buf, sizeof(buf), "%d:%02d:%02d", el / 3600, (el / 60) % 60, el % 60);
         else snprintf(buf, sizeof(buf), "%02d:%02d", el / 60, el % 60);
         lv_label_set_text(s_clock_lbl, buf);
@@ -377,16 +373,16 @@ static void refresh_cockpit(void)
         lv_obj_set_style_text_color(s_clock_lbl, UI_COLOR_MUTED, 0);
     }
 
-    if (r.course.has_start_line) {
-        if (r.own_dist_to_line_m < 0.0f) {
-            snprintf(buf, sizeof(buf), "#f2545b OCS %.0f m#", fabsf(r.own_dist_to_line_m));
-        } else if (r.state == RACE_STATE_PRESTART) {
+    if (rp->course.has_start_line) {
+        if (rp->own_dist_to_line_m < 0.0f) {
+            snprintf(buf, sizeof(buf), "#f2545b OCS %.0f m#", fabsf(rp->own_dist_to_line_m));
+        } else if (rp->state == RACE_STATE_PRESTART) {
             snprintf(buf, sizeof(buf), "%s %+.0f deg  ·  Burn %+.0fs",
-                     r.start_line_bias_deg >= 0 ? "Pin" : "RC",
-                     r.start_line_bias_deg, r.own_time_to_burn_s);
+                     rp->start_line_bias_deg >= 0 ? "Pin" : "RC",
+                     rp->start_line_bias_deg, rp->own_time_to_burn_s);
         } else {
             snprintf(buf, sizeof(buf), "Line %.0f m  ·  %s %+.0f deg",
-                     r.start_line_len_m, r.start_line_bias_deg >= 0 ? "Pin" : "RC", r.start_line_bias_deg);
+                     rp->start_line_len_m, rp->start_line_bias_deg >= 0 ? "Pin" : "RC", rp->start_line_bias_deg);
         }
     } else {
         strcpy(buf, "Ping Pin and RC to set line");
@@ -395,7 +391,7 @@ static void refresh_cockpit(void)
 
     // Fleet standing & handicap delta
     int positioned = 0;
-    for (int i = 0; i < r.fleet_count; i++) if (r.fleet[i].has_pos) positioned++;
+    for (int i = 0; i < rp->fleet_count; i++) if (rp->fleet[i].has_pos) positioned++;
     if (own && own->rank > 0) {
         snprintf(buf, sizeof(buf), "P%d / %d", own->rank, positioned);
         lv_label_set_text(s_rank_lbl, buf);
@@ -419,7 +415,7 @@ static void refresh_cockpit(void)
     if (own && own->has_pos) {
         snprintf(buf, sizeof(buf), "%.1f kn", own->sog_kn);
         lv_label_set_text(s_card_val[0], buf);
-        snprintf(buf, sizeof(buf), "%.0f%% polar (tgt %.1f kn)", r.polar_perf_pct, r.target_sog_kn);
+        snprintf(buf, sizeof(buf), "%.0f%% polar (tgt %.1f kn)", rp->polar_perf_pct, rp->target_sog_kn);
         lv_label_set_text(s_card_sub[0], buf);
     } else {
         lv_label_set_text(s_card_val[0], "--.- kn");
@@ -427,7 +423,7 @@ static void refresh_cockpit(void)
     }
 
     // Card 1: Active mark DTM / Bearing / VMC
-    if (own && own->has_pos && r.course.mark_count > 0) {
+    if (own && own->has_pos && rp->course.mark_count > 0) {
         snprintf(buf, sizeof(buf), "%.2f nm", own->dtm_nm);
         lv_label_set_text(s_card_val[1], buf);
         snprintf(buf, sizeof(buf), "BRG %03.0f  ·  VMC %.1f kn", own->brg_deg, own->vmc_kn);
@@ -438,10 +434,10 @@ static void refresh_cockpit(void)
     }
 
     // Card 2: Wind & shift
-    if (r.has_wind) {
-        snprintf(buf, sizeof(buf), "%.1f kn @ %03.0f", r.tws_kn, r.twd_deg);
+    if (rp->has_wind) {
+        snprintf(buf, sizeof(buf), "%.1f kn @ %03.0f", rp->tws_kn, rp->twd_deg);
         lv_label_set_text(s_card_val[2], buf);
-        snprintf(buf, sizeof(buf), "Shift %+.0f deg  ·  Up %.0f deg", r.twd_shift_deg, r.opt_upwind_twa);
+        snprintf(buf, sizeof(buf), "Shift %+.0f deg  ·  Up %.0f deg", rp->twd_shift_deg, rp->opt_upwind_twa);
         lv_label_set_text(s_card_sub[2], buf);
     } else {
         lv_label_set_text(s_card_val[2], "-- kn");
@@ -456,7 +452,6 @@ static void refresh_cockpit(void)
     lv_label_set_text(s_card_sub[3], buf);
 
     lv_label_set_text(s_layer_btn_lbl, s_map_layer_on ? "Chart On" : "Chart Off");
-    #undef r
 }
 
 static void timer_cb(lv_timer_t *t)
