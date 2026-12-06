@@ -166,8 +166,10 @@ Built as a pure C99 modular library with zero mandatory ESP-IDF dependencies, fu
   * Includes NOAA/USCG government buoy catalogs for **Manchester / Salem Sound** and **Newport / Narragansett Bay** (`/api/buoys`), preset courses (`Windward-Leeward`, `Government Triangle`, `Around the Islands`), custom multi-mark course building, and full multi-leg PHRF ToD scoring (`/api/course`).
 * **Post-Race Debrief & GPX 1.1 Export**:
   * Tracks distance sailed, tack and gybe counts, average/peak SOG, VMC, and polar target %, and exports standard GPX 1.1 files (`/api/export.gpx`) with course marks and trackpoints.
-* **Dead-ESP32 Failover & Offline HTML**:
-  * Live `/api/race` snapshots back up the active course, fleet ratings, and polars to `localStorage`. If the ESP32 loses power, 1 tap switches `phone.html` to Phone GPS / local mode without losing marks or scratch-sheet ratings, and **Save offline HTML** downloads a self-contained single-file HUD.
+* **HTTPS PWA (`boatrace.cwmoriarty.com`) + Local ESP32 HTTPS Pairing (`sailsight.local`)**:
+  * Install `https://boatrace.cwmoriarty.com` to your Home Screen on shore (`Add to Home Screen`) and pair your boat display once via `/sailsight.mobileconfig` (iOS/iPadOS) or `/ca.crt` (Android/macOS).
+  * On boat Wi-Fi, the installed HTTPS PWA connects directly to `https://sailsight.local/api/race` (`:443`, with Private Network CORS and mDNS on both AP and router Wi-Fi) while keeping port `:80` open for walk-on crew (`http://192.168.4.1/phone`).
+  * If ESP32 power drops (3 missed polls), the same screen automatically switches to **Phone GPS** while preserving pinged Pin/RC marks, multi-leg waypoints, custom polars, and scratch-sheet ratings, and reconnects automatically if boat power returns. Crew can also share a single `#state=...` sync link or save a standalone offline `.html` file.
 * **Fleet Ranking**: Real-time rank sorting ($O(N \log N)$) across all fleet boats.
 
 ### 2. Standalone Regatta Simulator (`tools/race_sim.py`)

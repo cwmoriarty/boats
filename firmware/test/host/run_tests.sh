@@ -64,6 +64,10 @@ S=../../components/signalk_parse
 $CC $CFLAGS -I$S/include -o build/test_signalk_parse test_signalk_parse.c $S/signalk_parse.c -lm
 build/test_signalk_parse
 
+# mDNS sailsight.local responder & TLS SubjectAltName DER builder
+$CC $CFLAGS -D_DEFAULT_SOURCE -I../../main/net -o build/test_mdns_tls test_mdns_tls.c ../../main/net/mdns_srv.c ../../main/net/tls_cert.c
+build/test_mdns_tls
+
 # dump1090's aircraft.json, in each variant's format (fixtures/adsb/), and cut short anywhere.
 A=../../components/adsb_parse
 $CC $CFLAGS -I$A/include -o build/test_adsb_parse test_adsb_parse.c $A/adsb_parse.c -lm

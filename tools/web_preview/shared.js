@@ -1392,8 +1392,13 @@
       if (lastFailMs && Date.now() - lastFailMs < 8000) return;
 
       lastReqKey = key;
+      const directNoaa = buildDirectNoaaWmsUrl(bbox, 512, 512);
+      const isStaticHost = typeof window !== 'undefined' && window.location &&
+        (window.location.hostname === 'boatrace.cwmoriarty.com' || window.location.hostname.endsWith('.github.io'));
+      const hasSw = typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.controller;
       const img = new Image();
       img.crossOrigin = 'anonymous';
+      let triedDirect = false;
       img.onload = () => {
         if (img.naturalWidth <= 1 || img.naturalHeight <= 1) {
           wmsImg = null;
@@ -1409,10 +1414,21 @@
         if (onLoadCb) onLoadCb();
       };
       img.onerror = () => {
+        if (!triedDirect && directNoaa) {
+          triedDirect = true;
+          img.src = directNoaa;
+          return;
+        }
         lastFailMs = Date.now();
         lastReqKey = '';
       };
-      img.src = `${apiBase}/api/chart_wms?bbox=${bbox}&width=512&height=512`;
+      if (isStaticHost && !hasSw) {
+        triedDirect = true;
+        img.src = directNoaa;
+      } else {
+        const tileBase = isStaticHost ? '' : apiBase;
+        img.src = `${tileBase}/api/chart_wms?bbox=${bbox}&width=512&height=512`;
+      }
     }
 
     function project(lat, lon, centerLatOrOpts, centerLon, rotDeg, w, h, radiusNm, panX, panY, courseUp) {
@@ -1613,9 +1629,18 @@
     return { setApiBase, setOnLoad, reset, maybeLoadTile, project, draw };
   }
 
+  const OFFICIAL_PWA_ORIGIN = 'https://boatrace.cwmoriarty.com';
+
+  function buildDirectNoaaWmsUrl(bbox, w = 512, h = 512) {
+    return 'https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/WMSServer?' +
+      `SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=1,2,3,4,5,6,7&CRS=EPSG:3857&BBOX=${encodeURIComponent(bbox)}&WIDTH=${encodeURIComponent(w)}&HEIGHT=${encodeURIComponent(h)}&FORMAT=image/png&TRANSPARENT=FALSE`;
+  }
+
   async function precacheVenueCharts(venueId, apiBase) {
     const v = REGATTA_VENUES[venueId] || REGATTA_VENUES.manchester;
-    const base = apiBase ? apiBase.replace(/\/+$/, '') : '';
+    const isStaticHost = typeof window !== 'undefined' && window.location &&
+      (window.location.hostname === 'boatrace.cwmoriarty.com' || window.location.hostname.endsWith('.github.io'));
+    const base = (!isStaticHost && apiBase) ? apiBase.replace(/\/+$/, '') : '';
     const [lat, lon] = v.center;
     const cosLat = Math.max(0.1, Math.cos((lat * Math.PI) / 180.0));
     const mercX = lonToMercX(lon);
@@ -1625,12 +1650,246 @@
     for (const rNm of radii) {
       const spanM = Math.round((rNm * METERS_PER_NM * 1.45) / cosLat);
       const bbox = `${(mercX - spanM).toFixed(0)},${(mercY - spanM).toFixed(0)},${(mercX + spanM).toFixed(0)},${(mercY + spanM).toFixed(0)}`;
+      const localReqUrl = `${base}/api/chart_wms?bbox=${bbox}&width=512&height=512`;
       try {
-        const res = await fetch(`${base}/api/chart_wms?bbox=${bbox}&width=512&height=512`);
-        if (res.ok && res.status === 200) okCount++;
+        const res = await fetch(localReqUrl);
+        const ct = (res.headers && res.headers.get('content-type')) || '';
+        if (res.ok && res.status === 200 && ct.includes('image/png')) {
+          okCount++;
+          continue;
+        }
+      } catch (e) {}
+      try {
+        const directRes = await fetch(buildDirectNoaaWmsUrl(bbox, 512, 512), { mode: 'cors' });
+        const dct = (directRes.headers && directRes.headers.get('content-type')) || '';
+        if (directRes.ok && dct.includes('image/png')) {
+          if (typeof caches !== 'undefined') {
+            const cache = await caches.open('sailsight-charts-v4');
+            await cache.put(`/api/chart_wms?bbox=${bbox}&width=512&height=512`, directRes.clone());
+          }
+          okCount++;
+        }
       } catch (e) {}
     }
     return okCount;
+  }
+
+  function encodeRaceStateHash(state, venueId, countdownSec) {
+    if (!state) return '';
+    try {
+      const c = state.course || {};
+      const compactFleet = Array.isArray(state.fleet)
+        ? state.fleet.slice(0, 40).map(b => ({
+            m: Number(b.mmsi) || 0,
+            s: String(b.sail_no || '').slice(0, 14),
+            n: String(b.name || '').slice(0, 24),
+            d: String(b.model || '').slice(0, 20),
+            p: Math.round(Number(b.phrf) || 100),
+            la: Math.round((Number(b.lat) || 0) * 1e5) / 1e5,
+            lo: Math.round((Number(b.lon) || 0) * 1e5) / 1e5,
+            sg: Math.round((Number(b.sog) || 0) * 10) / 10,
+            cg: Math.round(Number(b.cog) || 0),
+            o: b.is_own_ship ? 1 : 0
+          }))
+        : [];
+      const payload = {
+        v: venueId || 'manchester',
+        twd: Math.round((Number(state.twd) || 10) * 10) / 10,
+        tws: Math.round((Number(state.tws) || 12) * 10) / 10,
+        cd: Math.max(0, Math.round(Number(countdownSec) || 0)),
+        c: {
+          pin: c.pin,
+          rc: c.rc,
+          windward: c.windward,
+          leeward: c.leeward,
+          waypoints: Array.isArray(c.waypoints) ? c.waypoints.slice(0, 8) : undefined,
+          active_mark_idx: Number(c.active_mark_idx) || 0,
+          leg: c.leg || 'windward'
+        },
+        pol: state.polars || null,
+        pt: (state._polarTable && state._polarTable.custom) ? state._polarTable : null,
+        f: compactFleet
+      };
+      const bytes = new TextEncoder().encode(JSON.stringify(payload));
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function decodeRaceStateHash(hashOrUrl) {
+    if (!hashOrUrl || typeof hashOrUrl !== 'string') return null;
+    const m = hashOrUrl.match(/(?:^|[#&?])state=([A-Za-z0-9\-_]+)/);
+    if (!m) return null;
+    try {
+      let b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const obj = JSON.parse(new TextDecoder().decode(bytes));
+      if (!obj || typeof obj !== 'object') return null;
+      const fleet = Array.isArray(obj.f)
+        ? obj.f.map((x, idx) => ({
+            mmsi: Number(x.m) || (369900001 + idx),
+            sail_no: String(x.s || ''),
+            name: String(x.n || `Boat ${idx + 1}`),
+            model: String(x.d || 'Scratch'),
+            phrf: Number.isFinite(Number(x.p)) ? Number(x.p) : 100,
+            lat: Number(x.la) || 42.5585,
+            lon: Number(x.lo) || -70.7715,
+            sog: Number(x.sg) || 6.0,
+            cog: Number(x.cg) || 0,
+            heading: Number(x.cg) || 0,
+            is_own_ship: !!x.o,
+            starboard_tack: true,
+            leg_idx: (obj.c && Number(obj.c.active_mark_idx)) || 0,
+            dtm: 0.6,
+            vmc: 5.5,
+            dist_delta_m: 0,
+            corrected_delta_s: 0,
+            status: 'TIE',
+            rank: idx + 1
+          }))
+        : [];
+      return {
+        venue: obj.v === 'newport' ? 'newport' : 'manchester',
+        twd: Number.isFinite(Number(obj.twd)) ? Number(obj.twd) : null,
+        tws: Number.isFinite(Number(obj.tws)) ? Number(obj.tws) : null,
+        countdown: Number.isFinite(Number(obj.cd)) ? Number(obj.cd) : null,
+        course: obj.c || null,
+        polars: obj.pol || null,
+        polarTable: obj.pt || null,
+        fleet
+      };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function buildPwaBackupUrl(state, venueId, countdownSec, pagePath = '/phone.html') {
+    const encoded = encodeRaceStateHash(state, venueId, countdownSec);
+    return encoded ? `${OFFICIAL_PWA_ORIGIN}${pagePath}#state=${encoded}` : `${OFFICIAL_PWA_ORIGIN}${pagePath}`;
+  }
+
+  async function fetchWithTimeout(url, opts = {}, timeoutMs = 1800) {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      return await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
+    } finally {
+      clearTimeout(tid);
+    }
+  }
+
+  async function probeBoatDisplay(preferredBase) {
+    const isHttps = typeof window !== 'undefined' && window.location && window.location.protocol === 'https:';
+    const isPwaHost = typeof window !== 'undefined' && window.location &&
+      (window.location.hostname === 'boatrace.cwmoriarty.com' || window.location.hostname.endsWith('.github.io'));
+    const candidates = [];
+    if (preferredBase) {
+      const clean = preferredBase.replace(/\/+$/, '');
+      if (!isHttps || clean.startsWith('https://') || clean.startsWith('http://localhost') || clean.startsWith('http://127.0.0.1')) {
+        candidates.push(clean);
+      }
+    }
+    if (!isPwaHost && typeof window !== 'undefined' && window.location && window.location.origin.startsWith('http')) {
+      if (!candidates.includes(window.location.origin)) candidates.push(window.location.origin);
+    }
+    const scheme = isHttps ? 'https' : 'http';
+    for (const host of [`${scheme}://sailsight.local`, `${scheme}://192.168.4.1`]) {
+      if (!candidates.includes(host)) candidates.push(host);
+    }
+
+    for (const base of candidates) {
+      try {
+        const res = await fetchWithTimeout(`${base}/api/pair_info`, { cache: 'no-store' }, 1600);
+        if (res.ok) {
+          const info = await res.json().catch(() => ({}));
+          if (info && info.ok) return { ok: true, base, info };
+        }
+      } catch (e) {}
+    }
+    return { ok: false, base: '' };
+  }
+
+  // Accessible copy-button support (Invoker Commands + click fallback + VoiceOver dedup)
+  let _copyInstalled = false;
+  let _lastCopyAnnouncement = '';
+  const _copyTimers = new WeakMap();
+
+  function legacyClipboardCopy(text) {
+    const prev = document.activeElement;
+    const field = Object.assign(document.createElement('textarea'), { value: text });
+    field.setAttribute('readonly', '');
+    field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+    document.body.append(field);
+    field.select();
+    try {
+      return document.execCommand('copy');
+    } finally {
+      field.remove();
+      if (prev && typeof prev.focus === 'function') prev.focus({ preventScroll: true });
+    }
+  }
+
+  function reportCopyOutcome(button, ok) {
+    const tip = button.nextElementSibling && button.nextElementSibling.getAttribute('role') === 'status'
+      ? button.nextElementSibling
+      : null;
+    clearTimeout(_copyTimers.get(button));
+    button.removeAttribute('data-copied');
+    button.removeAttribute('data-failed');
+    let msg = ok ? 'Copied' : 'Copy failed';
+    if (msg === _lastCopyAnnouncement) msg += '\u00A0';
+    _lastCopyAnnouncement = msg;
+    button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+    if (tip) {
+      tip.textContent = '';
+      requestAnimationFrame(() => { tip.textContent = msg; });
+    } else {
+      showToast(ok ? 'Copied crew sync link' : 'Copy failed');
+    }
+    _copyTimers.set(button, setTimeout(() => {
+      button.removeAttribute('data-copied');
+      button.removeAttribute('data-failed');
+      if (tip) tip.textContent = '';
+    }, 2000));
+  }
+
+  async function handleCopyTarget(button, target) {
+    if (!button || !target) return;
+    const text = target.matches('input, textarea') ? target.value.trim() : (target.innerText || target.textContent || '').trim();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      reportCopyOutcome(button, true);
+    } catch (e) {
+      const ok = legacyClipboardCopy(text);
+      reportCopyOutcome(button, !!ok);
+    }
+  }
+
+  function installCopyCommandSupport() {
+    if (_copyInstalled || typeof document === 'undefined') return;
+    _copyInstalled = true;
+    if ('CommandEvent' in window) {
+      document.addEventListener('command', (event) => {
+        if (event.command && event.command.startsWith('--copy')) {
+          handleCopyTarget(event.source, event.target);
+        }
+      }, true);
+    } else {
+      document.addEventListener('click', (event) => {
+        if (event.defaultPrevented) return;
+        const btn = event.target.closest && event.target.closest('button[command^="--copy"]');
+        if (!btn) return;
+        const target = document.getElementById(btn.getAttribute('commandfor'));
+        if (target) handleCopyTarget(btn, target);
+      });
+    }
   }
 
   // Safari fallback for <dialog closedby="any"> light-dismiss
@@ -1739,7 +1998,14 @@
     VENUE_CHARTS,
     showToast,
     createChartManager,
+    OFFICIAL_PWA_ORIGIN,
+    buildDirectNoaaWmsUrl,
     precacheVenueCharts,
+    encodeRaceStateHash,
+    decodeRaceStateHash,
+    buildPwaBackupUrl,
+    probeBoatDisplay,
+    installCopyCommandSupport,
     installDialogLightDismissFallback
   };
 })(window);

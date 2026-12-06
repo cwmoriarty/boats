@@ -5,6 +5,8 @@ idf_component_register(
         "config/settings_json.c"
         "net/wifi_mgr.c"
         "net/web_server.c"
+        "net/tls_cert.c"
+        "net/mdns_srv.c"
         "net/log_buf.c"
         "net/log_save.c"
         "net/https_lock.c"
@@ -44,5 +46,5 @@ idf_component_register(
     INCLUDE_DIRS "." "config" "net" "ais" "tide" "geo" "map" "ui" "sdr" "weather" "adsb" "race"
     EMBED_FILES "web/phone.html.gz" "web/shared.js.gz" "web/icon.svg.gz"
     EMBED_TXTFILES "web/index.html"
-    REQUIRES adsb_parse ais ais_demod race signalk_parse vessel_cache weather_parse esp_ringbuf app_update esp_http_server esp_http_client esp-tls json nvs_flash esp_wifi esp_netif esp_timer lwip usb esp_hosted bootloader_support espcoredump esp_partition
+    REQUIRES adsb_parse ais ais_demod race signalk_parse vessel_cache weather_parse esp_ringbuf app_update esp_http_server esp_https_server esp_http_client esp-tls mbedtls json nvs_flash esp_wifi esp_netif esp_timer lwip usb esp_hosted bootloader_support espcoredump esp_partition
 )

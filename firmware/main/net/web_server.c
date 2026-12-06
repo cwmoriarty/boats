@@ -12,10 +12,12 @@
 #include "esp_memory_utils.h"
 #include "esp_partition.h"
 #include "esp_http_server.h"
+#include "esp_https_server.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 #include "mbedtls/base64.h"
@@ -34,6 +36,7 @@
 #include "settings.h"
 #include "settings_json.h"
 #include "tide.h"
+#include "tls_cert.h"
 #include "vessel_db.h"
 #include "weather.h"
 #include "weatherlink.h"
@@ -1061,6 +1064,55 @@ static void add_cors_headers(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type, Authorization");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Private-Network", "true");
+}
+
+static esp_err_t ca_crt_get(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    const char *pem = tls_cert_get_ca_pem();
+    if (!pem || !pem[0]) return send_error(req, "503 Service Unavailable", "TLS certificate not initialized");
+    httpd_resp_set_type(req, "application/x-x509-ca-cert");
+    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"sailsight-ca.crt\"");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, pem, strlen(pem));
+}
+
+static esp_err_t mobileconfig_get(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    char *xml = heap_caps_malloc(3072, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!xml) xml = malloc(3072);
+    if (!xml) return send_error(req, "500 Internal Server Error", "out of memory");
+
+    wifi_mgr_status_t w;
+    wifi_mgr_get_status(&w);
+    size_t len = tls_cert_build_mobileconfig(xml, 3072, w.ap_ssid);
+    if (len == 0) {
+        free(xml);
+        return send_error(req, "503 Service Unavailable", "TLS certificate not initialized");
+    }
+    httpd_resp_set_type(req, "application/x-apple-aspen-config; charset=utf-8");
+    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"sailsight.mobileconfig\"");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_send(req, xml, len);
+    free(xml);
+    return err;
+}
+
+static esp_err_t pair_info_get(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    wifi_mgr_status_t w;
+    wifi_mgr_get_status(&w);
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", true);
+    cJSON_AddStringToObject(o, "hostname", "sailsight.local");
+    cJSON_AddStringToObject(o, "pwa_url", "https://boatrace.cwmoriarty.com");
+    cJSON_AddStringToObject(o, "ap_ssid", w.ap_ssid);
+    cJSON_AddStringToObject(o, "sta_ip", w.sta_ip);
+    cJSON_AddStringToObject(o, "ap_ip", w.ap_ip);
+    return send_json(req, o);
 }
 
 static esp_err_t cors_options(httpd_req_t *req)
@@ -1438,76 +1490,156 @@ static esp_err_t export_gpx_get(httpd_req_t *req)
     return err;
 }
 
+static httpd_handle_t s_http_server;
+static httpd_handle_t s_https_server;
+static SemaphoreHandle_t s_ssl_lock;
+static char s_ssl_bound_ip[16];
+
+static bool is_public_uri(const char *uri, httpd_method_t method)
+{
+    if (method == HTTP_OPTIONS) return true;
+    if (method != HTTP_GET || !uri) return false;
+    return strcmp(uri, "/ca.crt") == 0 ||
+           strcmp(uri, "/sailsight.mobileconfig") == 0 ||
+           strcmp(uri, "/api/pair_info") == 0;
+}
+
+static const httpd_uri_t k_uris[] = {
+    {.uri = "/", .method = HTTP_GET, .handler = index_get},
+    {.uri = "/phone", .method = HTTP_GET, .handler = phone_get},
+    {.uri = "/phone.html", .method = HTTP_GET, .handler = phone_get},
+    {.uri = "/shared.js", .method = HTTP_GET, .handler = shared_js_get},
+    {.uri = "/icon.svg", .method = HTTP_GET, .handler = icon_svg_get},
+    {.uri = "/ca.crt", .method = HTTP_GET, .handler = ca_crt_get},
+    {.uri = "/sailsight.mobileconfig", .method = HTTP_GET, .handler = mobileconfig_get},
+    {.uri = "/api/pair_info", .method = HTTP_GET, .handler = pair_info_get},
+    {.uri = "/api/pair_info", .method = HTTP_OPTIONS, .handler = cors_options},
+    {.uri = "/api/config", .method = HTTP_GET, .handler = config_get},
+    {.uri = "/api/config", .method = HTTP_POST, .handler = config_post},
+    {.uri = "/api/config", .method = HTTP_OPTIONS, .handler = cors_options},
+    {.uri = "/api/wifi", .method = HTTP_POST, .handler = wifi_post},
+    {.uri = "/api/weatherlink/stations", .method = HTTP_POST, .handler = weatherlink_stations_post},
+    {.uri = "/api/status", .method = HTTP_GET, .handler = status_get},
+    {.uri = "/api/vessels", .method = HTTP_GET, .handler = vessels_get},
+    {.uri = "/api/vessels/forget", .method = HTTP_POST, .handler = vessels_forget_post},
+    {.uri = "/api/race", .method = HTTP_GET, .handler = race_get},
+    {.uri = "/api/race", .method = HTTP_OPTIONS, .handler = cors_options},
+    {.uri = "/api/ping_line", .method = HTTP_GET, .handler = ping_line_get},
+    {.uri = "/api/ping_line", .method = HTTP_POST, .handler = ping_line_post},
+    {.uri = "/api/ping_line", .method = HTTP_OPTIONS, .handler = cors_options},
+    {.uri = "/api/countdown", .method = HTTP_POST, .handler = countdown_post},
+    {.uri = "/api/countdown", .method = HTTP_OPTIONS, .handler = cors_options},
+    {.uri = "/api/gps", .method = HTTP_POST, .handler = gps_post},
+    {.uri = "/api/gps", .method = HTTP_OPTIONS, .handler = cors_options},
+    {.uri = "/api/course", .method = HTTP_POST, .handler = course_post},
+    {.uri = "/api/course", .method = HTTP_OPTIONS, .handler = cors_options},
+    {.uri = "/api/polars", .method = HTTP_POST, .handler = polars_post},
+    {.uri = "/api/polars", .method = HTTP_OPTIONS, .handler = cors_options},
+    {.uri = "/api/scratch_sheet", .method = HTTP_POST, .handler = scratch_sheet_post},
+    {.uri = "/api/scratch_sheet", .method = HTTP_OPTIONS, .handler = cors_options},
+    {.uri = "/api/debrief", .method = HTTP_GET, .handler = debrief_get},
+    {.uri = "/api/debrief", .method = HTTP_POST, .handler = debrief_post},
+    {.uri = "/api/debrief", .method = HTTP_OPTIONS, .handler = cors_options},
+    {.uri = "/api/export.gpx", .method = HTTP_GET, .handler = export_gpx_get},
+    {.uri = "/api/export.gpx", .method = HTTP_OPTIONS, .handler = cors_options},
+    {.uri = "/api/map", .method = HTTP_POST, .handler = map_post},
+    {.uri = "/api/flags", .method = HTTP_POST, .handler = flags_post},
+    {.uri = "/api/coprocessor", .method = HTTP_POST, .handler = coprocessor_post},
+    {.uri = "/api/firmware", .method = HTTP_POST, .handler = firmware_post},
+    {.uri = "/api/restart", .method = HTTP_POST, .handler = restart_post},
+    {.uri = "/api/sdr/capture", .method = HTTP_POST, .handler = sdr_capture_post},
+    {.uri = "/api/sdr/capture", .method = HTTP_GET, .handler = sdr_capture_get},
+    {.uri = "/api/sdr/capture.nmea", .method = HTTP_GET, .handler = sdr_capture_nmea_get},
+    {.uri = "/log", .method = HTTP_GET, .handler = log_get},
+    {.uri = "/api/coredump", .method = HTTP_GET, .handler = coredump_get},
+    {.uri = "/api/logs", .method = HTTP_GET, .handler = logs_get},
+    {.uri = "/api/memory", .method = HTTP_GET, .handler = memory_get},
+    {.uri = "/api/logs/file", .method = HTTP_GET, .handler = logs_file_get},
+};
+
+static void register_all_uris(httpd_handle_t srv)
+{
+    for (size_t i = 0; i < sizeof(k_uris) / sizeof(k_uris[0]); i++) {
+        httpd_uri_t u = k_uris[i];
+        if (!is_public_uri(u.uri, u.method)) {
+            u.handler = guarded;
+            u.user_ctx = (void *)&k_uris[i];
+        }
+        httpd_register_uri_handler(srv, &u);
+    }
+    httpd_register_err_handler(srv, HTTPD_404_NOT_FOUND, not_found);
+}
+
+static void start_https_locked(const char *sta_ip)
+{
+    // Stop first: the running server's TLS sessions read the cert/key buffers
+    // that tls_cert_update_leaf() rewrites.
+    if (s_https_server) {
+        httpd_ssl_stop(s_https_server);
+        s_https_server = NULL;
+    }
+    if (!tls_cert_update_leaf(sta_ip)) return;
+
+    const char *cert_pem = tls_cert_get_server_cert_pem();
+    const char *key_pem = tls_cert_get_server_key_pem();
+    if (!cert_pem[0] || !key_pem[0]) return;
+
+    httpd_ssl_config_t scfg = HTTPD_SSL_CONFIG_DEFAULT();
+    scfg.httpd.stack_size = 10240;
+    scfg.httpd.ctrl_port = ESP_HTTPD_DEF_CTRL_PORT + 1;
+    scfg.httpd.max_uri_handlers = 68;
+    scfg.httpd.max_open_sockets = 4;
+    scfg.httpd.lru_purge_enable = true;
+    scfg.httpd.recv_wait_timeout = 30;
+    scfg.httpd.send_wait_timeout = 30;
+    scfg.servercert = (const uint8_t *)cert_pem;
+    scfg.servercert_len = strlen(cert_pem) + 1;
+    scfg.prvtkey_pem = (const uint8_t *)key_pem;
+    scfg.prvtkey_len = strlen(key_pem) + 1;
+
+    if (httpd_ssl_start(&s_https_server, &scfg) == ESP_OK) {
+        register_all_uris(s_https_server);
+        strlcpy(s_ssl_bound_ip, sta_ip ? sta_ip : "", sizeof(s_ssl_bound_ip));
+        ESP_LOGI(TAG, "HTTPS server started on :443 (sailsight.local)");
+    } else {
+        ESP_LOGW(TAG, "HTTPS server failed to start on :443");
+    }
+}
+
+void web_server_on_sta_ip(const char *sta_ip)
+{
+    if (!s_ssl_lock || !sta_ip || !sta_ip[0]) return;
+    xSemaphoreTake(s_ssl_lock, portMAX_DELAY);
+    if (strcmp(s_ssl_bound_ip, sta_ip) != 0) {
+        start_https_locked(sta_ip);
+    }
+    xSemaphoreGive(s_ssl_lock);
+}
+
 void web_server_start(void)
 {
+    if (!s_ssl_lock) s_ssl_lock = xSemaphoreCreateMutex();
+
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.stack_size = 8192;
-    cfg.max_uri_handlers = 60;
+    cfg.max_uri_handlers = 68;
+    cfg.max_open_sockets = 5;
     cfg.lru_purge_enable = true;
     cfg.recv_wait_timeout = 30;
     cfg.send_wait_timeout = 30;
 
-    httpd_handle_t server;
-    if (httpd_start(&server, &cfg) != ESP_OK) {
+    if (httpd_start(&s_http_server, &cfg) != ESP_OK) {
         ESP_LOGE(TAG, "failed to start HTTP server");
         return;
     }
-    static const httpd_uri_t uris[] = {
-        {.uri = "/", .method = HTTP_GET, .handler = index_get},
-        {.uri = "/phone", .method = HTTP_GET, .handler = phone_get},
-        {.uri = "/phone.html", .method = HTTP_GET, .handler = phone_get},
-        {.uri = "/shared.js", .method = HTTP_GET, .handler = shared_js_get},
-        {.uri = "/icon.svg", .method = HTTP_GET, .handler = icon_svg_get},
-        {.uri = "/api/config", .method = HTTP_GET, .handler = config_get},
-        {.uri = "/api/config", .method = HTTP_POST, .handler = config_post},
-        {.uri = "/api/config", .method = HTTP_OPTIONS, .handler = cors_options},
-        {.uri = "/api/wifi", .method = HTTP_POST, .handler = wifi_post},
-        {.uri = "/api/weatherlink/stations", .method = HTTP_POST, .handler = weatherlink_stations_post},
-        {.uri = "/api/status", .method = HTTP_GET, .handler = status_get},
-        {.uri = "/api/vessels", .method = HTTP_GET, .handler = vessels_get},
-        {.uri = "/api/vessels/forget", .method = HTTP_POST, .handler = vessels_forget_post},
-        {.uri = "/api/race", .method = HTTP_GET, .handler = race_get},
-        {.uri = "/api/race", .method = HTTP_OPTIONS, .handler = cors_options},
-        {.uri = "/api/ping_line", .method = HTTP_GET, .handler = ping_line_get},
-        {.uri = "/api/ping_line", .method = HTTP_POST, .handler = ping_line_post},
-        {.uri = "/api/ping_line", .method = HTTP_OPTIONS, .handler = cors_options},
-        {.uri = "/api/countdown", .method = HTTP_POST, .handler = countdown_post},
-        {.uri = "/api/countdown", .method = HTTP_OPTIONS, .handler = cors_options},
-        {.uri = "/api/gps", .method = HTTP_POST, .handler = gps_post},
-        {.uri = "/api/gps", .method = HTTP_OPTIONS, .handler = cors_options},
-        {.uri = "/api/course", .method = HTTP_POST, .handler = course_post},
-        {.uri = "/api/course", .method = HTTP_OPTIONS, .handler = cors_options},
-        {.uri = "/api/polars", .method = HTTP_POST, .handler = polars_post},
-        {.uri = "/api/polars", .method = HTTP_OPTIONS, .handler = cors_options},
-        {.uri = "/api/scratch_sheet", .method = HTTP_POST, .handler = scratch_sheet_post},
-        {.uri = "/api/scratch_sheet", .method = HTTP_OPTIONS, .handler = cors_options},
-        {.uri = "/api/debrief", .method = HTTP_GET, .handler = debrief_get},
-        {.uri = "/api/debrief", .method = HTTP_POST, .handler = debrief_post},
-        {.uri = "/api/debrief", .method = HTTP_OPTIONS, .handler = cors_options},
-        {.uri = "/api/export.gpx", .method = HTTP_GET, .handler = export_gpx_get},
-        {.uri = "/api/export.gpx", .method = HTTP_OPTIONS, .handler = cors_options},
-        {.uri = "/api/map", .method = HTTP_POST, .handler = map_post},
-        {.uri = "/api/flags", .method = HTTP_POST, .handler = flags_post},
-        {.uri = "/api/coprocessor", .method = HTTP_POST, .handler = coprocessor_post},
-        {.uri = "/api/firmware", .method = HTTP_POST, .handler = firmware_post},
-        {.uri = "/api/restart", .method = HTTP_POST, .handler = restart_post},
-        {.uri = "/api/sdr/capture", .method = HTTP_POST, .handler = sdr_capture_post},
-        {.uri = "/api/sdr/capture", .method = HTTP_GET, .handler = sdr_capture_get},
-        {.uri = "/api/sdr/capture.nmea", .method = HTTP_GET, .handler = sdr_capture_nmea_get},
-        {.uri = "/log", .method = HTTP_GET, .handler = log_get},
-        {.uri = "/api/coredump", .method = HTTP_GET, .handler = coredump_get},
-        {.uri = "/api/logs", .method = HTTP_GET, .handler = logs_get},
-        {.uri = "/api/memory", .method = HTTP_GET, .handler = memory_get},
-        {.uri = "/api/logs/file", .method = HTTP_GET, .handler = logs_file_get},
-    };
-    for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
-        httpd_uri_t u = uris[i];
-        if (u.method != HTTP_OPTIONS) {
-            u.handler = guarded;
-            u.user_ctx = (void *)&uris[i];
-        }
-        httpd_register_uri_handler(server, &u);
+    register_all_uris(s_http_server);
+    ESP_LOGI(TAG, "HTTP server started on :80");
+
+    wifi_mgr_status_t w;
+    wifi_mgr_get_status(&w);
+    xSemaphoreTake(s_ssl_lock, portMAX_DELAY);
+    if (tls_cert_init(w.sta_ip)) {
+        start_https_locked(w.sta_ip);
     }
-    httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, not_found);
-    ESP_LOGI(TAG, "HTTP server started");
+    xSemaphoreGive(s_ssl_lock);
 }

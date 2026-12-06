@@ -64,12 +64,24 @@ jobs:
         include:
           - project: firmware
             cmd: idf.py build
+            artifact_glob: firmware/build/*.bin
           - project: coprocessor
             cmd: idf.py set-target esp32c6 && idf.py build
+            artifact_glob: coprocessor/build/*.bin
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Build ${{ matrix.project }}
         working-directory: ${{ matrix.project }}
-        run: ${{ matrix.cmd }}
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          ${{ matrix.cmd }}
+
+      - name: Upload ${{ matrix.project }} firmware binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.project }}-bins
+          path: ${{ matrix.artifact_glob }}
+          if-no-files-found: warn

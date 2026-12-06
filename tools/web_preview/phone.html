@@ -1115,6 +1115,33 @@
       gap: 12px;
     }
 
+    .copy-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .copy-tip {
+      position: absolute;
+      inset-block-end: calc(100% + 6px);
+      inset-inline-end: 0;
+      background: var(--surface-raised);
+      color: var(--fg);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 0.72rem;
+      font-weight: 500;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.14s var(--ease-out);
+    }
+    button[data-copied] + .copy-tip,
+    button[data-failed] + .copy-tip {
+      opacity: 1;
+    }
+
     @media (max-width: 380px) {
       .opt-grid-3 { grid-template-columns: 1fr; }
     }
@@ -1146,8 +1173,9 @@
   </header>
 
   <div id="stale-banner" class="stale-banner" role="alert">
-    <span>ESP32 link lost — holding last course and fleet</span>
-    <button type="button" class="marine-pill is-on" style="margin-left:8px; min-block-size:32px; padding:2px 10px;" onclick="failoverToLocalBackup()">Switch to Phone GPS</button>
+    <span id="stale-banner-msg">ESP32 link lost — holding last course and fleet</span>
+    <button type="button" id="stale-banner-gps-btn" class="marine-pill is-on" style="margin-left:8px; min-block-size:32px; padding:2px 10px;" onclick="failoverToLocalBackup()">Switch to Phone GPS</button>
+    <a id="stale-banner-pwa-link" href="https://boatrace.cwmoriarty.com/phone.html" class="marine-pill is-on" style="display:none; margin-left:8px; min-block-size:32px; padding:2px 10px; text-decoration:none;">Open HTTPS GPS Backup</a>
   </div>
 
   <main class="app-main">
@@ -1712,12 +1740,12 @@
 
         <div class="form-group">
           <label class="form-lbl" for="inp-server-url">ESP32 or NMEA server URL</label>
-          <input id="inp-server-url" type="url" class="form-input" placeholder="http://192.168.4.1">
+          <input id="inp-server-url" type="url" class="form-input" placeholder="https://sailsight.local" autocorrect="off" autocapitalize="none" spellcheck="false">
         </div>
 
         <div class="form-group" style="margin-bottom:12px;">
           <label class="form-lbl" for="inp-server-pass">ESP32 admin password</label>
-          <span id="srv-pass-hint" class="form-hint">Optional HTTP Basic Auth password when connecting to a protected ESP32 display</span>
+          <span id="srv-pass-hint" class="form-hint">Access-point password shown on the display's Network screen</span>
           <div style="display:flex; gap:8px;">
             <input id="inp-server-pass" type="password" class="form-input" aria-describedby="srv-pass-hint" autocomplete="current-password" placeholder="Leave blank if open">
             <button type="button" class="marine-btn primary" style="flex-shrink:0;" onclick="saveServerUrl()">Connect</button>
@@ -1727,6 +1755,40 @@
         <div class="opt-grid-2">
           <button type="button" class="marine-btn" onclick="failoverToLocalBackup()">Restore cached race</button>
           <button type="button" class="marine-btn" onclick="downloadStandaloneHtml()">Save offline HTML</button>
+        </div>
+      </div>
+
+      <div class="tile">
+        <div class="tile-header">
+          <h2 class="tile-lbl">Boat pairing and offline GPS backup</h2>
+          <span id="pair-status-badge" class="tile-badge badge-muted">Checking</span>
+        </div>
+        <p class="form-hint" style="margin-bottom:12px;">Install <code>boatrace.cwmoriarty.com</code> to your Home Screen once on shore, then pair your boat display once on boat Wi-Fi. When ESP32 power drops, Phone GPS takes over automatically in the same screen.</p>
+
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+          <button type="button" id="btn-install-pwa" class="marine-btn" hidden>Install SailSight app</button>
+          <button type="button" class="marine-btn" onclick="discoverAndConnectBoat(true)">Auto-find sailsight.local</button>
+          <a id="link-open-pwa-backup" href="https://boatrace.cwmoriarty.com/phone.html" class="marine-btn" style="text-decoration:none;">Open HTTPS GPS backup</a>
+        </div>
+        <p id="install-pwa-status" class="form-hint" role="status" style="min-height:0;"></p>
+
+        <div class="opt-grid-2" style="margin-bottom:12px;">
+          <a id="link-pair-ios" href="http://sailsight.local/sailsight.mobileconfig" class="marine-btn" style="text-decoration:none;">Pair iPhone / iPad (.mobileconfig)</a>
+          <a id="link-pair-ca" href="http://sailsight.local/ca.crt" class="marine-btn" style="text-decoration:none;">CA cert (Android / Mac)</a>
+        </div>
+
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-lbl" for="crew-sync-url">Crew sync link (course, marks, polars, and scratch sheet)</label>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input id="crew-sync-url" type="text" class="form-input" readonly value="https://boatrace.cwmoriarty.com/phone.html" autocorrect="off" autocapitalize="none" spellcheck="false">
+            <span class="copy-wrap">
+              <button type="button" class="marine-btn" command="--copy" commandfor="crew-sync-url">
+                <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <span>Copy link</span>
+              </button>
+              <span class="copy-tip" role="status"></span>
+            </span>
+          </div>
         </div>
       </div>
 
@@ -2005,6 +2067,11 @@
     let gpsWatchId = null;
     let gpsActive = false;
     let lastLiveOkMs = Date.now();
+    let consecutiveMisses = 0;
+    let hadLiveConnection = false;
+    let autoFailoverActive = false;
+    let lastReconnectProbeMs = 0;
+    let deferredInstallPrompt = null;
     let pinnedRivalMmsi = null;
     let inspectedBoatMmsi = null;
     let lastProjectedBoats = [];
@@ -4141,13 +4208,172 @@
       computeLineBias();
     }
 
+    function updateCrewSyncLinks() {
+      const syncUrl = MS.buildPwaBackupUrl ? MS.buildPwaBackupUrl(state, currentVenue, countdownSec, '/phone.html') : 'https://boatrace.cwmoriarty.com/phone.html';
+      const inp = document.getElementById('crew-sync-url');
+      if (inp && document.activeElement !== inp) inp.value = syncUrl;
+      const openLink = document.getElementById('link-open-pwa-backup');
+      if (openLink) openLink.href = syncUrl;
+      const bannerLink = document.getElementById('stale-banner-pwa-link');
+      if (bannerLink) bannerLink.href = syncUrl;
+
+      let pairHost = 'http://sailsight.local';
+      if (serverBase) {
+        try {
+          const u = new URL(serverBase);
+          pairHost = `http://${u.hostname}`;
+        } catch (e) {}
+      } else if (window.location.protocol === 'http:' && window.location.hostname) {
+        pairHost = window.location.origin;
+      }
+      const iosLink = document.getElementById('link-pair-ios');
+      const caLink = document.getElementById('link-pair-ca');
+      if (iosLink) iosLink.href = `${pairHost}/sailsight.mobileconfig`;
+      if (caLink) caLink.href = `${pairHost}/ca.crt`;
+    }
+
+    function applyDecodedStateSnapshot(snap) {
+      if (!snap) return false;
+      if (snap.venue && snap.venue !== currentVenue) setVenue(snap.venue, false);
+      if (snap.twd != null) { state.twd = snap.twd; state._baseTwd = snap.twd; }
+      if (snap.tws != null) state.tws = snap.tws;
+      if (snap.countdown != null) countdownSec = snap.countdown;
+      if (snap.course) state.course = Object.assign({}, state.course || {}, snap.course);
+      if (snap.polars) state.polars = snap.polars;
+      if (snap.polarTable && Array.isArray(snap.polarTable.tws)) state._polarTable = snap.polarTable;
+      if (Array.isArray(snap.fleet) && snap.fleet.length) state.fleet = snap.fleet;
+      saveEspLiveBackup();
+      renderCourseSummary();
+      renderFleetList();
+      updateHUD();
+      markChartDirty();
+      return true;
+    }
+
+    async function discoverAndConnectBoat(manualToast = false) {
+      const badge = document.getElementById('pair-status-badge');
+      if (badge) { badge.textContent = 'Searching...'; badge.className = 'tile-badge badge-muted'; }
+      const res = MS.probeBoatDisplay ? await MS.probeBoatDisplay(serverBase) : { ok: false };
+      if (res.ok && res.base) {
+        serverBase = res.base;
+        localStorage.setItem('marine_server_base', serverBase);
+        const srvInp = document.getElementById('inp-server-url');
+        if (srvInp) srvInp.value = serverBase;
+        chartMgr.setApiBase(serverBase);
+        autoFailoverActive = false;
+        consecutiveMisses = 0;
+        if (badge) {
+          badge.textContent = `Paired · ${new URL(serverBase).hostname}`;
+          badge.className = 'tile-badge badge-stbd';
+        }
+        updateCrewSyncLinks();
+        setSourceMode('http');
+        if (manualToast) showToast(`Connected to ${serverBase}`);
+        return true;
+      }
+      if (badge) {
+        badge.textContent = window.isSecureContext ? 'HTTPS offline ready' : 'LAN HTTP tab';
+        badge.className = window.isSecureContext ? 'tile-badge badge-accent' : 'tile-badge badge-tie';
+      }
+      if (manualToast) showToast('Boat display not detected — pair certificate or check boat Wi-Fi');
+      return false;
+    }
+
+    function setupPwaInstallButton() {
+      const btn = document.getElementById('btn-install-pwa');
+      const statusEl = document.getElementById('install-pwa-status');
+      if (!btn) return;
+      const supportsWebInstall = typeof Navigator !== 'undefined' && typeof Navigator.prototype.install === 'function';
+      if (supportsWebInstall) btn.hidden = false;
+
+      window.addEventListener('beforeinstallprompt', (event) => {
+        event.preventDefault();
+        deferredInstallPrompt = event;
+        if (!supportsWebInstall) btn.hidden = false;
+      });
+
+      btn.addEventListener('click', async () => {
+        if (btn.getAttribute('aria-disabled') === 'true') return;
+        btn.setAttribute('aria-disabled', 'true');
+        try {
+          if (supportsWebInstall) {
+            await navigator.install();
+            if (statusEl) statusEl.textContent = 'SailSight installed or opened.';
+            btn.hidden = true;
+          } else if (deferredInstallPrompt) {
+            const promptEv = deferredInstallPrompt;
+            deferredInstallPrompt = null;
+            await promptEv.prompt();
+            const choice = await promptEv.userChoice;
+            if (statusEl) statusEl.textContent = choice && choice.outcome === 'accepted' ? 'SailSight installed.' : 'Installation canceled.';
+            if (!deferredInstallPrompt) btn.hidden = true;
+          }
+        } catch (err) {
+          if (statusEl) {
+            statusEl.textContent = (err && err.name === 'AbortError')
+              ? 'Installation canceled.'
+              : 'Use your browser Share menu -> Add to Home Screen.';
+          }
+        } finally {
+          btn.removeAttribute('aria-disabled');
+        }
+      });
+    }
+
     async function pollServer() {
       const banner = document.getElementById('stale-banner');
-      if (currentMode === 'http' || currentMode === 'demo') {
+      const bannerMsg = document.getElementById('stale-banner-msg');
+      const bannerGpsBtn = document.getElementById('stale-banner-gps-btn');
+      const bannerPwaLink = document.getElementById('stale-banner-pwa-link');
+
+      // Background auto-reconnect probe while Phone-GPS failover is active
+      if (autoFailoverActive && Date.now() - lastReconnectProbeMs >= 4000) {
+        lastReconnectProbeMs = Date.now();
+        const probeTarget = serverBase || (window.location.protocol === 'https:' ? 'https://sailsight.local' : window.location.origin);
         try {
-          const res = await fetch(`${serverBase}/api/race`, { headers: apiHeaders() });
-          if (res.ok) {
+          const pr = await MS.probeBoatDisplay(probeTarget);
+          if (pr && pr.ok && pr.base) {
+            serverBase = pr.base;
+            chartMgr.setApiBase(serverBase);
+            autoFailoverActive = false;
+            consecutiveMisses = 0;
+            disablePhoneGPS();
+            currentMode = 'http';
+            appConfig.source = 'http';
+            if (banner) banner.classList.remove('visible');
+            showToast(`Reconnected to ${new URL(serverBase).hostname}`);
+          }
+        } catch (e) {}
+      }
+
+      if ((currentMode === 'http' && !autoFailoverActive) || (currentMode === 'demo' && serverBase)) {
+        try {
+          const targetBase = serverBase || '';
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), 1800);
+          let res;
+          try {
+            res = await fetch(`${targetBase}/api/race`, { headers: apiHeaders(), signal: ctrl.signal });
+          } finally {
+            clearTimeout(tid);
+          }
+          if (res.status === 401) {
+            if (currentMode === 'http') {
+              document.getElementById('status-dot').className = 'status-dot dot-tie';
+              updateStatusBtnA11y('Auth');
+              if (banner && bannerMsg) {
+                bannerMsg.textContent = 'Boat display requires password — enter AP password in Settings';
+                if (bannerGpsBtn) bannerGpsBtn.style.display = 'none';
+                if (bannerPwaLink) bannerPwaLink.style.display = 'none';
+                banner.classList.add('visible');
+              }
+            }
+            stepAutonomous();
+          } else if (res.ok) {
             lastLiveOkMs = Date.now();
+            consecutiveMisses = 0;
+            hadLiveConnection = true;
+            autoFailoverActive = false;
             if (banner) banner.classList.remove('visible');
             const data = await res.json();
             if (data.venue && data.venue !== currentVenue) setVenue(data.venue, false);
@@ -4169,6 +4395,7 @@
               if (isExternalHardwareServer()) applyCustomFleetToState();
             }
             saveEspLiveBackup();
+            updateCrewSyncLinks();
             if (data.countdown != null && currentMode === 'http') countdownSec = data.countdown;
             if (data.replay) {
               replayState = data.replay;
@@ -4177,15 +4404,43 @@
             if (currentMode === 'http') {
               document.getElementById('status-dot').className = 'status-dot dot-live';
               updateStatusBtnA11y('Live');
+              const pBadge = document.getElementById('pair-status-badge');
+              if (pBadge) { pBadge.textContent = 'Connected'; pBadge.className = 'tile-badge badge-stbd'; }
             }
           } else {
-            throw new Error();
+            throw new Error('HTTP ' + res.status);
           }
         } catch (e) {
           if (currentMode === 'http') {
-            document.getElementById('status-dot').className = 'status-dot dot-demo';
-            updateStatusBtnA11y('Retry');
-            if (banner && Date.now() - lastLiveOkMs > 5000) banner.classList.add('visible');
+            consecutiveMisses++;
+            if (consecutiveMisses >= 3) {
+              updateCrewSyncLinks();
+              if (window.isSecureContext && navigator.geolocation) {
+                autoFailoverActive = true;
+                lastReconnectProbeMs = Date.now();
+                if (!gpsActive) enablePhoneGPS();
+                document.getElementById('status-dot').className = 'status-dot dot-gps';
+                updateStatusBtnA11y('GPS Backup');
+                if (banner && bannerMsg) {
+                  bannerMsg.textContent = 'ESP32 offline — Phone GPS failover active (auto-reconnecting)';
+                  if (bannerGpsBtn) bannerGpsBtn.style.display = 'none';
+                  if (bannerPwaLink) bannerPwaLink.style.display = 'none';
+                  banner.classList.add('visible');
+                }
+              } else {
+                document.getElementById('status-dot').className = 'status-dot dot-demo';
+                updateStatusBtnA11y('Offline');
+                if (banner && bannerMsg) {
+                  bannerMsg.textContent = 'ESP32 offline — holding course and fleet';
+                  if (bannerGpsBtn) bannerGpsBtn.style.display = 'inline-flex';
+                  if (bannerPwaLink) bannerPwaLink.style.display = 'inline-flex';
+                  banner.classList.add('visible');
+                }
+              }
+            } else {
+              document.getElementById('status-dot').className = 'status-dot dot-demo';
+              updateStatusBtnA11y('Retry');
+            }
           }
           stepAutonomous();
         }
@@ -4193,7 +4448,7 @@
         stepAutonomous();
       }
 
-      if (currentMode !== 'http' && countdownSec > 0) countdownSec--;
+      if ((currentMode !== 'http' || autoFailoverActive) && countdownSec > 0) countdownSec--;
 
       updateHUD();
       if (isChartVisible()) markChartDirty();
@@ -4233,19 +4488,28 @@
 
     function stepAutonomous() {
       const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
-      if (own) own._gpsControlled = !!(gpsActive && currentMode === 'gps');
+      if (own) own._gpsControlled = !!(gpsActive && (currentMode === 'gps' || autoFailoverActive));
       applyCustomFleetToState();
       MS.stepSimulatedFleet(state, 1.0, currentVenue);
     }
 
     function saveServerUrl() {
-      serverBase = document.getElementById('inp-server-url').value.trim().replace(/\/+$/, '');
-      if (serverBase && !serverBase.startsWith('http')) serverBase = 'http://' + serverBase;
+      let rawUrl = document.getElementById('inp-server-url').value.trim().replace(/\/+$/, '');
+      if (rawUrl && !rawUrl.startsWith('http')) {
+        const defaultScheme = (window.location.protocol === 'https:' && !rawUrl.startsWith('localhost') && !rawUrl.startsWith('127.'))
+          ? 'https://'
+          : 'http://';
+        rawUrl = defaultScheme + rawUrl;
+      }
+      serverBase = rawUrl;
       const passEl = document.getElementById('inp-server-pass');
       serverPass = passEl ? passEl.value : '';
       localStorage.setItem('marine_server_base', serverBase);
       localStorage.setItem('marine_server_pass', serverPass);
       chartMgr.setApiBase(serverBase);
+      autoFailoverActive = false;
+      consecutiveMisses = 0;
+      updateCrewSyncLinks();
       setSourceMode('http');
       switchTab('tactics');
     }
@@ -4262,22 +4526,46 @@
       }
     } catch (e) {}
     if (MS.installDialogLightDismissFallback) MS.installDialogLightDismissFallback();
+    if (MS.installCopyCommandSupport) MS.installCopyCommandSupport();
+    setupPwaInstallButton();
     setVenue(currentVenue, false);
+
+    // Restore cached ESP32 race snapshot or URL #state= handoff
+    let importedFromHash = false;
+    if (window.location.hash && MS.decodeRaceStateHash) {
+      const hashSnap = MS.decodeRaceStateHash(window.location.hash);
+      if (hashSnap && applyDecodedStateSnapshot(hashSnap)) {
+        importedFromHash = true;
+        try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
+        showToast('Loaded race marks, polars, and scratch sheet from link');
+      }
+    }
+    if (!importedFromHash) {
+      try {
+        const cachedRaw = localStorage.getItem('sailsight_esp_backup');
+        if (cachedRaw) {
+          const cachedSnap = JSON.parse(cachedRaw);
+          if (cachedSnap && cachedSnap.ts && Date.now() - cachedSnap.ts < 12 * 3600 * 1000) {
+            if (cachedSnap.course) state.course = cachedSnap.course;
+            if (Array.isArray(cachedSnap.fleet) && cachedSnap.fleet.length) state.fleet = cachedSnap.fleet;
+            if (cachedSnap.polars) state.polars = cachedSnap.polars;
+          }
+        }
+      } catch (e) {}
+    }
+
     applyConfig();
     syncWorkspaceLayout();
+    updateCrewSyncLinks();
 
-    // Auto-connect to ESP32 hardware feed when opened directly at /phone on an ESP32 display
-    if (!localStorage.getItem('marine_config') && window.location.protocol.startsWith('http')) {
-      fetch('/api/status', { headers: apiHeaders() })
-        .then(r => r.ok ? r.json() : null)
-        .then(hw => {
-          if (hw && (hw.nmea || hw.wifi || hw.vessels !== undefined)) {
-            serverBase = window.location.origin;
-            chartMgr.setApiBase(serverBase);
-            setSourceMode('http');
-          }
-        }).catch(() => {});
-    }
+    // Auto-discover boat display (same-origin ESP32/sim, https://sailsight.local, or https://192.168.4.1)
+    discoverAndConnectBoat(false).then((found) => {
+      if (!found && importedFromHash && window.isSecureContext && navigator.geolocation) {
+        setSourceMode('gps');
+      } else if (!found && serverBase) {
+        setSourceMode('http');
+      }
+    });
     fetch(`${serverBase}/api/config`, { headers: apiHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(serverCfg => {

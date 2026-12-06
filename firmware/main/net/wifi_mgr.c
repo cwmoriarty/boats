@@ -18,7 +18,9 @@
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 
+#include "mdns_srv.h"
 #include "settings.h"
+#include "web_server.h"
 
 static const char *TAG = "wifi";
 
@@ -138,6 +140,7 @@ static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *da
         s_ap_channel = e->channel;
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_START) {
         xEventGroupSetBits(s_ev, EV_AP_STARTED);
+        mdns_srv_notify_network_changed();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
         // DHCP couldn't renew: still joined, but with no address. wifi_task rejoins.
         ESP_LOGW(TAG, "lost IP");
@@ -160,6 +163,7 @@ static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *da
         ESP_LOGI(TAG, "got IP %s", s_status.sta_ip);
         xEventGroupClearBits(s_ev, EV_DISCONNECTED);
         xEventGroupSetBits(s_ev, EV_GOT_IP | EV_PROBE_NOW | EV_STA_CHANGED);
+        mdns_srv_notify_network_changed();
     }
 }
 
@@ -314,6 +318,9 @@ static void probe_task(void *arg)
         uint32_t ms = s_status.net == WIFI_NET_PORTAL ? PROBE_PORTAL_MS : PROBE_ONLINE_MS;
         xEventGroupWaitBits(s_ev, EV_PROBE_NOW, pdTRUE, pdFALSE, pdMS_TO_TICKS(ms));
         if (!wifi_mgr_has_ip()) continue;
+        char cur_ip[16];
+        LOCKED(strlcpy(cur_ip, s_status.sta_ip, sizeof(cur_ip)));
+        if (cur_ip[0]) web_server_on_sta_ip(cur_ip);
         wifi_net_t r = probe_once();
         if (r == WIFI_NET_OFFLINE) { // one lost packet shouldn't flip the icon
             vTaskDelay(pdMS_TO_TICKS(3000));
@@ -517,7 +524,7 @@ void wifi_mgr_start(void)
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     s_sta_netif = esp_netif_create_default_wifi_sta();
     s_ap_netif = esp_netif_create_default_wifi_ap();
-    esp_netif_set_hostname(s_sta_netif, "ais-display");
+    esp_netif_set_hostname(s_sta_netif, "sailsight");
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
@@ -555,7 +562,8 @@ void wifi_mgr_start(void)
     xTaskCreate(wifi_task, "wifi_mgr", 4096, NULL, 4, NULL); // internal: it saves to flash
     // These two only wait on the network: their stacks in PSRAM, as internal RAM is short.
     xTaskCreateWithCaps(dns_task, "dns", 4096, NULL, 3, NULL, MALLOC_CAP_SPIRAM);
-    xTaskCreateWithCaps(probe_task, "net_probe", 6144, NULL, 3, NULL, MALLOC_CAP_SPIRAM);
+    xTaskCreateWithCaps(probe_task, "net_probe", 8192, NULL, 3, NULL, MALLOC_CAP_SPIRAM);
+    mdns_srv_start();
 }
 
 bool wifi_mgr_has_ip(void)

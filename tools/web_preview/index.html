@@ -945,10 +945,20 @@
       </section>
 
       <section class="cfg-section">
-        <h2 class="cfg-heading">Telemetry source</h2>
-        <div class="opt-grid-2">
+        <h2 class="cfg-heading">Telemetry source and boat pairing</h2>
+        <div class="opt-grid-2" style="margin-bottom:8px;">
           <button type="button" id="idx-src-sim" class="btn-ctrl active-opt" onclick="setIdxSource('demo')">Simulated fleet</button>
-          <button type="button" id="idx-src-live" class="btn-ctrl" onclick="setIdxSource('live')">Live NMEA stream</button>
+          <button type="button" id="idx-src-live" class="btn-ctrl" onclick="setIdxSource('live')">Boat display (sailsight.local)</button>
+        </div>
+        <label class="cfg-label" for="idx-server-url">Boat display URL (HTTPS when on boatrace.cwmoriarty.com)</label>
+        <div class="cfg-row" style="margin-bottom:8px;">
+          <input id="idx-server-url" type="url" class="cfg-select" placeholder="https://sailsight.local" autocorrect="off" autocapitalize="none" spellcheck="false">
+          <input id="idx-server-pass" type="password" class="cfg-select" style="flex:0 1 150px;" placeholder="AP password" autocomplete="current-password">
+          <button type="button" class="btn-ctrl" onclick="saveIdxServerConn()">Connect</button>
+        </div>
+        <div class="opt-grid-2">
+          <a href="http://sailsight.local/sailsight.mobileconfig" class="btn-ctrl">Pair iPhone / iPad (.mobileconfig)</a>
+          <a href="http://sailsight.local/ca.crt" class="btn-ctrl">CA cert (Android / Mac)</a>
         </div>
       </section>
 
@@ -1015,6 +1025,18 @@
     let ribbonFormat = 1;
     let currentVenue = 'manchester';
     let lastLiveOkMs = Date.now();
+    let idxServerBase = localStorage.getItem('marine_server_base') || '';
+    let idxServerPass = localStorage.getItem('marine_server_pass') || '';
+    let idxConsecutiveMisses = 0;
+    let idxGpsWatchId = null;
+    chartMgr.setApiBase(idxServerBase);
+
+    function idxApiUrl(path) {
+      return `${idxServerBase || ''}${path}`;
+    }
+    function idxApiHeaders(extra) {
+      return MS.buildAuthHeaders(extra, idxServerPass);
+    }
     let selectedBoatMmsi = null;
     let lastProjectedFleet = [];
     let replayState = { recording: false, replaying: false, speed: 1, frame: 0, total_frames: 0, has_track: false };
@@ -2566,12 +2588,69 @@
       }
     }
 
+    function saveIdxServerConn() {
+      const uEl = document.getElementById('idx-server-url');
+      const pEl = document.getElementById('idx-server-pass');
+      let u = (uEl && uEl.value.trim().replace(/\/+$/, '')) || '';
+      if (u && !u.startsWith('http')) {
+        u = ((window.location.protocol === 'https:' && !u.startsWith('localhost') && !u.startsWith('127.')) ? 'https://' : 'http://') + u;
+      }
+      idxServerBase = u;
+      idxServerPass = (pEl && pEl.value) || '';
+      localStorage.setItem('marine_server_base', idxServerBase);
+      localStorage.setItem('marine_server_pass', idxServerPass);
+      chartMgr.setApiBase(idxServerBase);
+      idxConsecutiveMisses = 0;
+      setIdxSource('live', true);
+    }
+
+    function startIdxFailoverGps() {
+      if (idxGpsWatchId !== null || !window.isSecureContext || !navigator.geolocation) return;
+      idxGpsWatchId = navigator.geolocation.watchPosition((pos) => {
+        const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+        if (!own) return;
+        own._gpsControlled = true;
+        own.lat = pos.coords.latitude;
+        own.lon = pos.coords.longitude;
+        if (pos.coords.speed != null && !isNaN(pos.coords.speed)) own.sog = pos.coords.speed * 1.94384;
+        if (pos.coords.heading != null && !isNaN(pos.coords.heading)) {
+          own.cog = pos.coords.heading;
+          own.heading = pos.coords.heading;
+        }
+        markDirty();
+      }, () => {}, { enableHighAccuracy: true, maximumAge: 1000, timeout: 7000 });
+    }
+
+    function stopIdxFailoverGps() {
+      if (idxGpsWatchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(idxGpsWatchId);
+        idxGpsWatchId = null;
+      }
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      if (own) own._gpsControlled = false;
+    }
+
     async function pollHelmTick() {
       const banner = document.getElementById('stale-banner');
+      const isStaticPwa = window.location.hostname === 'boatrace.cwmoriarty.com' || window.location.hostname.endsWith('.github.io');
+      const shouldPollApi = useLiveApi || !isStaticPwa || !!idxServerBase;
       try {
-        const res = await fetch('/api/race');
+        if (!shouldPollApi) throw new Error('offline-sim');
+        if (idxConsecutiveMisses >= 3 && (idxConsecutiveMisses % 4) !== 0) {
+          throw new Error('failover-backoff');
+        }
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 1800);
+        let res;
+        try {
+          res = await fetch(idxApiUrl('/api/race'), { headers: idxApiHeaders(), signal: ctrl.signal });
+        } finally {
+          clearTimeout(tid);
+        }
         if (!res.ok) throw new Error('HTTP ' + res.status);
         lastLiveOkMs = Date.now();
+        idxConsecutiveMisses = 0;
+        stopIdxFailoverGps();
         if (banner) banner.classList.remove('visible');
         const data = await res.json();
         if (data.venue && data.venue !== currentVenue) {
@@ -2604,8 +2683,17 @@
           updateReplayButtons();
         }
       } catch (e) {
-        if (useLiveApi && banner && Date.now() - lastLiveOkMs > 5000) {
-          banner.classList.add('visible');
+        if (useLiveApi) {
+          idxConsecutiveMisses++;
+          if (idxConsecutiveMisses >= 3) {
+            startIdxFailoverGps();
+            if (banner) {
+              banner.textContent = (window.isSecureContext && navigator.geolocation)
+                ? 'ESP32 offline — Phone/Tablet GPS failover active (watching for sailsight.local)'
+                : 'Telemetry feed disconnected — showing last known fleet positions';
+              banner.classList.add('visible');
+            }
+          }
         }
         MS.stepSimulatedFleet(state, 1.0, currentVenue);
         updateLegButton();
@@ -2628,7 +2716,34 @@
       });
     }
 
+    if (window.location.hash && MS.decodeRaceStateHash) {
+      const snap = MS.decodeRaceStateHash(window.location.hash);
+      if (snap) {
+        if (snap.venue) setVenue(snap.venue, false);
+        if (snap.course) state.course = snap.course;
+        if (Array.isArray(snap.fleet) && snap.fleet.length) state.fleet = snap.fleet;
+        if (snap.polars) state.polars = snap.polars;
+        if (snap.countdown != null) countdownRemaining = snap.countdown;
+        try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
+      }
+    }
     loadIdxConfig();
+    {
+      const uEl = document.getElementById('idx-server-url');
+      const pEl = document.getElementById('idx-server-pass');
+      if (uEl && idxServerBase) uEl.value = idxServerBase;
+      if (pEl && idxServerPass) pEl.value = idxServerPass;
+      if (MS.probeBoatDisplay) {
+        MS.probeBoatDisplay(idxServerBase).then((pr) => {
+          if (pr && pr.ok && pr.base) {
+            idxServerBase = pr.base;
+            chartMgr.setApiBase(idxServerBase);
+            if (uEl && !uEl.value) uEl.value = idxServerBase;
+            setIdxSource('live', false);
+          }
+        }).catch(() => {});
+      }
+    }
     pollHelmTick();
     markDirty();
   </script>

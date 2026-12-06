@@ -88,8 +88,8 @@ static void refresh(void)
 } while (0)
     if (w.state == WIFI_MGR_STA_CONNECTED) {
         APP("Wi-Fi: #3ccf7a %s#  (%d dBm)\nIP address: #3fa7f5 %s#  /  %s\nGateway: %s\nMAC: %s\n"
-            "Internet: %s\nSettings: http://%s/   Rail HUD: http://%s/phone\n",
-            w.sta_ssid, w.rssi, w.sta_ip, w.sta_netmask, w.sta_gw, w.sta_mac, net_text(&w), w.sta_ip, w.sta_ip);
+            "Internet: %s\nSettings: http://sailsight.local/   App: boatrace.cwmoriarty.com\n",
+            w.sta_ssid, w.rssi, w.sta_ip, w.sta_netmask, w.sta_gw, w.sta_mac, net_text(&w));
     } else if (w.state == WIFI_MGR_STA_CONNECTING) {
         APP("Wi-Fi: #f5b13f connecting to %s...#\nMAC: %s\n", w.sta_ssid, w.sta_mac);
     } else {

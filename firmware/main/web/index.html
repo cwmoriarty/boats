@@ -199,10 +199,12 @@
   <section>
     <h2>Sailing race</h2>
     <div class="btn-row" style="margin-top:4px; margin-bottom:8px;">
-      <a class="btn-link" href="/phone" target="_blank" rel="noopener">Open Rail HUD companion (/phone)</a>
+      <a class="btn-link" href="/phone" target="_blank" rel="noopener">Open Rail HUD (/phone)</a>
+      <a class="btn-link secondary" href="/sailsight.mobileconfig">Pair iPhone / iPad (.mobileconfig)</a>
+      <a class="btn-link secondary" href="/ca.crt">Download CA cert (Android / Mac)</a>
       <a class="btn-link secondary" href="/api/export.gpx" download="sailsight-track.gpx">Download GPX track</a>
     </div>
-    <div class="hint">Open <code>/phone</code> on crew phones connected to this display's Wi-Fi for live tactical start bias, laylines, polar targets, and PHRF standings.</div>
+    <div class="hint">For offline + Phone GPS failover if boat power drops: install <code>https://boatrace.cwmoriarty.com</code> to your Home Screen on shore, then install the boat certificate above once so the app connects directly to <code>https://sailsight.local</code> on boat Wi-Fi.</div>
     <div class="row">
       <div>
         <label for="own_mmsi">Own boat MMSI</label>

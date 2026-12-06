@@ -2071,6 +2071,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
             if extra_headers:
                 for k, v in extra_headers.items():
                     self.send_header(k, v)
@@ -2091,6 +2092,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
             self.end_headers()
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -2099,6 +2101,15 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         clean_path = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
+
+        if clean_path == "/api/pair_info":
+            self._send_json(200, {
+                "ok": True,
+                "hostname": "sailsight.local",
+                "pwa_url": "https://boatrace.cwmoriarty.com",
+                "simulator": True,
+            }, head_only=head_only)
+            return
 
         if clean_path == "/api/config":
             with CONFIG_LOCK:

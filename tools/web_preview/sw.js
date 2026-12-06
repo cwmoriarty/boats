@@ -1,6 +1,6 @@
 // SailSight Service Worker (PWA Offline Shell + Bounded LRU NOAA Chart Cache)
-const CACHE_NAME = 'sailsight-shell-v6';
-const CHART_CACHE = 'sailsight-charts-v3';
+const CACHE_NAME = 'sailsight-shell-v7';
+const CHART_CACHE = 'sailsight-charts-v4';
 const MAX_CHART_TILES = 96;
 const APP_SHELL = [
   '/',
@@ -40,10 +40,42 @@ async function trimChartCache(cache) {
   } catch (e) {}
 }
 
+async function fetchDirectNoaaChart(urlObj) {
+  const bbox = urlObj.searchParams.get('bbox') || '';
+  const w = urlObj.searchParams.get('width') || '512';
+  const h = urlObj.searchParams.get('height') || '512';
+  if (!bbox) return null;
+
+  const noaaWms = 'https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/WMSServer?' +
+    `SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=1,2,3,4,5,6,7&CRS=EPSG:3857&BBOX=${encodeURIComponent(bbox)}&WIDTH=${encodeURIComponent(w)}&HEIGHT=${encodeURIComponent(h)}&FORMAT=image/png&TRANSPARENT=FALSE`;
+  try {
+    const r1 = await fetch(noaaWms, { mode: 'cors' });
+    const ct1 = (r1.headers && r1.headers.get('content-type')) || '';
+    if (r1.ok && ct1.includes('image/png')) return r1;
+  } catch (e) {}
+
+  const oceanExport = 'https://services.arcgisonline.com/arcgis/rest/services/Ocean/World_Ocean_Base/MapServer/export?' +
+    `bbox=${encodeURIComponent(bbox)}&bboxSR=3857&imageSR=3857&size=${encodeURIComponent(w)},${encodeURIComponent(h)}&format=png32&f=image`;
+  try {
+    const r2 = await fetch(oceanExport, { mode: 'cors' });
+    const ct2 = (r2.headers && r2.headers.get('content-type')) || '';
+    if (r2.ok && ct2.includes('image/png')) return r2;
+  } catch (e) {}
+
+  return null;
+}
+
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
+  // Do not intercept cross-origin telemetry requests to ESP32 (sailsight.local / 192.168.4.1)
+  // or direct NOAA/ArcGIS upstream fetches.
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
   // Cache-first with true LRU refresh for NOAA / Ocean WMS nautical chart tiles
+  // Works both against local race_sim.py (/api/chart_wms) and static GitHub Pages (boatrace.cwmoriarty.com)!
   if (url.pathname === '/api/chart_wms' && event.request.method === 'GET') {
     event.respondWith(
       caches.open(CHART_CACHE).then(async (cache) => {
@@ -55,13 +87,26 @@ self.addEventListener('fetch', (event) => {
           return cached;
         }
         try {
-          const resp = await fetch(event.request);
-          const ct = (resp && resp.headers && resp.headers.get('content-type')) || '';
-          if (resp && resp.status === 200 && ct.includes('image/png')) {
+          let resp = null;
+          const isStaticHost = self.location.hostname === 'boatrace.cwmoriarty.com' || self.location.hostname.endsWith('.github.io');
+          if (!isStaticHost) {
+            try {
+              const localResp = await fetch(event.request);
+              const lct = (localResp && localResp.headers && localResp.headers.get('content-type')) || '';
+              if (localResp && localResp.status === 200 && lct.includes('image/png')) {
+                resp = localResp;
+              }
+            } catch (e) {}
+          }
+          if (!resp) {
+            resp = await fetchDirectNoaaChart(url);
+          }
+          if (resp && resp.status === 200) {
             const copy = resp.clone();
             event.waitUntil(cache.put(event.request, copy).then(() => trimChartCache(cache)));
+            return resp;
           }
-          return resp;
+          return new Response('', { status: 504 });
         } catch (err) {
           return new Response('', { status: 504 });
         }
