@@ -56,28 +56,33 @@ jobs:
   esp32-firmware-build:
     name: ESP-IDF Target Build (${{ matrix.project }})
     runs-on: ubuntu-latest
-    container:
-      image: espressif/idf:v5.5.5
     strategy:
       fail-fast: false
       matrix:
         include:
           - project: firmware
-            cmd: (IDF_TARGET=esp32p4 idf.py reconfigure || IDF_TARGET=esp32p4 idf.py reconfigure) && idf.py build
+            cmd: IDF_TARGET=esp32p4 idf.py build
             artifact_glob: firmware/build/*.bin
           - project: coprocessor
             cmd: idf.py set-target esp32c6 && idf.py build
             artifact_glob: coprocessor/build/*.bin
     steps:
+      - name: Free runner disk space for ESP-IDF toolchain image
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h /
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Build ${{ matrix.project }}
-        working-directory: ${{ matrix.project }}
         shell: bash
         run: |
-          . /opt/esp/idf/export.sh
-          ${{ matrix.cmd }}
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -w "/work/${{ matrix.project }}" \
+            espressif/idf:v5.5.5 \
+            bash -lc 'git config --global --add safe.directory /work && . /opt/esp/idf/export.sh && ${{ matrix.cmd }}'
 
       - name: Upload ${{ matrix.project }} firmware binaries
         uses: actions/upload-artifact@v4
