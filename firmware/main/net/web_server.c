@@ -1465,7 +1465,9 @@ static esp_err_t export_gpx_get(httpd_req_t *req)
             strftime(iso, sizeof(iso), "%Y-%m-%dT%H:%M:%SZ", &tm_utc);
         } else {
             snprintf(iso, sizeof(iso), "1970-01-01T%02u:%02u:%02uZ",
-                     (pts[i].epoch_s / 3600u) % 24u, (pts[i].epoch_s / 60u) % 60u, pts[i].epoch_s % 60u);
+                     (unsigned)((pts[i].epoch_s / 3600u) % 24u),
+                     (unsigned)((pts[i].epoch_s / 60u) % 60u),
+                     (unsigned)(pts[i].epoch_s % 60u));
         }
         len += snprintf(chunk + len, 2048 - len,
                         "    <trkpt lat=\"%.6f\" lon=\"%.6f\"><time>%s</time><speed>%.2f</speed><course>%u</course></trkpt>\n",

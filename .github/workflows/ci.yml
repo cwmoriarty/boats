@@ -75,15 +75,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Cache ESP-IDF ccache and managed component downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/idf-ccache
+            /tmp/idf-comp-cache
+          key: idf-v5.5.5-${{ matrix.project }}-${{ hashFiles('**/dependencies.lock', '**/sdkconfig.defaults') }}-${{ github.sha }}
+          restore-keys: |
+            idf-v5.5.5-${{ matrix.project }}-${{ hashFiles('**/dependencies.lock', '**/sdkconfig.defaults') }}-
+            idf-v5.5.5-${{ matrix.project }}-
+
       - name: Build ${{ matrix.project }}
         shell: bash
         run: |
+          mkdir -p /tmp/idf-ccache /tmp/idf-comp-cache
           docker run --rm \
             -e IDF_COMPONENT_CHECK_NEW_VERSION=0 \
+            -e CCACHE_DIR=/ccache \
+            -v /tmp/idf-ccache:/ccache \
+            -v /tmp/idf-comp-cache:/root/.cache/Espressif \
             -v "$GITHUB_WORKSPACE:/work" \
             -w "/work/${{ matrix.project }}" \
             espressif/idf:v5.5.5 \
             bash -lc 'git config --global --add safe.directory /work && . /opt/esp/idf/export.sh && ${{ matrix.cmd }}'
+          sudo chown -R "$(id -u):$(id -g)" /tmp/idf-ccache /tmp/idf-comp-cache "${{ matrix.project }}/build"
 
       - name: Upload ${{ matrix.project }} firmware binaries
         uses: actions/upload-artifact@v4

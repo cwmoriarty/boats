@@ -459,11 +459,6 @@ static void refresh_cockpit(void)
     #undef r
 }
 
-bool ui_race_map_enabled(void)
-{
-    return s_map_layer_on;
-}
-
 static void timer_cb(lv_timer_t *t)
 {
     (void)t;
