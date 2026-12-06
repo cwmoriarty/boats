@@ -79,6 +79,7 @@ jobs:
         shell: bash
         run: |
           docker run --rm \
+            -e IDF_COMPONENT_CHECK_NEW_VERSION=0 \
             -v "$GITHUB_WORKSPACE:/work" \
             -w "/work/${{ matrix.project }}" \
             espressif/idf:v5.5.5 \

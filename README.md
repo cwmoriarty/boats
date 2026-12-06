@@ -111,7 +111,7 @@ git clone -b v5.5.5 --recursive https://github.com/espressif/esp-idf.git ~/esp/e
 . ~/esp/esp-idf/export.sh
 
 cd firmware
-idf.py build
+IDF_COMPONENT_CHECK_NEW_VERSION=0 idf.py build
 idf.py -p /dev/ttyACM0 flash monitor
 ```
 
