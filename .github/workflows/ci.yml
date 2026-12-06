@@ -57,13 +57,13 @@ jobs:
     name: ESP-IDF Target Build (${{ matrix.project }})
     runs-on: ubuntu-latest
     container:
-      image: espressif/idf:release-v5.5
+      image: espressif/idf:v5.5.5
     strategy:
       fail-fast: false
       matrix:
         include:
           - project: firmware
-            cmd: idf.py build
+            cmd: (IDF_TARGET=esp32p4 idf.py reconfigure || IDF_TARGET=esp32p4 idf.py reconfigure) && idf.py build
             artifact_glob: firmware/build/*.bin
           - project: coprocessor
             cmd: idf.py set-target esp32c6 && idf.py build
