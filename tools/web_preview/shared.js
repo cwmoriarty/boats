@@ -1159,12 +1159,17 @@
           { shift: Number(twdShift || 0) }
         ];
 
+    const lastShiftVal = Number(pts[pts.length - 1].shift) || 0;
+    const windKey = `${theme}|${starboardTack ? 1 : 0}|${Math.round(Number(twd) || 0)}|${Math.round(Number(twdMedian ?? twd) || 0)}|${pts.length}|${lastShiftVal.toFixed(1)}`;
+    if (svgEl.dataset.windKey === windKey) return;
+    svgEl.dataset.windKey = windKey;
+
     const maxAbs = Math.max(10, ...pts.map(p => Math.abs(Number(p.shift) || 0)));
     const scaleMax = Math.ceil(maxAbs / 4) * 4;
     const tackSign = starboardTack ? 1 : -1;
 
     const coords = pts.map((p, idx) => {
-      const x = padL + (pts.length === 1 ? plotW : (idx / (pts.length - 1)) * plotW);
+      const x = padL + (idx / (pts.length - 1)) * plotW;
       const val = (Number(p.shift) || 0) * tackSign;
       const clamped = Math.max(-scaleMax, Math.min(scaleMax, val));
       const y = midY - (clamped / scaleMax) * (plotH / 2);

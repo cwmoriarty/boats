@@ -7,7 +7,7 @@
 set -e
 cd "$(dirname "$0")"
 CC=${CC:-cc}
-CFLAGS="-std=c11 -Wall -Wextra -Werror -g -fsanitize=address,undefined -I../../components/ais/include -I../../components/ais_demod/include -I../../main/geo"
+CFLAGS="-std=c11 -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -I../../components/ais/include -I../../components/ais_demod/include -I../../main/geo"
 mkdir -p build
 $CC $CFLAGS -o build/test_ais test_ais.c ../../components/ais/ais.c -lm
 $CC $CFLAGS -o build/test_geo test_geo.c ../../main/geo/geo.c -lm

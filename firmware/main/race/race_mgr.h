@@ -66,6 +66,7 @@ void race_mgr_stop(void);
 
 // Multi-leg courses, custom polars, scratch-sheet import, snapshots, and debrief/GPX
 bool race_mgr_get_snapshot(race_session_t *out);
+uint32_t race_mgr_generation(void);
 bool race_mgr_set_waypoints(const race_mark_t *marks, int count, int active_idx);
 int race_mgr_step_mark(int delta);
 int race_mgr_import_scratch(const char *csv, bool replace_non_own);

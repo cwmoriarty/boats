@@ -497,7 +497,8 @@ bool race_add_boat(race_session_t *r, uint32_t mmsi, const char *sail_no, const 
         memset(b, 0, sizeof(*b));
         b->mmsi = mmsi;
         b->tcf = race_calc_phrf_tot_factor(phrf, 650.0f, 550.0f);
-    } else if (b->tcf <= 0.01f) {
+    } else if (b->tcf <= 0.01f ||
+               (b->phrf != phrf && fabsf(b->tcf - race_calc_phrf_tot_factor(b->phrf, 650.0f, 550.0f)) < 1e-4f)) {
         b->tcf = race_calc_phrf_tot_factor(phrf, 650.0f, 550.0f);
     }
     if (sail_no && sail_no[0]) snprintf(b->sail_no, sizeof(b->sail_no), "%s", sail_no);
@@ -867,6 +868,7 @@ static const float POLAR_SPEED_GRID[7][12] = {
 
 float race_calc_target_speed(float tws_kn, float twa_deg)
 {
+    if (!isfinite(tws_kn) || tws_kn <= 0.05f) return 0.0f;
     float tws = fmaxf(6.0f, fminf(20.0f, tws_kn));
     float twa = fmaxf(35.0f, fminf(165.0f, fabsf(twa_deg)));
 
@@ -883,7 +885,9 @@ float race_calc_target_speed(float tws_kn, float twa_deg)
     float p10 = POLAR_SPEED_GRID[si + 1][ai];
     float p11 = POLAR_SPEED_GRID[si + 1][ai + 1];
 
-    return (1.0f - u) * ((1.0f - v) * p00 + v * p01) + u * ((1.0f - v) * p10 + v * p11);
+    float spd = (1.0f - u) * ((1.0f - v) * p00 + v * p01) + u * ((1.0f - v) * p10 + v * p11);
+    if (tws_kn < 6.0f) spd *= (tws_kn / 6.0f);
+    return spd;
 }
 
 bool race_parse_polar_csv(race_polar_table_t *out, const char *csv, const char *boat_class)

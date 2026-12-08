@@ -87,7 +87,7 @@
       --border: #3d0909;
       --border-strong: #6b1111;
       --fg: #ff4545;
-      --fg-muted: #b32626;
+      --fg-muted: #d43535;
       --accent: #ff3b30;
       --accent-hover: #ff5247;
       --accent-soft: rgba(255, 59, 48, 0.16);
@@ -446,7 +446,7 @@
       font-size: 0.72rem;
       font-weight: 600;
       padding: 4px 10px;
-      min-block-size: 28px;
+      min-block-size: var(--target-size);
       border-radius: 6px;
       cursor: pointer;
       display: inline-flex;
@@ -519,7 +519,7 @@
       font-size: 0.76rem;
       cursor: pointer;
       padding: 4px 0;
-      min-block-size: 28px;
+      min-block-size: var(--target-size);
       text-align: right;
       text-decoration: underline;
       text-decoration-style: dotted;
@@ -1174,8 +1174,8 @@
 
   <div id="stale-banner" class="stale-banner" role="alert">
     <span id="stale-banner-msg">ESP32 link lost — holding last course and fleet</span>
-    <button type="button" id="stale-banner-gps-btn" class="marine-pill is-on" style="margin-left:8px; min-block-size:32px; padding:2px 10px;" onclick="failoverToLocalBackup()">Switch to Phone GPS</button>
-    <a id="stale-banner-pwa-link" href="https://boatrace.cwmoriarty.com/phone.html" class="marine-pill is-on" style="display:none; margin-left:8px; min-block-size:32px; padding:2px 10px; text-decoration:none;">Open HTTPS GPS Backup</a>
+    <button type="button" id="stale-banner-gps-btn" class="marine-pill is-on" style="margin-left:8px; min-block-size:44px; padding:2px 12px;" onclick="failoverToLocalBackup()">Switch to Phone GPS</button>
+    <a id="stale-banner-pwa-link" href="https://boatrace.cwmoriarty.com/phone.html" class="marine-pill is-on" style="display:none; margin-left:8px; min-block-size:44px; padding:2px 12px; text-decoration:none;">Open HTTPS GPS Backup</a>
   </div>
 
   <main class="app-main">
@@ -1217,7 +1217,7 @@
             </div>
             <div class="hero-side">
               <span id="rail-status-tag" class="tile-badge badge-stbd">Saving time</span>
-              <button type="button" id="rail-comp-name" class="rival-btn" onclick="cyclePinnedRival()">vs Osprey (C&amp;C 44)</button>
+              <button type="button" id="rail-comp-name" class="rival-btn" aria-label="Cycle watched rival boat" onclick="cyclePinnedRival()">vs Osprey (C&amp;C 44)</button>
             </div>
           </div>
           <p id="rail-handicap-narrative" class="tile-narrative">
@@ -1954,7 +1954,7 @@
 
   <dialog id="dlg-import-scratch" class="marine-dialog" closedby="any" aria-labelledby="dlg-scratch-title">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-      <h1 id="dlg-scratch-title" style="font-size:0.96rem; font-weight:600; margin:0;">Import scratch sheet</h1>
+      <h2 id="dlg-scratch-title" style="font-size:0.96rem; font-weight:600; margin:0;">Import scratch sheet</h2>
       <button type="button" class="marine-pill" onclick="document.getElementById('dlg-import-scratch').close()">Close</button>
     </div>
     <p style="font-size:0.76rem; color:var(--fg-muted); margin:0; line-height:1.45;">
@@ -1980,7 +1980,7 @@
 
   <dialog id="dlg-import-polar" class="marine-dialog" closedby="any" aria-labelledby="dlg-polar-title">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-      <h1 id="dlg-polar-title" style="font-size:0.96rem; font-weight:600; margin:0;">Import hull polars</h1>
+      <h2 id="dlg-polar-title" style="font-size:0.96rem; font-weight:600; margin:0;">Import hull polars</h2>
       <button type="button" class="marine-pill" onclick="document.getElementById('dlg-import-polar').close()">Close</button>
     </div>
     <p style="font-size:0.76rem; color:var(--fg-muted); margin:0; line-height:1.45;">
@@ -2481,7 +2481,7 @@
         : [c.windward, c.leeward].filter(Boolean);
       if (!wps.length) return;
       const curIdx = Number(c.active_mark_idx) || 0;
-      const nextIdx = Math.max(0, Math.min(wps.length - 1, curIdx + Number(delta)));
+      const nextIdx = ((curIdx + Number(delta)) % wps.length + wps.length) % wps.length;
       state.course.waypoints = wps;
       state.course.active_mark_idx = nextIdx;
       state.course.active_target = wps[nextIdx];
@@ -2704,10 +2704,14 @@
       showToast('Session track reset');
     }
 
-    function saveEspLiveBackup() {
+    let lastBackupSaveMs = 0;
+    function saveEspLiveBackup(force = false) {
+      const now = Date.now();
+      if (!force && now - lastBackupSaveMs < 10000) return;
+      lastBackupSaveMs = now;
       try {
         localStorage.setItem('sailsight_esp_backup', JSON.stringify({
-          ts: Date.now(),
+          ts: now,
           venue: currentVenue,
           twd: state.twd,
           tws: state.tws,
@@ -3024,12 +3028,16 @@
       if (name === 'config') {
         applyConfig();
         renderFleetManager();
+        updateCrewSyncLinks();
       }
     }
 
     async function requestWakeLock() {
-      if (!('wakeLock' in navigator)) return;
-      try { wakeLock = await navigator.wakeLock.request('screen'); } catch (err) {}
+      if (!('wakeLock' in navigator) || wakeLock !== null) return;
+      try {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      } catch (err) {}
     }
     async function releaseWakeLock() {
       if (wakeLock !== null) {
@@ -3065,8 +3073,6 @@
 
     function toggleVoiceCoach() {
       voiceEnabled = !voiceEnabled;
-      appConfig.flags.voice_coach = voiceEnabled;
-      saveAppConfig();
       updateRailVoiceUI();
       if (voiceEnabled) speakTactical('Voice coach enabled.', true);
       else if ('speechSynthesis' in window) window.speechSynthesis.cancel();
@@ -4410,7 +4416,7 @@
               if (isExternalHardwareServer()) applyCustomFleetToState();
             }
             saveEspLiveBackup();
-            updateCrewSyncLinks();
+            if (activeTab === 'config') updateCrewSyncLinks();
             if (data.countdown != null && currentMode === 'http') countdownSec = data.countdown;
             if (data.replay) {
               replayState = data.replay;
@@ -4584,37 +4590,43 @@
       } else if (!found && serverBase) {
         setSourceMode('http');
       }
+      if (found || serverBase) {
+        fetch(`${serverBase}/api/config`, { headers: apiHeaders() })
+          .then(r => r.ok ? r.json() : null)
+          .then(serverCfg => {
+            if (!serverCfg) return;
+            if (serverCfg.flags) Object.assign(appConfig.flags, serverCfg.flags);
+            if (serverCfg.theme) appConfig.theme = serverCfg.theme;
+            if (serverCfg.wake_lock !== undefined) appConfig.wake_lock = !!serverCfg.wake_lock;
+            if (serverCfg.venue && serverCfg.venue !== currentVenue) setVenue(serverCfg.venue, false);
+            if (serverCfg.source) appConfig.source = serverCfg.source;
+            if (!isExternalHardwareServer()) {
+              if (Object.keys(customFleetMap).length > 0) {
+                syncCustomFleetToServer(false, null);
+              } else if (serverCfg.custom_fleet && typeof serverCfg.custom_fleet === 'object' && Object.keys(serverCfg.custom_fleet).length > 0) {
+                customFleetMap = serverCfg.custom_fleet;
+                applyCustomFleetToState();
+                renderFleetManager();
+                renderFleetList();
+              }
+            }
+            applyConfig();
+            updateHUD();
+          }).catch(() => {});
+        fetch(`${serverBase}/api/replay`, { headers: apiHeaders() })
+          .then(r => r.ok ? r.json() : null)
+          .then(rep => {
+            if (rep) {
+              replayState = rep;
+              updatePhoneReplayButtons();
+            }
+          }).catch(() => {});
+      }
     });
-    fetch(`${serverBase}/api/config`, { headers: apiHeaders() })
-      .then(r => r.ok ? r.json() : null)
-      .then(serverCfg => {
-        if (!serverCfg) return;
-        if (serverCfg.flags) Object.assign(appConfig.flags, serverCfg.flags);
-        if (serverCfg.theme) appConfig.theme = serverCfg.theme;
-        if (serverCfg.wake_lock !== undefined) appConfig.wake_lock = !!serverCfg.wake_lock;
-        if (serverCfg.venue && serverCfg.venue !== currentVenue) setVenue(serverCfg.venue, false);
-        if (serverCfg.source) appConfig.source = serverCfg.source;
-        if (!isExternalHardwareServer()) {
-          if (Object.keys(customFleetMap).length > 0) {
-            syncCustomFleetToServer(false, null);
-          } else if (serverCfg.custom_fleet && typeof serverCfg.custom_fleet === 'object' && Object.keys(serverCfg.custom_fleet).length > 0) {
-            customFleetMap = serverCfg.custom_fleet;
-            applyCustomFleetToState();
-            renderFleetManager();
-            renderFleetList();
-          }
-        }
-        applyConfig();
-        updateHUD();
-      }).catch(() => {});
-    fetch(`${serverBase}/api/replay`, { headers: apiHeaders() })
-      .then(r => r.ok ? r.json() : null)
-      .then(rep => {
-        if (rep) {
-          replayState = rep;
-          updatePhoneReplayButtons();
-        }
-      }).catch(() => {});
+    if (appConfig.wake_lock) {
+      requestWakeLock();
+      window.addEventListener('pointerdown', () => { if (appConfig.wake_lock) requestWakeLock(); }, { once: true });
+    }
     setInterval(pollServer, 1000);
   </script>
 </body>

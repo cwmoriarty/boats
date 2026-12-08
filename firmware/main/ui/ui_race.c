@@ -37,6 +37,7 @@ static bool s_map_layer_on = true;
 static uint32_t s_toast_since;
 static char s_toast_msg[64];
 static race_session_t *s_snap;
+static uint32_t s_snap_gen = UINT32_MAX;
 
 static race_session_t *take_snap(void)
 {
@@ -46,7 +47,11 @@ static race_session_t *take_snap(void)
 #endif
         if (!s_snap) s_snap = calloc(1, sizeof(race_session_t));
     }
-    if (s_snap) race_mgr_get_snapshot(s_snap);
+    uint32_t g = race_mgr_generation();
+    if (s_snap && g != s_snap_gen) {
+        race_mgr_get_snapshot(s_snap);
+        s_snap_gen = g;
+    }
     return s_snap;
 }
 
@@ -192,8 +197,8 @@ void ui_race_draw_map(lv_layer_t *layer, const void *bbox_ptr, float m_per_px)
         have_prev = true;
     }
 
-    // 2. Port & starboard laylines from active mark
-    if (rp->course.mark_count > 0 && rp->course.active_mark_idx >= 0 &&
+    // 2. Port & starboard laylines from active mark (only when racing/prestart with valid wind)
+    if (rp->has_wind && rp->state != RACE_STATE_IDLE && rp->course.mark_count > 0 && rp->course.active_mark_idx >= 0 &&
         rp->course.active_mark_idx < rp->course.mark_count && m_per_px > 0.05f) {
         const race_mark_t *am = &rp->course.marks[rp->course.active_mark_idx];
         lv_point_precise_t mk;
@@ -377,12 +382,18 @@ static void refresh_cockpit(void)
         if (rp->own_dist_to_line_m < 0.0f) {
             snprintf(buf, sizeof(buf), "#f2545b OCS %.0f m#", fabsf(rp->own_dist_to_line_m));
         } else if (rp->state == RACE_STATE_PRESTART) {
-            snprintf(buf, sizeof(buf), "%s %+.0f deg  ·  Burn %+.0fs",
-                     rp->start_line_bias_deg >= 0 ? "Pin" : "RC",
-                     rp->start_line_bias_deg, rp->own_time_to_burn_s);
+            if (rp->own_time_to_burn_s <= -998.0f) {
+                snprintf(buf, sizeof(buf), "%s %.0f deg  ·  Burn --",
+                         rp->start_line_bias_deg >= 0 ? "Pin" : "RC",
+                         fabsf(rp->start_line_bias_deg));
+            } else {
+                snprintf(buf, sizeof(buf), "%s %.0f deg  ·  Burn %+.0fs",
+                         rp->start_line_bias_deg >= 0 ? "Pin" : "RC",
+                         fabsf(rp->start_line_bias_deg), rp->own_time_to_burn_s);
+            }
         } else {
-            snprintf(buf, sizeof(buf), "Line %.0f m  ·  %s %+.0f deg",
-                     rp->start_line_len_m, rp->start_line_bias_deg >= 0 ? "Pin" : "RC", rp->start_line_bias_deg);
+            snprintf(buf, sizeof(buf), "Line %.0f m  ·  %s %.0f deg",
+                     rp->start_line_len_m, rp->start_line_bias_deg >= 0 ? "Pin" : "RC", fabsf(rp->start_line_bias_deg));
         }
     } else {
         strcpy(buf, "Ping Pin and RC to set line");
@@ -552,6 +563,9 @@ lv_obj_t *ui_race_create(lv_obj_t *parent)
     s_root = ui_overlay_create(parent, close_cb);
 
     s_title_lbl = lv_label_create(s_root);
+    lv_obj_set_width(s_title_lbl, 520);
+    lv_obj_set_style_text_align(s_title_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(s_title_lbl, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_font(s_title_lbl, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(s_title_lbl, UI_COLOR_TEXT, 0);
     lv_obj_align(s_title_lbl, LV_ALIGN_TOP_MID, 0, 120);

@@ -379,10 +379,14 @@ esp_err_t settings_set(const settings_t *in)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
     settings_t old = s_settings;
+    if (memcmp(&old, in, sizeof(old)) == 0) {
+        xSemaphoreGive(s_lock);
+        return ESP_OK;
+    }
     s_settings = *in;
     esp_err_t err = nvs_save(in);
-    card_save(in);
     xSemaphoreGive(s_lock);
+    card_save(in);
 
     EventBits_t bits = 0;
     if (strcmp(old.ais_host, in->ais_host) || old.ais_port != in->ais_port ||

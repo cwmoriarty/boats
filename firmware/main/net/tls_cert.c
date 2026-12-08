@@ -791,7 +791,17 @@ size_t tls_cert_build_mobileconfig(char *out, size_t cap, const char *ap_ssid)
     esp_efuse_mac_get_default(mac);
     char id_hex[16];
     snprintf(id_hex, sizeof(id_hex), "%02X%02X%02X%02X", mac[2], mac[3], mac[4], mac[5]);
-    const char *label = (ap_ssid && ap_ssid[0]) ? ap_ssid : "SailSight Display";
+    const char *raw_label = (ap_ssid && ap_ssid[0]) ? ap_ssid : "SailSight Display";
+    char label[160];
+    size_t li = 0;
+    for (const char *p = raw_label; *p && li + 7 < sizeof(label); p++) {
+        if (*p == '&') { memcpy(label + li, "&amp;", 5); li += 5; }
+        else if (*p == '<') { memcpy(label + li, "&lt;", 4); li += 4; }
+        else if (*p == '>') { memcpy(label + li, "&gt;", 4); li += 4; }
+        else if (*p == '"') { memcpy(label + li, "&quot;", 6); li += 6; }
+        else if ((unsigned char)*p >= 0x20) { label[li++] = *p; }
+    }
+    label[li] = '\0';
 
     int n = snprintf(
         out, cap,

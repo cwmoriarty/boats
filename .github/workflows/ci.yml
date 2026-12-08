@@ -5,6 +5,13 @@ on:
     branches: ["main", "feature/**"]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   host-and-web-tests:
     name: Host C (ASan/UBSan), Python, & Web Checks
@@ -29,7 +36,11 @@ jobs:
           python3 -m py_compile \
             tools/race_sim.py \
             tools/ais_sim.py \
-            tools/pack_esp_web.py
+            tools/ais_codec.py \
+            tools/sdr_test.py \
+            tools/pack_esp_web.py \
+            mapbuilder/build_map.py \
+            mapbuilder/make_flags.py
 
       - name: Syntax-check shared JS, service worker, and inline HTML scripts
         run: |
@@ -81,9 +92,8 @@ jobs:
           path: |
             /tmp/idf-ccache
             /tmp/idf-comp-cache
-          key: idf-v5.5.5-${{ matrix.project }}-${{ hashFiles('**/dependencies.lock', '**/sdkconfig.defaults') }}-${{ github.sha }}
+          key: idf-v5.5.5-${{ matrix.project }}-${{ hashFiles('**/dependencies.lock', '**/sdkconfig.defaults') }}
           restore-keys: |
-            idf-v5.5.5-${{ matrix.project }}-${{ hashFiles('**/dependencies.lock', '**/sdkconfig.defaults') }}-
             idf-v5.5.5-${{ matrix.project }}-
 
       - name: Build ${{ matrix.project }}

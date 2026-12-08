@@ -673,16 +673,26 @@ static esp_err_t zip_post(httpd_req_t *req, map_upload_kind_t kind)
 
 static esp_err_t map_post(httpd_req_t *req)
 {
-    return zip_post(req, MAP_UPLOAD_CHART);
+    if (s_upload_lock && xSemaphoreTake(s_upload_lock, 0) != pdTRUE) {
+        return send_error(req, "409 Conflict", "another upload is already in progress");
+    }
+    esp_err_t err = zip_post(req, MAP_UPLOAD_CHART);
+    if (s_upload_lock) xSemaphoreGive(s_upload_lock);
+    return err;
 }
 
 static esp_err_t flags_post(httpd_req_t *req)
 {
-    return zip_post(req, MAP_UPLOAD_FLAGS);
+    if (s_upload_lock && xSemaphoreTake(s_upload_lock, 0) != pdTRUE) {
+        return send_error(req, "409 Conflict", "another upload is already in progress");
+    }
+    esp_err_t err = zip_post(req, MAP_UPLOAD_FLAGS);
+    if (s_upload_lock) xSemaphoreGive(s_upload_lock);
+    return err;
 }
 
 // Display firmware update: the body is firmware/build/ais_display.bin.
-static esp_err_t firmware_post(httpd_req_t *req)
+static esp_err_t firmware_post_impl(httpd_req_t *req)
 {
     char msg[128] = "";
     if (req->content_len <= 0) return send_error(req, "400 Bad Request", "upload firmware/build/ais_display.bin");
@@ -717,8 +727,18 @@ static esp_err_t firmware_post(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+static esp_err_t firmware_post(httpd_req_t *req)
+{
+    if (s_upload_lock && xSemaphoreTake(s_upload_lock, 0) != pdTRUE) {
+        return send_error(req, "409 Conflict", "another upload is already in progress");
+    }
+    esp_err_t err = firmware_post_impl(req);
+    if (s_upload_lock) xSemaphoreGive(s_upload_lock);
+    return err;
+}
+
 // Wi-Fi co-processor firmware update: the body is an ESP32-C6 .bin image.
-static esp_err_t coprocessor_post(httpd_req_t *req)
+static esp_err_t coprocessor_post_impl(httpd_req_t *req)
 {
     if (req->content_len <= 0 || req->content_len > 4 * 1024 * 1024) {
         return send_error(req, "400 Bad Request", "upload the ESP32-C6 firmware .bin (up to 4 MB)");
@@ -756,6 +776,16 @@ static esp_err_t coprocessor_post(httpd_req_t *req)
     if (!cp_update_finish(u, msg, sizeof(msg))) return send_error(req, "400 Bad Request", msg);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"ok\":true,\"message\":\"Wi-Fi chip updated; the display is restarting\"}");
+}
+
+static esp_err_t coprocessor_post(httpd_req_t *req)
+{
+    if (s_upload_lock && xSemaphoreTake(s_upload_lock, 0) != pdTRUE) {
+        return send_error(req, "409 Conflict", "another upload is already in progress");
+    }
+    esp_err_t err = coprocessor_post_impl(req);
+    if (s_upload_lock) xSemaphoreGive(s_upload_lock);
+    return err;
 }
 
 static void restart_task(void *arg)
@@ -1499,6 +1529,7 @@ static esp_err_t export_gpx_get(httpd_req_t *req)
 static httpd_handle_t s_http_server;
 static httpd_handle_t s_https_server;
 static SemaphoreHandle_t s_ssl_lock;
+static SemaphoreHandle_t s_upload_lock;
 static char s_ssl_bound_ip[16];
 
 static bool is_public_uri(const char *uri, httpd_method_t method)
@@ -1595,8 +1626,8 @@ static void start_https_locked(const char *sta_ip)
     scfg.httpd.max_uri_handlers = 68;
     scfg.httpd.max_open_sockets = 4;
     scfg.httpd.lru_purge_enable = true;
-    scfg.httpd.recv_wait_timeout = 30;
-    scfg.httpd.send_wait_timeout = 30;
+    scfg.httpd.recv_wait_timeout = 10;
+    scfg.httpd.send_wait_timeout = 15;
     scfg.servercert = (const uint8_t *)cert_pem;
     scfg.servercert_len = strlen(cert_pem) + 1;
     scfg.prvtkey_pem = (const uint8_t *)key_pem;
@@ -1624,14 +1655,15 @@ void web_server_on_sta_ip(const char *sta_ip)
 void web_server_start(void)
 {
     if (!s_ssl_lock) s_ssl_lock = xSemaphoreCreateMutex();
+    if (!s_upload_lock) s_upload_lock = xSemaphoreCreateMutex();
 
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.stack_size = 8192;
     cfg.max_uri_handlers = 68;
     cfg.max_open_sockets = 5;
     cfg.lru_purge_enable = true;
-    cfg.recv_wait_timeout = 30;
-    cfg.send_wait_timeout = 30;
+    cfg.recv_wait_timeout = 10;
+    cfg.send_wait_timeout = 15;
 
     if (httpd_start(&s_http_server, &cfg) != ESP_OK) {
         ESP_LOGE(TAG, "failed to start HTTP server");

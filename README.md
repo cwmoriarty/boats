@@ -3,7 +3,7 @@
 A standalone display for local AIS traffic. It runs on the Waveshare ESP32-P4-WIFI6-Touch-LCD-3.4C (800×800 round touchscreen). It reads AIS from an NMEA 0183 TCP server, from an RTL-SDR dongle plugged into it (decoding AIS itself), or both at once. It shows the AIS contacts on a NOAA nautical chart, with the time and the next tide around the edge.
 
 ## Notes
-* Set an admin password on the configuration page to require HTTP Basic Auth (`admin:<password>`) for configuration changes and firmware uploads.
+* HTTP Basic Auth (`admin:<ap_password>`) protects configuration, race control, and firmware upload endpoints using the display's generated AP password. Only the local pairing endpoints (`/ca.crt`, `/sailsight.mobileconfig`, `/api/pair_info`) are public so phones can trust the display's local CA before signing in.
 * Hardware target is ESP-IDF v5.5+ on the Waveshare ESP32-P4-WIFI6-Touch-LCD-3.4C with ESP32-C6 Wi-Fi coprocessor.
 
 
@@ -163,7 +163,7 @@ Built as a pure C99 modular library with zero mandatory ESP-IDF dependencies, fu
   * Import YachtScoring, Clubspot, or generic CSV/TSV scratch sheets (`/api/scratch_sheet`). Boats without an MMSI in the CSV automatically bind onto live AIS targets when their name or sail number transmits.
   * Upload custom ORC `;`-delimited or comma-CSV 2D `(TWS, TWA)` polar tables (`/api/polars`), or choose built-in `Sabre 36-2`, `J/105`, and `TP52` presets, with bilinear speed interpolation and a true VMG upwind/downwind target angle solver.
 * **Government-Mark & Multi-Leg Courses**:
-  * Includes NOAA/USCG government buoy catalogs for **Manchester / Salem Sound** and **Newport / Narragansett Bay** (`/api/buoys`), preset courses (`Windward-Leeward`, `Government Triangle`, `Around the Islands`), custom multi-mark course building, and full multi-leg PHRF ToD scoring (`/api/course`).
+  * Includes NOAA/USCG government buoy catalogs for **Manchester / Salem Sound** and **Newport / Narragansett Bay** (built into the web PWA and served by the Python simulator at `/api/buoys`), preset courses (`Windward-Leeward`, `Government Triangle`, `Around the Islands`), custom multi-mark course building, and full multi-leg PHRF ToD scoring (`/api/course`).
 * **Post-Race Debrief & GPX 1.1 Export**:
   * Tracks distance sailed, tack and gybe counts, average/peak SOG, VMC, and polar target %, and exports standard GPX 1.1 files (`/api/export.gpx`) with course marks and trackpoints.
 * **HTTPS PWA (`boatrace.cwmoriarty.com`) + Local ESP32 HTTPS Pairing (`sailsight.local`)**:
@@ -188,7 +188,7 @@ A standalone Python regatta simulator broadcasts live NMEA 0183 sentences, runs 
 
 * **Real Manchester Bay Course & Marks**:
   * Start Line: **Gales Ledge** (`42.5535° N, -70.7710° W`) off the entrance to Manchester Harbor (Pin and RC Boat).
-  * Windward Mark: **House Island** (`42.5700° N, -70.7720° W`) near Saquatucket Rock.
+  * Windward Mark: **House Island** (`42.5695° N, -70.7720° W`) near Saquatucket Rock.
   * Leeward Mark: **Gales Ledge Gate** (`42.5450° N, -70.7720° W`) near Baker's & Misery Islands.
 * **Physics & Tactics Engine**:
   * Upwind and downwind polar speed & angle models for each hull.

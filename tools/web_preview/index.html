@@ -74,7 +74,7 @@
       --border: #3d0909;
       --border-strong: #6b1111;
       --fg: #ff4545;
-      --fg-muted: #b32626;
+      --fg-muted: #d43535;
       --accent: #ff3b30;
       --accent-hover: #ff5247;
       --accent-soft: rgba(255, 59, 48, 0.16);
@@ -406,8 +406,8 @@
       background: transparent;
       border: 1px solid var(--border);
       color: var(--fg-muted);
-      min-block-size: 36px;
-      min-inline-size: 36px;
+      min-block-size: 44px;
+      min-inline-size: 44px;
       border-radius: 8px;
       cursor: pointer;
       display: inline-flex;
@@ -720,7 +720,7 @@
           <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>Settings</span>
         </button>
-        <a href="/phone.html" target="_blank" rel="noopener" class="btn-ctrl">
+        <a href="/phone.html" class="btn-ctrl">
           <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
           <span>Rail companion</span>
         </a>
@@ -741,7 +741,7 @@
   <!-- Fleet Handicap Table Dialog -->
   <dialog id="modal-leaderboard" class="marine-dialog" closedby="any" aria-labelledby="modal-lb-title">
     <div class="modal-header">
-      <h1 id="modal-lb-title" class="modal-title">Fleet handicap standings (PHRF ToD)</h1>
+      <h2 id="modal-lb-title" class="modal-title">Fleet handicap standings (PHRF ToD)</h2>
       <form method="dialog">
         <button type="submit" class="btn-close" aria-label="Close fleet standings">
           <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -784,7 +784,7 @@
   <!-- Start Sequence & Line Bias Dialog -->
   <dialog id="modal-start" class="marine-dialog" closedby="any" aria-labelledby="modal-start-title">
     <div class="modal-header">
-      <h1 id="modal-start-title" class="modal-title">Start sequence and line bias</h1>
+      <h2 id="modal-start-title" class="modal-title">Start sequence and line bias</h2>
       <form method="dialog">
         <button type="submit" class="btn-close" aria-label="Close start sequence">
           <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -819,7 +819,7 @@
   <!-- Settings & Feature Flags Dialog -->
   <dialog id="modal-config" class="marine-dialog" closedby="any" aria-labelledby="modal-cfg-title">
     <div class="modal-header">
-      <h1 id="modal-cfg-title" class="modal-title">Display settings and overlays</h1>
+      <h2 id="modal-cfg-title" class="modal-title">Display settings and overlays</h2>
       <form method="dialog">
         <button type="submit" class="btn-close" aria-label="Close settings">
           <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -957,8 +957,8 @@
           <button type="button" class="btn-ctrl" onclick="saveIdxServerConn()">Connect</button>
         </div>
         <div class="opt-grid-2">
-          <a href="http://sailsight.local/sailsight.mobileconfig" class="btn-ctrl">Pair iPhone / iPad (.mobileconfig)</a>
-          <a href="http://sailsight.local/ca.crt" class="btn-ctrl">CA cert (Android / Mac)</a>
+          <a id="idx-pair-ios-link" href="http://sailsight.local/sailsight.mobileconfig" class="btn-ctrl">Pair iPhone / iPad (.mobileconfig)</a>
+          <a id="idx-pair-ca-link" href="http://sailsight.local/ca.crt" class="btn-ctrl">CA cert (Android / Mac)</a>
         </div>
       </section>
 
@@ -2609,6 +2609,7 @@
       sessionStorage.setItem('marine_server_pass', idxServerPass);
       try { localStorage.removeItem('marine_server_pass'); } catch (e) {}
       chartMgr.setApiBase(idxServerBase);
+      updateIdxPairLinks();
       idxConsecutiveMisses = 0;
       setIdxSource('live', true);
     }
@@ -2743,6 +2744,15 @@
       });
     }
 
+    function updateIdxPairLinks() {
+      const base = (idxServerBase || 'http://sailsight.local').replace(/^https:\/\//i, 'http://').replace(/\/+$/, '');
+      const iosEl = document.getElementById('idx-pair-ios-link');
+      const caEl = document.getElementById('idx-pair-ca-link');
+      if (iosEl) iosEl.href = `${base}/sailsight.mobileconfig`;
+      if (caEl) caEl.href = `${base}/ca.crt`;
+    }
+
+    loadIdxConfig();
     if (window.location.hash && MS.decodeRaceStateHash) {
       const snap = MS.decodeRaceStateHash(window.location.hash);
       if (snap) {
@@ -2754,7 +2764,7 @@
         try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
       }
     }
-    loadIdxConfig();
+    updateIdxPairLinks();
     {
       const uEl = document.getElementById('idx-server-url');
       const pEl = document.getElementById('idx-server-pass');
@@ -2765,6 +2775,7 @@
           if (pr && pr.ok && pr.base) {
             idxServerBase = pr.base;
             chartMgr.setApiBase(idxServerBase);
+            updateIdxPairLinks();
             if (uEl && !uEl.value) uEl.value = idxServerBase;
             setIdxSource('live', false);
           }

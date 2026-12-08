@@ -23,6 +23,7 @@ Example:
 
 import argparse
 import hashlib
+import http.client
 import io
 import json
 import math
@@ -116,7 +117,7 @@ def fetch_chart(bbox, width, height, layers, retries=4):
             if img.size != (width, height):
                 raise RuntimeError(f"chart service returned {img.size}, expected {width}x{height}")
             return img
-        except (urllib.error.URLError, TimeoutError, RuntimeError, OSError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, RuntimeError, OSError, ValueError) as e:
             if attempt == retries - 1:
                 raise
             print(f"  request failed ({e}); retrying in {delay:.0f}s", file=sys.stderr)

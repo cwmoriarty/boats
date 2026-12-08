@@ -9,7 +9,7 @@ Broadcasts:
 - Own-ship sentences (!AIVDO and $GPRMC)
 - Competitor sentences (!AIVDM Class A/B)
 - Mark / Aid to Navigation sentences (!AIVDM Type 21 AtoN)
-- Live HTTP/WebSocket visualizer dashboard on port 8088
+- Live HTTP polling visualizer dashboard on port 8088
 
 Usage:
     python3 tools/race_sim.py --lat 47.6005 --lon -122.3550 --port 10110 --web 8088
@@ -1361,41 +1361,42 @@ class RaceSim:
     def start_replay(self, speed=1):
         with self.lock:
             self.stop_recording()
-            if not os.path.exists(TRACK_FILE):
-                return False, "no track recorded yet"
-            frames = []
-            cur = []
-            meta_twd = None
-            meta_tws = None
-            with open(TRACK_FILE, "r", encoding="ascii", errors="ignore") as f:
-                for raw in f:
-                    line = raw.strip()
-                    if not line:
-                        continue
-                    if line.startswith("#META "):
-                        for kv in line[6:].split():
-                            if kv.startswith("twd="):
-                                try:
-                                    meta_twd = float(kv[4:])
-                                except ValueError:
-                                    pass
-                            elif kv.startswith("tws="):
-                                try:
-                                    meta_tws = float(kv[4:])
-                                except ValueError:
-                                    pass
-                        continue
-                    if line.startswith("#TICK"):
-                        if cur:
-                            frames.append(cur)
-                            cur = []
-                        continue
-                    if not line.startswith("#"):
-                        cur.append(line)
-            if cur:
-                frames.append(cur)
-            if not frames:
-                return False, "recorded track is empty"
+        if not os.path.exists(TRACK_FILE):
+            return False, "no track recorded yet"
+        frames = []
+        cur = []
+        meta_twd = None
+        meta_tws = None
+        with open(TRACK_FILE, "r", encoding="ascii", errors="ignore") as f:
+            for raw in f:
+                line = raw.strip()
+                if not line:
+                    continue
+                if line.startswith("#META "):
+                    for kv in line[6:].split():
+                        if kv.startswith("twd="):
+                            try:
+                                meta_twd = float(kv[4:])
+                            except ValueError:
+                                pass
+                        elif kv.startswith("tws="):
+                            try:
+                                meta_tws = float(kv[4:])
+                            except ValueError:
+                                pass
+                    continue
+                if line.startswith("#TICK"):
+                    if cur:
+                        frames.append(cur)
+                        cur = []
+                    continue
+                if not line.startswith("#"):
+                    cur.append(line)
+        if cur:
+            frames.append(cur)
+        if not frames:
+            return False, "recorded track is empty"
+        with self.lock:
             if meta_twd is not None and math.isfinite(meta_twd):
                 self.base_twd = meta_twd % 360.0
                 self.twd = self.base_twd
@@ -1515,20 +1516,26 @@ class RaceSim:
             own_name = self.fleet[0].name if self.fleet else "SailSight"
             venue_name = VENUES.get(self.venue_id, {}).get("name", "SailSight Regatta")
 
+        def _xml_text(s):
+            cleaned = "".join(ch for ch in str(s) if ord(ch) >= 0x20 or ch in "\t\n\r")
+            return html.escape(cleaned)
+
         buf = io.StringIO()
         buf.write('<?xml version="1.0" encoding="UTF-8"?>\n')
         buf.write('<gpx version="1.1" creator="SailSight" xmlns="http://www.topografix.com/GPX/1/1">\n')
-        buf.write(f'  <metadata><name>{html.escape(venue_name)} - {html.escape(own_name)}</name></metadata>\n')
+        buf.write(f'  <metadata><name>{_xml_text(venue_name)} - {_xml_text(own_name)}</name></metadata>\n')
         buf.write(f'  <wpt lat="{pin[0]:.6f}" lon="{pin[1]:.6f}"><name>Start Pin</name></wpt>\n')
         buf.write(f'  <wpt lat="{rc[0]:.6f}" lon="{rc[1]:.6f}"><name>RC Boat</name></wpt>\n')
         for idx, wp in enumerate(wps):
-            buf.write(f'  <wpt lat="{wp["lat"]:.6f}" lon="{wp["lon"]:.6f}"><name>{html.escape("M" + str(idx + 1) + " " + wp["name"])}</name></wpt>\n')
-        buf.write(f'  <trk><name>{html.escape(own_name)} Track</name><trkseg>\n')
+            buf.write(f'  <wpt lat="{wp["lat"]:.6f}" lon="{wp["lon"]:.6f}"><name>{_xml_text("M" + str(idx + 1) + " " + wp["name"])}</name></wpt>\n')
+        buf.write(f'  <trk><name>{_xml_text(own_name)} Track</name><trkseg>\n')
         for p in pts:
             iso_t = datetime.datetime.fromtimestamp(p["ts"], tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             buf.write(
                 f'    <trkpt lat="{p["lat"]:.6f}" lon="{p["lon"]:.6f}">'
-                f'<time>{iso_t}</time><speed>{p["sog"] * 0.514444:.2f}</speed><course>{p["cog"]:.1f}</course></trkpt>\n'
+                f'<time>{iso_t}</time>'
+                f'<extensions><speed>{p["sog"] * 0.514444:.2f}</speed><course>{p["cog"]:.1f}</course></extensions>'
+                f'</trkpt>\n'
             )
         buf.write("  </trkseg></trk>\n</gpx>\n")
         return buf.getvalue()
@@ -2098,6 +2105,8 @@ def _allowed_cors_origin(origin):
 
 
 class WebHandler(http.server.BaseHTTPRequestHandler):
+    timeout = 10
+
     def _send_cors_headers(self):
         origin = _allowed_cors_origin(self.headers.get("Origin"))
         if origin:
