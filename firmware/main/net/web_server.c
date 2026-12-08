@@ -54,6 +54,7 @@ extern const char icon_svg_gz_start[] asm("_binary_icon_svg_gz_start");
 extern const char icon_svg_gz_end[] asm("_binary_icon_svg_gz_end");
 
 static void add_cors_headers(httpd_req_t *req);
+static SemaphoreHandle_t s_upload_lock;
 
 static esp_err_t send_json(httpd_req_t *req, cJSON *root)
 {
@@ -1529,7 +1530,6 @@ static esp_err_t export_gpx_get(httpd_req_t *req)
 static httpd_handle_t s_http_server;
 static httpd_handle_t s_https_server;
 static SemaphoreHandle_t s_ssl_lock;
-static SemaphoreHandle_t s_upload_lock;
 static char s_ssl_bound_ip[16];
 
 static bool is_public_uri(const char *uri, httpd_method_t method)
