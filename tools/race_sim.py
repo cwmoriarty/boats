@@ -948,6 +948,11 @@ class RaceSim:
                 self.rc_lat, self.rc_lon = geo_project(lat, lon, 90.0, 0.12)
                 self.windward_lat, self.windward_lon = geo_project(lat, lon, self.twd, 1.2)
                 self.leeward_lat, self.leeward_lon = geo_project(lat, lon, (self.twd + 180.0) % 360.0, 0.8)
+                self.waypoints = [
+                    {"name": "Windward Mark", "lat": self.windward_lat, "lon": self.windward_lon},
+                    {"name": "Leeward Mark", "lat": self.leeward_lat, "lon": self.leeward_lon},
+                ]
+                self.active_mark_idx = 0
                 self.target_lat = self.windward_lat
                 self.target_lon = self.windward_lon
                 v_boats = VENUES.get(self.venue_id, VENUES["manchester"])["boats"]
@@ -978,11 +983,17 @@ class RaceSim:
             elif end in ("windward", "mark"):
                 self.windward_lat = p_lat
                 self.windward_lon = p_lon
+                if self.waypoints:
+                    self.waypoints[0]["lat"] = p_lat
+                    self.waypoints[0]["lon"] = p_lon
                 if self.current_leg == "windward":
                     self.target_lat, self.target_lon = p_lat, p_lon
             elif end == "leeward":
                 self.leeward_lat = p_lat
                 self.leeward_lon = p_lon
+                if len(self.waypoints) >= 2:
+                    self.waypoints[-1]["lat"] = p_lat
+                    self.waypoints[-1]["lon"] = p_lon
                 if self.current_leg == "leeward":
                     self.target_lat, self.target_lon = p_lat, p_lon
             else:
@@ -1337,6 +1348,9 @@ class RaceSim:
             if not self.recording or not sentences or self.track_fh is None:
                 return
             try:
+                if self.track_fh.tell() >= 10 * 1024 * 1024:
+                    self.stop_recording()
+                    return
                 self.track_fh.write(f"#TICK {int(time.time())}\n")
                 for s in sentences:
                     self.track_fh.write(s + "\n")
@@ -2065,13 +2079,37 @@ def save_server_config():
         pass
 
 
+def _allowed_cors_origin(origin):
+    if not origin:
+        return None
+    if origin in ("https://boatrace.cwmoriarty.com", "null"):
+        return origin
+    try:
+        u = urllib.parse.urlparse(origin)
+        host = (u.hostname or "").lower()
+        if u.scheme in ("http", "https") and (
+            host in ("localhost", "127.0.0.1", "sailsight.local", "ais-display.local")
+            or host.startswith(("192.168.", "10.", "172."))
+        ):
+            return origin
+    except Exception:
+        pass
+    return None
+
+
 class WebHandler(http.server.BaseHTTPRequestHandler):
+    def _send_cors_headers(self):
+        origin = _allowed_cors_origin(self.headers.get("Origin"))
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+
     def _send_bytes(self, status, ctype, data, head_only=False, extra_headers=None):
         try:
             self.send_response(status)
             self.send_header("Content-Type", ctype)
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Private-Network", "true")
+            self._send_cors_headers()
             if extra_headers:
                 for k, v in extra_headers.items():
                     self.send_header(k, v)
@@ -2089,10 +2127,9 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         try:
             self.send_response(204)
-            self.send_header("Access-Control-Allow-Origin", "*")
+            self._send_cors_headers()
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-            self.send_header("Access-Control-Allow-Private-Network", "true")
             self.end_headers()
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -2734,6 +2771,7 @@ def main():
     parser.add_argument("--lon", type=float, default=None, help="Centre longitude")
     parser.add_argument("--port", type=int, default=10110, help="TCP NMEA port (default 10110)")
     parser.add_argument("--udp", type=int, default=10110, help="UDP broadcast port (default 10110)")
+    parser.add_argument("--host", default="127.0.0.1", help="HTTP bind address (default 127.0.0.1; use 0.0.0.0 for LAN)")
     parser.add_argument("--web", type=int, default=8088, help="Web dashboard port (default 8088)")
     parser.add_argument("--ais-in-tcp", type=str, default=None, help="Connect to external AIS NMEA TCP feed (HOST:PORT)")
     parser.add_argument("--ais-in-udp", type=int, default=None, help="Listen for incoming AIS NMEA UDP datagrams on PORT")
@@ -2772,7 +2810,7 @@ def main():
     t_tcp.start()
 
     # Start Web visualizer server
-    httpd = ReusableThreadingHTTPServer(("", args.web), WebHandler)
+    httpd = ReusableThreadingHTTPServer((args.host, args.web), WebHandler)
     t_web = threading.Thread(target=httpd.serve_forever, daemon=True)
     t_web.start()
 

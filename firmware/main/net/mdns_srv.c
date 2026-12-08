@@ -233,7 +233,6 @@ static void mdns_task(void *arg)
             wifi_mgr_get_status(&w);
             if (w.ap_active && w.ap_ip[0]) join_group_on_ip(sock, w.ap_ip);
             if (w.sta_ip[0]) join_group_on_ip(sock, w.sta_ip);
-            join_group_on_ip(sock, "0.0.0.0");
         }
 
         fd_set rfds;
@@ -256,7 +255,12 @@ static void mdns_task(void *arg)
         bool unicast = false;
         size_t rlen = mdns_build_reply(rx, (size_t)n, ip_be, tx, sizeof(tx), &unicast);
         if (rlen > 0) {
-            const struct sockaddr_in *dst = (unicast || ntohs(from.sin_port) != 5353) ? &from : &mcast_dst;
+            bool is_mcast = !(unicast || ntohs(from.sin_port) != 5353);
+            if (is_mcast) {
+                struct in_addr if_addr = {.s_addr = ip_be};
+                setsockopt(sock, IPPROTO_IP, IP_MULTICAST_IF, &if_addr, sizeof(if_addr));
+            }
+            const struct sockaddr_in *dst = is_mcast ? &mcast_dst : &from;
             sendto(sock, tx, rlen, 0, (const struct sockaddr *)dst, sizeof(*dst));
         }
     }

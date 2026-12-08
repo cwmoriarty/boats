@@ -1,16 +1,17 @@
 // SailSight Service Worker (PWA Offline Shell + Bounded LRU NOAA Chart Cache)
-const CACHE_NAME = 'sailsight-shell-v7';
+const CACHE_NAME = 'sailsight-shell-v8';
 const CHART_CACHE = 'sailsight-charts-v4';
 const MAX_CHART_TILES = 96;
 const APP_SHELL = [
   '/',
   '/index.html',
   '/phone.html',
-  '/phone',
+  '/phone/',
   '/shared.js',
   '/manifest.json',
   '/icon.svg'
 ];
+const APP_SHELL_PATHS = new Set(APP_SHELL);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -81,8 +82,9 @@ self.addEventListener('fetch', (event) => {
       caches.open(CHART_CACHE).then(async (cache) => {
         const cached = await cache.match(event.request);
         if (cached) {
+          const refreshCopy = cached.clone();
           event.waitUntil(
-            cache.delete(event.request).then(() => cache.put(event.request, cached.clone())).catch(() => {})
+            cache.delete(event.request).then(() => cache.put(event.request, refreshCopy)).catch(() => {})
           );
           return cached;
         }
@@ -146,7 +148,8 @@ self.addEventListener('fetch', (event) => {
       }
 
       return fetch(event.request).then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200 && event.request.method === 'GET') {
+        if (networkResponse && networkResponse.status === 200 && !networkResponse.redirected &&
+            event.request.method === 'GET' && APP_SHELL_PATHS.has(url.pathname)) {
           const responseToCache = networkResponse.clone();
           event.waitUntil(
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseToCache))

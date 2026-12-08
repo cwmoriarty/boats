@@ -1026,7 +1026,8 @@
     let currentVenue = 'manchester';
     let lastLiveOkMs = Date.now();
     let idxServerBase = localStorage.getItem('marine_server_base') || '';
-    let idxServerPass = localStorage.getItem('marine_server_pass') || '';
+    let idxServerPass = sessionStorage.getItem('marine_server_pass') || '';
+    try { localStorage.removeItem('marine_server_pass'); } catch (e) {}
     let idxConsecutiveMisses = 0;
     let idxGpsWatchId = null;
     chartMgr.setApiBase(idxServerBase);
@@ -1085,7 +1086,7 @@
 
       applyIdxConfig();
 
-      fetch('/api/config')
+      fetch(idxApiUrl('/api/config'), { headers: idxApiHeaders() })
         .then(r => r.ok ? r.json() : null)
         .then(data => {
           if (data && data.flags) {
@@ -1099,7 +1100,7 @@
         })
         .catch(() => {});
 
-      fetch('/api/replay')
+      fetch(idxApiUrl('/api/replay'), { headers: idxApiHeaders() })
         .then(r => r.ok ? r.json() : null)
         .then(rep => {
           if (rep) {
@@ -1114,9 +1115,9 @@
       try {
         localStorage.setItem('marine_idx_config', JSON.stringify(appConfig));
       } catch (e) {}
-      fetch('/api/config', {
+      fetch(idxApiUrl('/api/config'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: idxApiHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           flags: appConfig.flags,
           theme: appConfig.theme,
@@ -1262,9 +1263,9 @@
       updateLegButton();
       markDirty();
       try {
-        const res = await fetch('/api/course', {
+        const res = await fetch(idxApiUrl('/api/course'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: idxApiHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ step: delta })
         });
         if (res.ok) {
@@ -1300,10 +1301,13 @@
         markDirty();
       }
       try {
-        const res = await fetch('/api/course', {
+        const courseBody = (preset && Array.isArray(preset.waypoints))
+          ? { preset: presetKey, waypoints: preset.waypoints, active_mark_idx: 0 }
+          : { preset: presetKey };
+        const res = await fetch(idxApiUrl('/api/course'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ preset: presetKey })
+          headers: idxApiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(courseBody)
         });
         if (res.ok) {
           const d = await res.json();
@@ -1328,10 +1332,14 @@
       updatePolarPresetButtons(presetKey);
       markDirty();
       try {
-        await fetch('/api/polars', {
+        const polarBody = { preset: presetKey, boat_class: (tbl && tbl.boat_class) || presetKey };
+        if (presetKey !== 'sabre36' && tbl && MS.serializePolarCsv) {
+          polarBody.csv = MS.serializePolarCsv(tbl);
+        }
+        await fetch(idxApiUrl('/api/polars'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ preset: presetKey })
+          headers: idxApiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(polarBody)
         });
       } catch (e) {}
       MS.showToast(`Polar table: ${(tbl && tbl.boat_class) || presetKey}`);
@@ -1348,9 +1356,9 @@
         updatePolarPresetButtons('');
         markDirty();
         try {
-          await fetch('/api/polars', {
+          await fetch(idxApiUrl('/api/polars'), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: idxApiHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ csv, boat_class: className })
           });
         } catch (e) {}
@@ -1371,9 +1379,9 @@
         if (!entries.length) throw new Error('No valid boat + PHRF rows found in file');
         let postedOk = false;
         try {
-          const res = await fetch('/api/scratch_sheet', {
+          const res = await fetch(idxApiUrl('/api/scratch_sheet'), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: idxApiHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ csv, replace: false })
           });
           if (res.ok) postedOk = true;
@@ -1426,7 +1434,7 @@
 
     async function exportIdxGpx() {
       try {
-        const res = await fetch('/api/export.gpx');
+        const res = await fetch(idxApiUrl('/api/export.gpx'), { headers: idxApiHeaders() });
         if (res.ok) {
           const xml = await res.text();
           if (xml && xml.includes('<gpx')) {
@@ -1457,9 +1465,9 @@
       state._debriefGybes = 0;
       state.debrief = MS.computeTrackDebrief([], 0, 0);
       try {
-        await fetch('/api/debrief', {
+        await fetch(idxApiUrl('/api/debrief'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: idxApiHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ action: 'reset' })
         });
       } catch (e) {}
@@ -1525,9 +1533,9 @@
 
     async function postReplay(payload) {
       try {
-        const res = await fetch('/api/replay', {
+        const res = await fetch(idxApiUrl('/api/replay'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: idxApiHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(payload)
         });
         if (res.ok) {
@@ -1559,7 +1567,7 @@
 
     async function downloadIdxOfflineCharts() {
       MS.showToast('Caching NOAA charts for offline use...');
-      const count = await MS.precacheVenueCharts(currentVenue, '');
+      const count = await MS.precacheVenueCharts(currentVenue, idxServerBase);
       MS.showToast(count > 0 ? `Cached ${count} chart zoom tiles offline` : 'Offline chart cache checked');
     }
 
@@ -1631,7 +1639,7 @@
       markDirty();
 
       if (syncServer) {
-        fetch(`/api/race?venue=${currentVenue}`).catch(() => {});
+        fetch(idxApiUrl(`/api/race?venue=${currentVenue}`), { headers: idxApiHeaders() }).catch(() => {});
       }
       if (activeModal === 'modal-leaderboard') updateLeaderboardTable();
       if (activeModal === 'modal-start') updateStartModal();
@@ -1766,9 +1774,9 @@
       if (countdownRemaining <= 0) countdownRemaining = 60;
       updateCountdownDisplay();
       updateStartModal();
-      fetch('/api/countdown', {
+      fetch(idxApiUrl('/api/countdown'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: idxApiHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ action: 'sync' })
       }).catch(() => {});
       MS.showToast(`Start gun synced to ${Math.floor(countdownRemaining / 60)}:00`);
@@ -1778,9 +1786,9 @@
       countdownRemaining = s;
       updateCountdownDisplay();
       updateStartModal();
-      fetch('/api/countdown', {
+      fetch(idxApiUrl('/api/countdown'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: idxApiHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ action: 'reset', seconds: s })
       }).catch(() => {});
       MS.showToast(`Start timer set to ${Math.floor(s / 60)}:00`);
@@ -2598,7 +2606,8 @@
       idxServerBase = u;
       idxServerPass = (pEl && pEl.value) || '';
       localStorage.setItem('marine_server_base', idxServerBase);
-      localStorage.setItem('marine_server_pass', idxServerPass);
+      sessionStorage.setItem('marine_server_pass', idxServerPass);
+      try { localStorage.removeItem('marine_server_pass'); } catch (e) {}
       chartMgr.setApiBase(idxServerBase);
       idxConsecutiveMisses = 0;
       setIdxSource('live', true);
@@ -2630,7 +2639,10 @@
       if (own) own._gpsControlled = false;
     }
 
+    let idxIsPolling = false;
     async function pollHelmTick() {
+      if (idxIsPolling) return;
+      idxIsPolling = true;
       const banner = document.getElementById('stale-banner');
       const isStaticPwa = window.location.hostname === 'boatrace.cwmoriarty.com' || window.location.hostname.endsWith('.github.io');
       const shouldPollApi = useLiveApi || !isStaticPwa || !!idxServerBase;
@@ -2647,6 +2659,17 @@
         } finally {
           clearTimeout(tid);
         }
+        if (res.status === 401) {
+          stopIdxFailoverGps();
+          if (banner) {
+            const authMsg = 'Boat display requires password — open Settings and enter AP password';
+            if (banner.textContent !== authMsg) banner.textContent = authMsg;
+            banner.classList.add('visible');
+          }
+          MS.stepSimulatedFleet(state, 1.0, currentVenue);
+          updateLegButton();
+          if (countdownRemaining > 0) countdownRemaining--;
+        } else {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         lastLiveOkMs = Date.now();
         idxConsecutiveMisses = 0;
@@ -2682,15 +2705,17 @@
           replayState = data.replay;
           updateReplayButtons();
         }
+        }
       } catch (e) {
         if (useLiveApi) {
           idxConsecutiveMisses++;
           if (idxConsecutiveMisses >= 3) {
             startIdxFailoverGps();
             if (banner) {
-              banner.textContent = (window.isSecureContext && navigator.geolocation)
+              const offlineMsg = (window.isSecureContext && navigator.geolocation)
                 ? 'ESP32 offline — Phone/Tablet GPS failover active (watching for sailsight.local)'
                 : 'Telemetry feed disconnected — showing last known fleet positions';
+              if (banner.textContent !== offlineMsg) banner.textContent = offlineMsg;
               banner.classList.add('visible');
             }
           }
@@ -2698,6 +2723,8 @@
         MS.stepSimulatedFleet(state, 1.0, currentVenue);
         updateLegButton();
         if (countdownRemaining > 0) countdownRemaining--;
+      } finally {
+        idxIsPolling = false;
       }
 
       updateCountdownDisplay();

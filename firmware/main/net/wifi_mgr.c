@@ -318,9 +318,6 @@ static void probe_task(void *arg)
         uint32_t ms = s_status.net == WIFI_NET_PORTAL ? PROBE_PORTAL_MS : PROBE_ONLINE_MS;
         xEventGroupWaitBits(s_ev, EV_PROBE_NOW, pdTRUE, pdFALSE, pdMS_TO_TICKS(ms));
         if (!wifi_mgr_has_ip()) continue;
-        char cur_ip[16];
-        LOCKED(strlcpy(cur_ip, s_status.sta_ip, sizeof(cur_ip)));
-        if (cur_ip[0]) web_server_on_sta_ip(cur_ip);
         wifi_net_t r = probe_once();
         if (r == WIFI_NET_OFFLINE) { // one lost packet shouldn't flip the icon
             vTaskDelay(pdMS_TO_TICKS(3000));
@@ -383,7 +380,7 @@ static void ap_on(void)
     s_ap_deadline = xTaskGetTickCount() + pdMS_TO_TICKS(WIFI_MGR_AP_S * 1000);
     LOCKED(s_status.ap_left_s = s_saved ? WIFI_MGR_AP_S : 0);
     if (s_status.ap_active) return;
-    ESP_LOGI(TAG, "AP \"%s\" on, password \"%s\"", s_status.ap_ssid, s_status.ap_pass);
+    ESP_LOGI(TAG, "AP \"%s\" on", s_status.ap_ssid);
     set_mode(WIFI_MODE_APSTA); // NAT and DHCP are set up once it starts (wifi_task)
 }
 
@@ -465,7 +462,7 @@ static void wifi_task(void *arg)
                 make_ap_identity(true);
                 if (s_status.ap_active) apply_ap_config(); // restarts the AP: its clients drop off
                 else s_ap_stale = true;
-                ESP_LOGI(TAG, "AP \"%s\" new password \"%s\"", s_status.ap_ssid, s_status.ap_pass);
+                ESP_LOGI(TAG, "AP \"%s\" password rotated", s_status.ap_ssid);
             } else {
                 if (cmd.on) ap_on();
                 else ap_off();
@@ -485,7 +482,14 @@ static void wifi_task(void *arg)
             else ESP_LOGE(TAG, "NAT failed: %s", esp_err_to_name(err));
             ap_update(true);
         }
-        if (xEventGroupClearBits(s_ev, EV_STA_CHANGED) & EV_STA_CHANGED) ap_update(false);
+        if (xEventGroupClearBits(s_ev, EV_STA_CHANGED) & EV_STA_CHANGED) {
+            ap_update(false);
+            if (wifi_mgr_has_ip()) {
+                char cur_ip[16];
+                LOCKED(strlcpy(cur_ip, s_status.sta_ip, sizeof(cur_ip)));
+                if (cur_ip[0]) web_server_on_sta_ip(cur_ip);
+            }
+        }
         // Keep retrying the station connection while it's down. A join that
         // fails without a disconnect event, or an address that DHCP couldn't
         // renew, would otherwise leave it down for good: start over.
@@ -559,7 +563,7 @@ void wifi_mgr_start(void)
     if (settings_take_card_wifi(ssid, pass)) wifi_mgr_set_credentials(ssid, pass);
     memset(pass, 0, sizeof(pass));
 
-    xTaskCreate(wifi_task, "wifi_mgr", 4096, NULL, 4, NULL); // internal: it saves to flash
+    xTaskCreate(wifi_task, "wifi_mgr", 6144, NULL, 4, NULL); // internal: it saves to flash & updates TLS leaf
     // These two only wait on the network: their stacks in PSRAM, as internal RAM is short.
     xTaskCreateWithCaps(dns_task, "dns", 4096, NULL, 3, NULL, MALLOC_CAP_SPIRAM);
     xTaskCreateWithCaps(probe_task, "net_probe", 8192, NULL, 3, NULL, MALLOC_CAP_SPIRAM);

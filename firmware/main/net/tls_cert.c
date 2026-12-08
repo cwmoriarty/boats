@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -20,6 +21,7 @@
 #include "mbedtls/entropy.h"
 #include "mbedtls/md.h"
 #include "mbedtls/pk.h"
+#include "mbedtls/platform_util.h"
 #else
 #include <arpa/inet.h>
 #endif
@@ -246,51 +248,60 @@ size_t tls_cert_build_x509_tbs_der(bool is_ca,
         return 0;
     }
 
-    uint8_t tbs[860];
+    typedef struct {
+        uint8_t tbs[860];
+        uint8_t exts[420];
+        uint8_t ext_seq[428];
+        uint8_t name_buf[210];
+        uint8_t san_der[160];
+    } tbs_work_t;
+
+    tbs_work_t *w = (tbs_work_t *)malloc(sizeof(tbs_work_t));
+    if (!w) return 0;
     size_t off = 0;
+    size_t ret = 0;
 
     // version [0] EXPLICIT v3 (2)
     static const uint8_t k_v3[] = {0xA0, 0x03, 0x02, 0x01, 0x02};
-    if (!der_append_raw(tbs, sizeof(tbs), &off, k_v3, sizeof(k_v3))) return 0;
+    if (!der_append_raw(w->tbs, sizeof(w->tbs), &off, k_v3, sizeof(k_v3))) goto out;
 
     // serialNumber (positive minimal 16-byte INTEGER)
     uint8_t ser[16];
     memcpy(ser, serial16, 16);
     ser[0] &= 0x7Fu;
     if (ser[0] == 0) ser[0] = 0x01u;
-    if (!der_append_tlv(tbs, sizeof(tbs), &off, 0x02, ser, sizeof(ser))) return 0;
+    if (!der_append_tlv(w->tbs, sizeof(w->tbs), &off, 0x02, ser, sizeof(ser))) goto out;
 
     // signature AlgorithmIdentifier
-    if (!der_append_raw(tbs, sizeof(tbs), &off, k_alg_ecdsa_sha256, sizeof(k_alg_ecdsa_sha256))) return 0;
+    if (!der_append_raw(w->tbs, sizeof(w->tbs), &off, k_alg_ecdsa_sha256, sizeof(k_alg_ecdsa_sha256))) goto out;
 
     // issuer Name
-    uint8_t name_buf[210];
-    size_t nlen = der_build_name("SailSight", issuer_cn, name_buf, sizeof(name_buf));
-    if (nlen == 0 || !der_append_raw(tbs, sizeof(tbs), &off, name_buf, nlen)) return 0;
+    size_t nlen = der_build_name("SailSight", issuer_cn, w->name_buf, sizeof(w->name_buf));
+    if (nlen == 0 || !der_append_raw(w->tbs, sizeof(w->tbs), &off, w->name_buf, nlen)) goto out;
 
     // validity SEQUENCE { notBefore, notAfter }
     uint8_t val_body[40];
     size_t t1 = der_build_time(not_before, val_body, sizeof(val_body));
     size_t t2 = (t1 > 0) ? der_build_time(not_after, val_body + t1, sizeof(val_body) - t1) : 0;
-    if (t1 == 0 || t2 == 0 || !der_append_tlv(tbs, sizeof(tbs), &off, 0x30, val_body, t1 + t2)) return 0;
+    if (t1 == 0 || t2 == 0 || !der_append_tlv(w->tbs, sizeof(w->tbs), &off, 0x30, val_body, t1 + t2)) goto out;
 
     // subject Name
-    nlen = der_build_name("SailSight", subject_cn, name_buf, sizeof(name_buf));
-    if (nlen == 0 || !der_append_raw(tbs, sizeof(tbs), &off, name_buf, nlen)) return 0;
+    nlen = der_build_name("SailSight", subject_cn, w->name_buf, sizeof(w->name_buf));
+    if (nlen == 0 || !der_append_raw(w->tbs, sizeof(w->tbs), &off, w->name_buf, nlen)) goto out;
 
     // subjectPublicKeyInfo
-    if (!der_append_raw(tbs, sizeof(tbs), &off, k_spki_p256_prefix, sizeof(k_spki_p256_prefix))) return 0;
-    if (!der_append_raw(tbs, sizeof(tbs), &off, subject_pub65, 65)) return 0;
+    if (!der_append_raw(w->tbs, sizeof(w->tbs), &off, k_spki_p256_prefix, sizeof(k_spki_p256_prefix))) goto out;
+    if (!der_append_raw(w->tbs, sizeof(w->tbs), &off, subject_pub65, 65)) goto out;
 
     // X.509 v3 extensions
     static const uint8_t k_oid_ski[] = {0x55, 0x1D, 0x0E}; // 2.5.29.14
     static const uint8_t k_oid_ku[]  = {0x55, 0x1D, 0x0F}; // 2.5.29.15
     static const uint8_t k_oid_san[] = {0x55, 0x1D, 0x11}; // 2.5.29.17
     static const uint8_t k_oid_bc[]  = {0x55, 0x1D, 0x13}; // 2.5.29.19
+    static const uint8_t k_oid_nc[]  = {0x55, 0x1D, 0x1E}; // 2.5.29.30 NameConstraints
     static const uint8_t k_oid_aki[] = {0x55, 0x1D, 0x23}; // 2.5.29.35
     static const uint8_t k_oid_eku[] = {0x55, 0x1D, 0x25}; // 2.5.29.37
 
-    uint8_t exts[360];
     size_t eoff = 0;
 
     uint8_t ski_oct[22];
@@ -303,11 +314,20 @@ size_t tls_cert_build_x509_tbs_der(bool is_ca,
         static const uint8_t k_bc_ca[] = {0x30, 0x06, 0x01, 0x01, 0xFF, 0x02, 0x01, 0x00};
         // keyUsage critical: keyCertSign (bit 5) | cRLSign (bit 6) -> 0x06, 1 unused bit
         static const uint8_t k_ku_ca[] = {0x03, 0x02, 0x01, 0x06};
-        if (!der_append_ext(exts, sizeof(exts), &eoff, k_oid_bc, sizeof(k_oid_bc), true, k_bc_ca, sizeof(k_bc_ca))) return 0;
-        if (!der_append_ext(exts, sizeof(exts), &eoff, k_oid_ku, sizeof(k_oid_ku), true, k_ku_ca, sizeof(k_ku_ca))) return 0;
-        if (!der_append_ext(exts, sizeof(exts), &eoff, k_oid_ski, sizeof(k_oid_ski), false, ski_oct, sizeof(ski_oct))) return 0;
+        // NameConstraints permittedSubtrees: .local, 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12
+        static const uint8_t k_nc_local[] = {
+            0x30, 0x30, 0xA0, 0x2E,
+            0x30, 0x08, 0x82, 0x06, '.', 'l', 'o', 'c', 'a', 'l',
+            0x30, 0x0A, 0x87, 0x08, 192, 168, 0, 0, 255, 255, 0, 0,
+            0x30, 0x0A, 0x87, 0x08, 10, 0, 0, 0, 255, 0, 0, 0,
+            0x30, 0x0A, 0x87, 0x08, 172, 16, 0, 0, 255, 240, 0, 0,
+        };
+        if (!der_append_ext(w->exts, sizeof(w->exts), &eoff, k_oid_bc, sizeof(k_oid_bc), true, k_bc_ca, sizeof(k_bc_ca))) goto out;
+        if (!der_append_ext(w->exts, sizeof(w->exts), &eoff, k_oid_ku, sizeof(k_oid_ku), true, k_ku_ca, sizeof(k_ku_ca))) goto out;
+        if (!der_append_ext(w->exts, sizeof(w->exts), &eoff, k_oid_ski, sizeof(k_oid_ski), false, ski_oct, sizeof(ski_oct))) goto out;
+        if (!der_append_ext(w->exts, sizeof(w->exts), &eoff, k_oid_nc, sizeof(k_oid_nc), false, k_nc_local, sizeof(k_nc_local))) goto out;
     } else {
-        if (!issuer_ski20) return 0;
+        if (!issuer_ski20) goto out;
         // basicConstraints critical: CA=FALSE (empty SEQUENCE)
         static const uint8_t k_bc_leaf[] = {0x30, 0x00};
         // keyUsage critical: digitalSignature (bit 0) -> 0x80, 7 unused bits
@@ -323,23 +343,24 @@ size_t tls_cert_build_x509_tbs_der(bool is_ca,
         aki_seq[3] = 20;
         memcpy(aki_seq + 4, issuer_ski20, 20);
 
-        uint8_t san_der[160];
-        size_t san_len = tls_cert_build_san_der(san_der, sizeof(san_der), sta_ip);
-        if (san_len == 0) return 0;
+        size_t san_len = tls_cert_build_san_der(w->san_der, sizeof(w->san_der), sta_ip);
+        if (san_len == 0) goto out;
 
-        if (!der_append_ext(exts, sizeof(exts), &eoff, k_oid_bc, sizeof(k_oid_bc), true, k_bc_leaf, sizeof(k_bc_leaf))) return 0;
-        if (!der_append_ext(exts, sizeof(exts), &eoff, k_oid_ku, sizeof(k_oid_ku), true, k_ku_leaf, sizeof(k_ku_leaf))) return 0;
-        if (!der_append_ext(exts, sizeof(exts), &eoff, k_oid_eku, sizeof(k_oid_eku), false, k_eku_srv, sizeof(k_eku_srv))) return 0;
-        if (!der_append_ext(exts, sizeof(exts), &eoff, k_oid_ski, sizeof(k_oid_ski), false, ski_oct, sizeof(ski_oct))) return 0;
-        if (!der_append_ext(exts, sizeof(exts), &eoff, k_oid_aki, sizeof(k_oid_aki), false, aki_seq, sizeof(aki_seq))) return 0;
-        if (!der_append_ext(exts, sizeof(exts), &eoff, k_oid_san, sizeof(k_oid_san), false, san_der, san_len)) return 0;
+        if (!der_append_ext(w->exts, sizeof(w->exts), &eoff, k_oid_bc, sizeof(k_oid_bc), true, k_bc_leaf, sizeof(k_bc_leaf))) goto out;
+        if (!der_append_ext(w->exts, sizeof(w->exts), &eoff, k_oid_ku, sizeof(k_oid_ku), true, k_ku_leaf, sizeof(k_ku_leaf))) goto out;
+        if (!der_append_ext(w->exts, sizeof(w->exts), &eoff, k_oid_eku, sizeof(k_oid_eku), false, k_eku_srv, sizeof(k_eku_srv))) goto out;
+        if (!der_append_ext(w->exts, sizeof(w->exts), &eoff, k_oid_ski, sizeof(k_oid_ski), false, ski_oct, sizeof(ski_oct))) goto out;
+        if (!der_append_ext(w->exts, sizeof(w->exts), &eoff, k_oid_aki, sizeof(k_oid_aki), false, aki_seq, sizeof(aki_seq))) goto out;
+        if (!der_append_ext(w->exts, sizeof(w->exts), &eoff, k_oid_san, sizeof(k_oid_san), false, w->san_der, san_len)) goto out;
     }
 
-    uint8_t ext_seq[368];
-    size_t eslen = der_wrap_tlv(0x30, exts, eoff, ext_seq, sizeof(ext_seq));
-    if (eslen == 0 || !der_append_tlv(tbs, sizeof(tbs), &off, 0xA3, ext_seq, eslen)) return 0;
+    size_t eslen = der_wrap_tlv(0x30, w->exts, eoff, w->ext_seq, sizeof(w->ext_seq));
+    if (eslen == 0 || !der_append_tlv(w->tbs, sizeof(w->tbs), &off, 0xA3, w->ext_seq, eslen)) goto out;
 
-    return der_wrap_tlv(0x30, tbs, off, out, cap);
+    ret = der_wrap_tlv(0x30, w->tbs, off, out, cap);
+out:
+    free(w);
+    return ret;
 }
 
 size_t tls_cert_wrap_x509_cert_der(const uint8_t *tbs_der, size_t tbs_len,
@@ -347,17 +368,22 @@ size_t tls_cert_wrap_x509_cert_der(const uint8_t *tbs_der, size_t tbs_len,
                                    uint8_t *out, size_t cap)
 {
     if (!tbs_der || tbs_len == 0 || !sig_der || sig_len == 0 || sig_len > 80 || !out) return 0;
-    uint8_t body[980];
+    uint8_t *body = (uint8_t *)malloc(980);
+    if (!body) return 0;
     size_t off = 0;
-    if (!der_append_raw(body, sizeof(body), &off, tbs_der, tbs_len)) return 0;
-    if (!der_append_raw(body, sizeof(body), &off, k_alg_ecdsa_sha256, sizeof(k_alg_ecdsa_sha256))) return 0;
+    size_t ret = 0;
+    if (!der_append_raw(body, 980, &off, tbs_der, tbs_len)) goto out;
+    if (!der_append_raw(body, 980, &off, k_alg_ecdsa_sha256, sizeof(k_alg_ecdsa_sha256))) goto out;
 
     uint8_t bitstr[84];
     bitstr[0] = 0x00; // 0 unused bits
     memcpy(bitstr + 1, sig_der, sig_len);
-    if (!der_append_tlv(body, sizeof(body), &off, 0x03, bitstr, sig_len + 1)) return 0;
+    if (!der_append_tlv(body, 980, &off, 0x03, bitstr, sig_len + 1)) goto out;
 
-    return der_wrap_tlv(0x30, body, off, out, cap);
+    ret = der_wrap_tlv(0x30, body, off, out, cap);
+out:
+    free(body);
+    return ret;
 }
 
 size_t tls_cert_der_to_pem(const char *label, const uint8_t *der, size_t der_len,
@@ -404,8 +430,7 @@ static const char *TAG = "tls_cert";
 #define KEY_CA_KEY      "ca_key"
 #define KEY_CA_CN       "ca_cn"
 
-static char s_ca_crt_pem[1200];
-static char s_ca_key_pem[512];
+static char s_ca_crt_pem[1400];
 static char s_ca_cn[64];
 static char s_srv_crt_pem[1400];
 static char s_srv_key_pem[512];
@@ -533,117 +558,147 @@ static bool sign_tbs_ecdsa_sha256(mbedtls_ctr_drbg_context *drbg,
     return ok;
 }
 
-static bool generate_ca(mbedtls_ctr_drbg_context *drbg)
+static bool generate_ca(mbedtls_ctr_drbg_context *drbg, char *ca_key_pem_out, size_t ca_key_cap)
 {
     uint8_t mac[6] = {0};
     esp_efuse_mac_get_default(mac);
     snprintf(s_ca_cn, sizeof(s_ca_cn), "SailSight Boat CA %02X%02X", mac[4], mac[5]);
 
-    uint8_t priv32[32], pub65[65], ski20[20], serial[16];
-    fill_serial(serial);
-    if (!gen_p256_keypair(drbg, priv32, pub65)) return false;
-    if (!compute_ski20(pub65, ski20)) return false;
+    uint8_t priv32[32], pub65[65], ski20[20], serial[16], key_der[128], sig_der[80];
+    uint8_t *tbs_der = (uint8_t *)malloc(860);
+    uint8_t *cert_der = (uint8_t *)malloc(980);
+    bool ok = false;
+    if (!tbs_der || !cert_der) goto out;
 
-    uint8_t key_der[128];
+    fill_serial(serial);
+    if (!gen_p256_keypair(drbg, priv32, pub65)) goto out;
+    if (!compute_ski20(pub65, ski20)) goto out;
+
     size_t key_der_len = tls_cert_build_ec_privkey_der(priv32, pub65, key_der, sizeof(key_der));
-    if (key_der_len == 0) return false;
+    if (key_der_len == 0) goto out;
     if (tls_cert_der_to_pem("EC PRIVATE KEY", key_der, key_der_len,
-                            s_ca_key_pem, sizeof(s_ca_key_pem)) == 0) {
-        return false;
+                            ca_key_pem_out, ca_key_cap) == 0) {
+        goto out;
     }
 
-    uint8_t tbs_der[768];
     size_t tbs_len = tls_cert_build_x509_tbs_der(
         true, serial, s_ca_cn, s_ca_cn,
         "20250101000000", "20360101000000",
-        pub65, ski20, NULL, NULL, tbs_der, sizeof(tbs_der));
-    if (tbs_len == 0) return false;
+        pub65, ski20, NULL, NULL, tbs_der, 860);
+    if (tbs_len == 0) goto out;
 
-    uint8_t sig_der[80];
     size_t sig_len = 0;
-    if (!sign_tbs_ecdsa_sha256(drbg, s_ca_key_pem, tbs_der, tbs_len,
+    if (!sign_tbs_ecdsa_sha256(drbg, ca_key_pem_out, tbs_der, tbs_len,
                                sig_der, sizeof(sig_der), &sig_len)) {
-        return false;
+        goto out;
     }
 
-    uint8_t cert_der[900];
     size_t cert_len = tls_cert_wrap_x509_cert_der(tbs_der, tbs_len, sig_der, sig_len,
-                                                  cert_der, sizeof(cert_der));
-    if (cert_len == 0) return false;
+                                                  cert_der, 980);
+    if (cert_len == 0) goto out;
 
-    return tls_cert_der_to_pem("CERTIFICATE", cert_der, cert_len,
-                               s_ca_crt_pem, sizeof(s_ca_crt_pem)) > 0;
+    ok = tls_cert_der_to_pem("CERTIFICATE", cert_der, cert_len,
+                             s_ca_crt_pem, sizeof(s_ca_crt_pem)) > 0;
+out:
+    mbedtls_platform_zeroize(priv32, sizeof(priv32));
+    mbedtls_platform_zeroize(key_der, sizeof(key_der));
+    free(tbs_der);
+    free(cert_der);
+    return ok;
 }
 
-static bool sign_server_leaf(mbedtls_ctr_drbg_context *drbg, const char *sta_ip)
+static bool sign_server_leaf(mbedtls_ctr_drbg_context *drbg, const char *ca_key_pem, const char *sta_ip)
 {
     uint8_t ca_pub65[65], ca_ski20[20];
-    if (!extract_pub65_from_key_pem(drbg, s_ca_key_pem, ca_pub65)) return false;
-    if (!compute_ski20(ca_pub65, ca_ski20)) return false;
+    uint8_t srv_priv32[32], srv_pub65[65], srv_ski20[20], serial[16], key_der[128], sig_der[80];
+    uint8_t *tbs_der = (uint8_t *)malloc(860);
+    uint8_t *cert_der = (uint8_t *)malloc(980);
+    bool ok = false;
+    if (!ca_key_pem || !ca_key_pem[0] || !tbs_der || !cert_der) goto out;
 
-    uint8_t srv_priv32[32], srv_pub65[65], srv_ski20[20], serial[16];
+    if (!extract_pub65_from_key_pem(drbg, ca_key_pem, ca_pub65)) goto out;
+    if (!compute_ski20(ca_pub65, ca_ski20)) goto out;
+
     fill_serial(serial);
-    if (!gen_p256_keypair(drbg, srv_priv32, srv_pub65)) return false;
-    if (!compute_ski20(srv_pub65, srv_ski20)) return false;
+    if (!gen_p256_keypair(drbg, srv_priv32, srv_pub65)) goto out;
+    if (!compute_ski20(srv_pub65, srv_ski20)) goto out;
 
-    uint8_t key_der[128];
     size_t key_der_len = tls_cert_build_ec_privkey_der(srv_priv32, srv_pub65, key_der, sizeof(key_der));
-    if (key_der_len == 0) return false;
+    if (key_der_len == 0) goto out;
     if (tls_cert_der_to_pem("EC PRIVATE KEY", key_der, key_der_len,
                             s_srv_key_pem, sizeof(s_srv_key_pem)) == 0) {
-        return false;
+        goto out;
     }
 
     char nb[16], na[16];
     leaf_validity_strings(nb, na);
 
-    uint8_t tbs_der[860];
     size_t tbs_len = tls_cert_build_x509_tbs_der(
         false, serial, s_ca_cn, "sailsight.local",
         nb, na, srv_pub65, srv_ski20, ca_ski20, sta_ip,
-        tbs_der, sizeof(tbs_der));
-    if (tbs_len == 0) return false;
+        tbs_der, 860);
+    if (tbs_len == 0) goto out;
 
-    uint8_t sig_der[80];
     size_t sig_len = 0;
-    if (!sign_tbs_ecdsa_sha256(drbg, s_ca_key_pem, tbs_der, tbs_len,
+    if (!sign_tbs_ecdsa_sha256(drbg, ca_key_pem, tbs_der, tbs_len,
                                sig_der, sizeof(sig_der), &sig_len)) {
-        return false;
+        goto out;
     }
 
-    uint8_t cert_der[980];
     size_t cert_len = tls_cert_wrap_x509_cert_der(tbs_der, tbs_len, sig_der, sig_len,
-                                                  cert_der, sizeof(cert_der));
-    if (cert_len == 0) return false;
+                                                  cert_der, 980);
+    if (cert_len == 0) goto out;
     if (tls_cert_der_to_pem("CERTIFICATE", cert_der, cert_len,
                             s_srv_crt_pem, sizeof(s_srv_crt_pem)) == 0) {
-        return false;
+        goto out;
     }
 
     strlcpy(s_last_sta_ip, sta_ip ? sta_ip : "", sizeof(s_last_sta_ip));
-    return true;
+    ok = true;
+out:
+    mbedtls_platform_zeroize(srv_priv32, sizeof(srv_priv32));
+    mbedtls_platform_zeroize(key_der, sizeof(key_der));
+    free(tbs_der);
+    free(cert_der);
+    return ok;
+}
+
+static bool load_ca_key_from_nvs(char *out, size_t cap)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return false;
+    size_t len = cap;
+    bool ok = (nvs_get_str(h, KEY_CA_KEY, out, &len) == ESP_OK && out[0] != '\0');
+    nvs_close(h);
+    return ok;
 }
 
 bool tls_cert_init(const char *sta_ip)
 {
-    mbedtls_entropy_context entropy;
-    mbedtls_ctr_drbg_context drbg;
-    mbedtls_entropy_init(&entropy);
-    mbedtls_ctr_drbg_init(&drbg);
-    const char *pers = "sailsight_tls";
-    if (mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy,
-                              (const unsigned char *)pers, strlen(pers)) != 0) {
-        mbedtls_ctr_drbg_free(&drbg);
-        mbedtls_entropy_free(&entropy);
+    mbedtls_entropy_context *entropy = (mbedtls_entropy_context *)malloc(sizeof(*entropy));
+    mbedtls_ctr_drbg_context *drbg = (mbedtls_ctr_drbg_context *)malloc(sizeof(*drbg));
+    char *ca_key_pem = (char *)calloc(1, 512);
+    if (!entropy || !drbg || !ca_key_pem) {
+        free(entropy);
+        free(drbg);
+        free(ca_key_pem);
         return false;
+    }
+    mbedtls_entropy_init(entropy);
+    mbedtls_ctr_drbg_init(drbg);
+    const char *pers = "sailsight_tls";
+    bool ok = false;
+    if (mbedtls_ctr_drbg_seed(drbg, mbedtls_entropy_func, entropy,
+                              (const unsigned char *)pers, strlen(pers)) != 0) {
+        goto out;
     }
 
     bool loaded = false;
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
-        size_t l1 = sizeof(s_ca_crt_pem), l2 = sizeof(s_ca_key_pem), l3 = sizeof(s_ca_cn);
+        size_t l1 = sizeof(s_ca_crt_pem), l2 = 512, l3 = sizeof(s_ca_cn);
         if (nvs_get_str(h, KEY_CA_CRT, s_ca_crt_pem, &l1) == ESP_OK &&
-            nvs_get_str(h, KEY_CA_KEY, s_ca_key_pem, &l2) == ESP_OK &&
+            nvs_get_str(h, KEY_CA_KEY, ca_key_pem, &l2) == ESP_OK &&
             nvs_get_str(h, KEY_CA_CN, s_ca_cn, &l3) == ESP_OK &&
             strstr(s_ca_crt_pem, "BEGIN CERTIFICATE") != NULL) {
             loaded = true;
@@ -653,26 +708,29 @@ bool tls_cert_init(const char *sta_ip)
 
     if (!loaded) {
         ESP_LOGI(TAG, "generating per-device ECDSA P-256 Root CA");
-        if (!generate_ca(&drbg)) {
+        if (!generate_ca(drbg, ca_key_pem, 512)) {
             ESP_LOGE(TAG, "Root CA generation failed");
-            mbedtls_ctr_drbg_free(&drbg);
-            mbedtls_entropy_free(&entropy);
-            return false;
+            goto out;
         }
         if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
             nvs_set_str(h, KEY_CA_CRT, s_ca_crt_pem);
-            nvs_set_str(h, KEY_CA_KEY, s_ca_key_pem);
+            nvs_set_str(h, KEY_CA_KEY, ca_key_pem);
             nvs_set_str(h, KEY_CA_CN, s_ca_cn);
             nvs_commit(h);
             nvs_close(h);
         }
     }
 
-    bool ok = sign_server_leaf(&drbg, sta_ip);
-    mbedtls_ctr_drbg_free(&drbg);
-    mbedtls_entropy_free(&entropy);
+    ok = sign_server_leaf(drbg, ca_key_pem, sta_ip);
     s_ready = ok;
     if (ok) ESP_LOGI(TAG, "HTTPS leaf certificate ready (%s)", s_ca_cn);
+out:
+    mbedtls_platform_zeroize(ca_key_pem, 512);
+    free(ca_key_pem);
+    mbedtls_ctr_drbg_free(drbg);
+    mbedtls_entropy_free(entropy);
+    free(drbg);
+    free(entropy);
     return ok;
 }
 
@@ -682,18 +740,30 @@ bool tls_cert_update_leaf(const char *sta_ip)
     const char *want = sta_ip ? sta_ip : "";
     if (strcmp(s_last_sta_ip, want) == 0) return true;
 
-    mbedtls_entropy_context entropy;
-    mbedtls_ctr_drbg_context drbg;
-    mbedtls_entropy_init(&entropy);
-    mbedtls_ctr_drbg_init(&drbg);
+    mbedtls_entropy_context *entropy = (mbedtls_entropy_context *)malloc(sizeof(*entropy));
+    mbedtls_ctr_drbg_context *drbg = (mbedtls_ctr_drbg_context *)malloc(sizeof(*drbg));
+    char *ca_key_pem = (char *)calloc(1, 512);
+    if (!entropy || !drbg || !ca_key_pem) {
+        free(entropy);
+        free(drbg);
+        free(ca_key_pem);
+        return false;
+    }
+    mbedtls_entropy_init(entropy);
+    mbedtls_ctr_drbg_init(drbg);
     const char *pers = "sailsight_leaf";
     bool ok = false;
-    if (mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy,
+    if (load_ca_key_from_nvs(ca_key_pem, 512) &&
+        mbedtls_ctr_drbg_seed(drbg, mbedtls_entropy_func, entropy,
                               (const unsigned char *)pers, strlen(pers)) == 0) {
-        ok = sign_server_leaf(&drbg, want);
+        ok = sign_server_leaf(drbg, ca_key_pem, want);
     }
-    mbedtls_ctr_drbg_free(&drbg);
-    mbedtls_entropy_free(&entropy);
+    mbedtls_platform_zeroize(ca_key_pem, 512);
+    free(ca_key_pem);
+    mbedtls_ctr_drbg_free(drbg);
+    mbedtls_entropy_free(entropy);
+    free(drbg);
+    free(entropy);
     return ok;
 }
 

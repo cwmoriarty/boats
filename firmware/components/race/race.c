@@ -889,12 +889,11 @@ float race_calc_target_speed(float tws_kn, float twa_deg)
 bool race_parse_polar_csv(race_polar_table_t *out, const char *csv, const char *boat_class)
 {
     if (!out || !csv) return false;
-    race_polar_table_t tmp;
-    memset(&tmp, 0, sizeof(tmp));
+    memset(out, 0, sizeof(*out));
     if (boat_class && boat_class[0]) {
-        snprintf(tmp.boat_class, sizeof(tmp.boat_class), "%s", boat_class);
+        snprintf(out->boat_class, sizeof(out->boat_class), "%s", boat_class);
     } else {
-        snprintf(tmp.boat_class, sizeof(tmp.boat_class), "%s", "Custom Polar");
+        snprintf(out->boat_class, sizeof(out->boat_class), "%s", "Custom Polar");
     }
 
     bool have_header = false;
@@ -924,44 +923,44 @@ bool race_parse_polar_csv(race_polar_table_t *out, const char *csv, const char *
                 char *end = NULL;
                 double w = strtod(f[c], &end);
                 if (!end || end == f[c] || !isfinite(w) || w <= 0.0 || w > 60.0) break;
-                if (ntws > 0 && (float)w <= tmp.tws[ntws - 1]) break;
-                tmp.tws[ntws++] = (float)w;
+                if (ntws > 0 && (float)w <= out->tws[ntws - 1]) break;
+                out->tws[ntws++] = (float)w;
             }
             if (ntws >= 2) {
-                tmp.ntws = ntws;
+                out->ntws = ntws;
                 have_header = true;
             }
             continue;
         }
 
-        if (tmp.ntwa >= RACE_MAX_POLAR_TWA) break;
+        if (out->ntwa >= RACE_MAX_POLAR_TWA) break;
         char *end_a = NULL;
         double twa = strtod(f[0], &end_a);
         if (!end_a || end_a == f[0] || !isfinite(twa) || twa <= 0.0 || twa > 180.0) continue;
 
         // Find sorted insertion slot by TWA
-        int ins = tmp.ntwa;
+        int ins = out->ntwa;
         bool duplicate = false;
-        for (int r = 0; r < tmp.ntwa; r++) {
-            if (fabsf(tmp.twa[r] - (float)twa) < 0.05f) {
+        for (int r = 0; r < out->ntwa; r++) {
+            if (fabsf(out->twa[r] - (float)twa) < 0.05f) {
                 ins = r;
                 duplicate = true;
                 break;
             }
-            if ((float)twa < tmp.twa[r]) {
+            if ((float)twa < out->twa[r]) {
                 ins = r;
                 break;
             }
         }
         if (!duplicate) {
-            for (int r = tmp.ntwa; r > ins; r--) {
-                tmp.twa[r] = tmp.twa[r - 1];
-                for (int s = 0; s < tmp.ntws; s++) tmp.speed[s][r] = tmp.speed[s][r - 1];
+            for (int r = out->ntwa; r > ins; r--) {
+                out->twa[r] = out->twa[r - 1];
+                for (int s = 0; s < out->ntws; s++) out->speed[s][r] = out->speed[s][r - 1];
             }
-            tmp.ntwa++;
+            out->ntwa++;
         }
-        tmp.twa[ins] = (float)twa;
-        for (int s = 0; s < tmp.ntws; s++) {
+        out->twa[ins] = (float)twa;
+        for (int s = 0; s < out->ntws; s++) {
             float val = 0.0f;
             if (s + 1 < nf) {
                 char *end_v = NULL;
@@ -970,13 +969,15 @@ bool race_parse_polar_csv(race_polar_table_t *out, const char *csv, const char *
                     val = (float)dv;
                 }
             }
-            tmp.speed[s][ins] = val;
+            out->speed[s][ins] = val;
         }
     }
 
-    if (!have_header || tmp.ntws < 2 || tmp.ntwa < 3) return false;
-    tmp.valid = true;
-    *out = tmp;
+    if (!have_header || out->ntws < 2 || out->ntwa < 3) {
+        memset(out, 0, sizeof(*out));
+        return false;
+    }
+    out->valid = true;
     return true;
 }
 
@@ -1176,14 +1177,14 @@ float race_calc_orc_factor(float gph_rating, float tws_kn)
 }
 
 static float calc_tot_delta(float own_dtm_nm, float comp_dtm_nm, float own_sog_kn, float comp_sog_kn,
-                            float own_tcf, float comp_tcf)
+                            float own_tcf, float comp_tcf, float elapsed_s)
 {
-    if (own_dtm_nm <= 0.0f && comp_dtm_nm <= 0.0f) return 0.0f;
+    if (own_dtm_nm <= 0.0f && comp_dtm_nm <= 0.0f && elapsed_s <= 0.0f) return 0.0f;
     float own_sog = own_sog_kn > 0.2f ? own_sog_kn : 0.2f;
     float comp_sog = comp_sog_kn > 0.2f ? comp_sog_kn : 0.2f;
-    float own_proj_s = (own_dtm_nm / own_sog) * 3600.0f * own_tcf;
-    float comp_proj_s = (comp_dtm_nm / comp_sog) * 3600.0f * comp_tcf;
-    return comp_proj_s - own_proj_s;
+    float own_total_s = (elapsed_s + (own_dtm_nm / own_sog) * 3600.0f) * own_tcf;
+    float comp_total_s = (elapsed_s + (comp_dtm_nm / comp_sog) * 3600.0f) * comp_tcf;
+    return comp_total_s - own_total_s;
 }
 
 void race_recompute(race_session_t *r, int64_t now_us)
@@ -1385,6 +1386,11 @@ void race_recompute(race_session_t *r, int64_t now_us)
             float allowance_dist_nm = fmaxf(base_leg_nm, fmaxf(own_rem_nm, comp_rem_nm));
             b->time_owed_s = (float)(b->phrf - own->phrf) * allowance_dist_nm;
 
+            float elapsed_race_s = 0.0f;
+            if (r->state == RACE_STATE_RACING && r->race_start_us > 0 && now_us > r->race_start_us) {
+                elapsed_race_s = (float)((double)(now_us - r->race_start_us) / 1000000.0);
+            }
+
             if (r->scoring == RACE_SCORING_PHRF_TOD) {
                 b->corrected_delta_s = race_calc_phrf_tod_delta(
                     own->phrf, b->phrf, allowance_dist_nm,
@@ -1393,24 +1399,24 @@ void race_recompute(race_session_t *r, int64_t now_us)
             } else if (r->scoring == RACE_SCORING_IRC) {
                 float own_tcf = race_calc_irc_factor(own->tcf);
                 float comp_tcf = race_calc_irc_factor(b->tcf);
-                b->corrected_delta_s = calc_tot_delta(own_rem_nm, comp_rem_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf);
+                b->corrected_delta_s = calc_tot_delta(own_rem_nm, comp_rem_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf, elapsed_race_s);
             } else if (r->scoring == RACE_SCORING_ORC_TRIPLE) {
                 float own_gph = fmaxf(350.0f, 520.0f + (float)own->phrf * 1.15f);
                 float comp_gph = fmaxf(350.0f, 520.0f + (float)b->phrf * 1.15f);
                 float own_tcf = race_calc_orc_factor(own_gph, r->tws_kn);
                 float comp_tcf = race_calc_orc_factor(comp_gph, r->tws_kn);
-                b->corrected_delta_s = calc_tot_delta(own_rem_nm, comp_rem_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf);
+                b->corrected_delta_s = calc_tot_delta(own_rem_nm, comp_rem_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf, elapsed_race_s);
             } else if (r->scoring == RACE_SCORING_PORTSMOUTH) {
                 // Portsmouth Yardstick stored in phrf field (typical PY ~ 800-1300; fallback 1000)
                 float own_py = (own->phrf >= 400 && own->phrf <= 2000) ? (float)own->phrf : 1000.0f;
                 float comp_py = (b->phrf >= 400 && b->phrf <= 2000) ? (float)b->phrf : 1000.0f;
                 b->corrected_delta_s = calc_tot_delta(own_rem_nm, comp_rem_nm, own->sog_kn, b->sog_kn,
-                                                      1000.0f / own_py, 1000.0f / comp_py);
+                                                      1000.0f / own_py, 1000.0f / comp_py, elapsed_race_s);
             } else {
                 // Time-on-Time calculation
                 float own_tcf = own->tcf > 0.01f ? own->tcf : 1.0f;
                 float comp_tcf = b->tcf > 0.01f ? b->tcf : 1.0f;
-                b->corrected_delta_s = calc_tot_delta(own_rem_nm, comp_rem_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf);
+                b->corrected_delta_s = calc_tot_delta(own_rem_nm, comp_rem_nm, own->sog_kn, b->sog_kn, own_tcf, comp_tcf, elapsed_race_s);
             }
 
             if (b->corrected_delta_s > 15.0f) {

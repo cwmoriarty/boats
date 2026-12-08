@@ -2025,7 +2025,7 @@
       if (el && el.textContent !== val) el.textContent = val;
     }
 
-    if ('serviceWorker' in navigator) {
+    if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('/sw.js').catch(() => {});
       });
@@ -2041,7 +2041,8 @@
     let lastTimerAudioSec = -1;
     let currentMode = 'demo';
     let serverBase = localStorage.getItem('marine_server_base') || '';
-    let serverPass = localStorage.getItem('marine_server_pass') || '';
+    let serverPass = sessionStorage.getItem('marine_server_pass') || '';
+    try { localStorage.removeItem('marine_server_pass'); } catch (e) {}
     chartMgr.setApiBase(serverBase);
 
     function apiHeaders(extra) {
@@ -2515,10 +2516,14 @@
       try { localStorage.setItem('sailsight_polar_tbl', JSON.stringify(state._polarTable)); } catch (e) {}
       updatePolarUI(presetKey, tbl.boat_class);
 
+      const payload = { preset: presetKey, boat_class: tbl.boat_class };
+      if (presetKey !== 'sabre36' && MS.serializePolarCsv) {
+        payload.csv = MS.serializePolarCsv(tbl);
+      }
       fetch(`${serverBase}/api/polars`, {
         method: 'POST',
         headers: apiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ preset: presetKey })
+        body: JSON.stringify(payload)
       }).catch(() => {});
 
       if (!appConfig.flags.polars) toggleFlag('polars', true);
@@ -2858,6 +2863,7 @@
     }
 
     function enablePhoneGPS() {
+      if (gpsWatchId !== null) return;
       setTextIfChanged('btn-toggle-gps', 'Acquiring...');
       setTextIfChanged('gps-sensor-status', 'Acquiring satellite fix...');
       if (!navigator.geolocation) {
@@ -2897,6 +2903,11 @@
         updateHUD();
         markChartDirty();
       }, (err) => {
+        if (err && err.code === 1 && gpsWatchId !== null) {
+          navigator.geolocation.clearWatch(gpsWatchId);
+          gpsWatchId = null;
+          gpsActive = false;
+        }
         const msg = err.code === 1 ? 'GPS permission denied (HTTPS required)' : `GPS error: ${err.message}`;
         setTextIfChanged('gps-sensor-status', msg);
         const btn = document.getElementById('btn-toggle-gps');
@@ -4320,7 +4331,11 @@
       });
     }
 
+    let isPolling = false;
     async function pollServer() {
+      if (isPolling) return;
+      isPolling = true;
+      try {
       const banner = document.getElementById('stale-banner');
       const bannerMsg = document.getElementById('stale-banner-msg');
       const bannerGpsBtn = document.getElementById('stale-banner-gps-btn');
@@ -4346,7 +4361,7 @@
         } catch (e) {}
       }
 
-      if ((currentMode === 'http' && !autoFailoverActive) || (currentMode === 'demo' && serverBase)) {
+      if (currentMode === 'http' && !autoFailoverActive) {
         try {
           const targetBase = serverBase || '';
           const ctrl = new AbortController();
@@ -4484,6 +4499,9 @@
         }
       }
       updateTimerDisplay(true);
+      } finally {
+        isPolling = false;
+      }
     }
 
     function stepAutonomous() {
@@ -4505,7 +4523,8 @@
       const passEl = document.getElementById('inp-server-pass');
       serverPass = passEl ? passEl.value : '';
       localStorage.setItem('marine_server_base', serverBase);
-      localStorage.setItem('marine_server_pass', serverPass);
+      sessionStorage.setItem('marine_server_pass', serverPass);
+      try { localStorage.removeItem('marine_server_pass'); } catch (e) {}
       chartMgr.setApiBase(serverBase);
       autoFailoverActive = false;
       consecutiveMisses = 0;

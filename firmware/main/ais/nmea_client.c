@@ -357,6 +357,9 @@ static void on_sk_msg(const char *json, size_t len, void *user)
                 if (ev.callsign[0]) { rep.fields |= AIS_F_CALLSIGN; strlcpy(rep.callsign, ev.callsign, sizeof(rep.callsign)); }
                 vessel_db_update(&rep, RX_NET);
             }
+        } else if (ev.has_sog || ev.has_cog) {
+            race_mgr_update_own_motion(ev.sog_kn, ev.has_sog, ev.cog_deg, ev.has_cog,
+                                       ev.has_heading ? (int)ev.heading_deg : -1);
         }
         if (ev.has_stw || (!ev.has_pos && ev.has_heading)) {
             race_mgr_update_own_water((float)ev.heading_deg, ev.has_heading, ev.stw_kn, ev.has_stw);

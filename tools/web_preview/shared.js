@@ -1276,15 +1276,50 @@
     return fallback ? Object.assign({}, fallback) : { name: 'Mark', lat: 0, lon: 0 };
   }
 
-  // Optional HTTP Basic Auth header builder for ESP32 AIS display endpoints
+  // Optional HTTP Basic Auth header builder for ESP32 AIS display endpoints (UTF-8 safe)
   function buildAuthHeaders(extraHeaders, password) {
     const h = Object.assign({}, extraHeaders || {});
     if (password) {
       try {
-        h.Authorization = 'Basic ' + btoa('admin:' + password);
+        const bytes = new TextEncoder().encode('admin:' + String(password));
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        h.Authorization = 'Basic ' + btoa(bin);
       } catch (e) {}
     }
     return h;
+  }
+
+  function serializePolarCsv(tbl) {
+    if (!tbl || !Array.isArray(tbl.tws) || !Array.isArray(tbl.twa) || !Array.isArray(tbl.speed)) return '';
+    const lines = ['twa/tws;' + tbl.tws.map(w => Number(w)).join(';')];
+    for (let r = 0; r < tbl.twa.length; r++) {
+      const row = [Number(tbl.twa[r])];
+      for (let c = 0; c < tbl.tws.length; c++) {
+        const v = tbl.speed[c] && Number.isFinite(Number(tbl.speed[c][r])) ? Number(tbl.speed[c][r]) : 0;
+        row.push(v);
+      }
+      lines.push(row.join(';'));
+    }
+    return lines.join('\n');
+  }
+
+  function snapChartTile(lat, lon, reqRadNm) {
+    const buckets = [0.5, 1.2, 2.5, 5.0];
+    let bucketNm = buckets[buckets.length - 1];
+    for (let i = 0; i < buckets.length; i++) {
+      if (reqRadNm <= buckets[i] * 1.15) {
+        bucketNm = buckets[i];
+        break;
+      }
+    }
+    const cosLat = Math.max(0.1, Math.cos((lat * Math.PI) / 180.0));
+    const spanM = Math.round((bucketNm * METERS_PER_NM * 1.45) / cosLat / 100) * 100;
+    const stepM = Math.max(400, Math.round(spanM * 0.5));
+    const mercX = Math.round(lonToMercX(lon) / stepM) * stepM;
+    const mercY = Math.round(latToMercY(lat) / stepM) * stepM;
+    const bbox = `${(mercX - spanM).toFixed(0)},${(mercY - spanM).toFixed(0)},${(mercX + spanM).toFixed(0)},${(mercY + spanM).toFixed(0)}`;
+    return { mercX, mercY, spanM, bucketNm, bbox };
   }
 
   // Accessible polite toast positioned on a 4px grid
@@ -1383,10 +1418,8 @@
         }
       }
 
-      const mercX = lonToMercX(lon);
-      const mercY = latToMercY(lat);
-      const spanM = Math.round((safeRadNm * METERS_PER_NM * 1.45) / cosLat);
-      const bbox = `${(mercX - spanM).toFixed(0)},${(mercY - spanM).toFixed(0)},${(mercX + spanM).toFixed(0)},${(mercY + spanM).toFixed(0)}`;
+      const snapped = snapChartTile(lat, lon, safeRadNm);
+      const { mercX, mercY, spanM, bbox } = snapped;
       const key = `${bbox}_512_512`;
       if (key === lastReqKey) return;
       if (lastFailMs && Date.now() - lastFailMs < 8000) return;
@@ -1642,14 +1675,10 @@
       (window.location.hostname === 'boatrace.cwmoriarty.com' || window.location.hostname.endsWith('.github.io'));
     const base = (!isStaticHost && apiBase) ? apiBase.replace(/\/+$/, '') : '';
     const [lat, lon] = v.center;
-    const cosLat = Math.max(0.1, Math.cos((lat * Math.PI) / 180.0));
-    const mercX = lonToMercX(lon);
-    const mercY = latToMercY(lat);
     const radii = [0.5, 1.2, 2.5];
     let okCount = 0;
     for (const rNm of radii) {
-      const spanM = Math.round((rNm * METERS_PER_NM * 1.45) / cosLat);
-      const bbox = `${(mercX - spanM).toFixed(0)},${(mercY - spanM).toFixed(0)},${(mercX + spanM).toFixed(0)},${(mercY + spanM).toFixed(0)}`;
+      const { bbox } = snapChartTile(lat, lon, rNm);
       const localReqUrl = `${base}/api/chart_wms?bbox=${bbox}&width=512&height=512`;
       try {
         const res = await fetch(localReqUrl);
@@ -1720,8 +1749,8 @@
   }
 
   function decodeRaceStateHash(hashOrUrl) {
-    if (!hashOrUrl || typeof hashOrUrl !== 'string') return null;
-    const m = hashOrUrl.match(/(?:^|[#&?])state=([A-Za-z0-9\-_]+)/);
+    if (!hashOrUrl || typeof hashOrUrl !== 'string' || hashOrUrl.length > 20000) return null;
+    const m = hashOrUrl.match(/(?:^|[#&?])state=([A-Za-z0-9\-_]{1,16384})/);
     if (!m) return null;
     try {
       let b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
@@ -1732,20 +1761,20 @@
       const obj = JSON.parse(new TextDecoder().decode(bytes));
       if (!obj || typeof obj !== 'object') return null;
       const fleet = Array.isArray(obj.f)
-        ? obj.f.map((x, idx) => ({
-            mmsi: Number(x.m) || (369900001 + idx),
-            sail_no: String(x.s || ''),
-            name: String(x.n || `Boat ${idx + 1}`),
-            model: String(x.d || 'Scratch'),
-            phrf: Number.isFinite(Number(x.p)) ? Number(x.p) : 100,
-            lat: Number(x.la) || 42.5585,
-            lon: Number(x.lo) || -70.7715,
-            sog: Number(x.sg) || 6.0,
-            cog: Number(x.cg) || 0,
-            heading: Number(x.cg) || 0,
-            is_own_ship: !!x.o,
+        ? obj.f.slice(0, 40).map((x, idx) => ({
+            mmsi: Number(x && x.m) || (369900001 + idx),
+            sail_no: String((x && x.s) || '').slice(0, 14),
+            name: String((x && x.n) || `Boat ${idx + 1}`).slice(0, 24),
+            model: String((x && x.d) || 'Scratch').slice(0, 20),
+            phrf: Number.isFinite(Number(x && x.p)) ? Math.max(-250, Math.min(2000, Number(x.p))) : 100,
+            lat: Number.isFinite(Number(x && x.la)) ? Number(x.la) : 42.5585,
+            lon: Number.isFinite(Number(x && x.lo)) ? Number(x.lo) : -70.7715,
+            sog: Number.isFinite(Number(x && x.sg)) ? Math.max(0, Math.min(60, Number(x.sg))) : 6.0,
+            cog: Number.isFinite(Number(x && x.cg)) ? normDeg(Number(x.cg)) : 0,
+            heading: Number.isFinite(Number(x && x.cg)) ? normDeg(Number(x.cg)) : 0,
+            is_own_ship: !!(x && x.o),
             starboard_tack: true,
-            leg_idx: (obj.c && Number(obj.c.active_mark_idx)) || 0,
+            leg_idx: (obj.c && Number.isFinite(Number(obj.c.active_mark_idx))) ? Math.max(0, Math.min(15, Number(obj.c.active_mark_idx))) : 0,
             dtm: 0.6,
             vmc: 5.5,
             dist_delta_m: 0,
@@ -1754,14 +1783,32 @@
             rank: idx + 1
           }))
         : [];
+      let polarTable = null;
+      if (obj.pt && typeof obj.pt === 'object' && Array.isArray(obj.pt.tws) && Array.isArray(obj.pt.twa) && Array.isArray(obj.pt.speed)) {
+        const nTws = obj.pt.tws.length;
+        const nTwa = obj.pt.twa.length;
+        const validDims = nTws >= 2 && nTws <= 16 && nTwa >= 3 && nTwa <= 24 && obj.pt.speed.length === nTws &&
+          obj.pt.tws.every(v => Number.isFinite(Number(v)) && Number(v) > 0 && Number(v) <= 60) &&
+          obj.pt.twa.every(v => Number.isFinite(Number(v)) && Number(v) > 0 && Number(v) <= 180) &&
+          obj.pt.speed.every(row => Array.isArray(row) && row.length === nTwa && row.every(v => Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 50));
+        if (validDims) {
+          polarTable = {
+            boat_class: String(obj.pt.boat_class || 'Custom Polar').slice(0, 32),
+            custom: !!obj.pt.custom,
+            tws: obj.pt.tws.map(Number),
+            twa: obj.pt.twa.map(Number),
+            speed: obj.pt.speed.map(row => row.map(Number))
+          };
+        }
+      }
       return {
         venue: obj.v === 'newport' ? 'newport' : 'manchester',
-        twd: Number.isFinite(Number(obj.twd)) ? Number(obj.twd) : null,
-        tws: Number.isFinite(Number(obj.tws)) ? Number(obj.tws) : null,
-        countdown: Number.isFinite(Number(obj.cd)) ? Number(obj.cd) : null,
-        course: obj.c || null,
-        polars: obj.pol || null,
-        polarTable: obj.pt || null,
+        twd: Number.isFinite(Number(obj.twd)) ? normDeg(Number(obj.twd)) : null,
+        tws: Number.isFinite(Number(obj.tws)) ? Math.max(0, Math.min(80, Number(obj.tws))) : null,
+        countdown: Number.isFinite(Number(obj.cd)) ? Math.max(0, Math.min(3600, Number(obj.cd))) : null,
+        course: (obj.c && typeof obj.c === 'object') ? obj.c : null,
+        polars: (obj.pol && typeof obj.pol === 'object') ? obj.pol : null,
+        polarTable,
         fleet
       };
     } catch (e) {
@@ -1980,6 +2027,8 @@
     evalPolarSpeed,
     solvePolarVmgAngles,
     parsePolarCsv,
+    serializePolarCsv,
+    snapChartTile,
     parseScratchSheetCsv,
     computeTrackDebrief,
     buildGpxXml,

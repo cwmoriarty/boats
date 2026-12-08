@@ -503,7 +503,8 @@ static bool process_ws_frames(signalk_stream_t *s, signalk_msg_cb_t on_msg, sign
         }
         if (masked) hdr += 4;
 
-        if (plen + hdr >= SIGNALK_RX_BUF_MAX) {
+        if (plen > 0x7FFFFFFFFFFFFFFFULL || plen >= SIGNALK_RX_BUF_MAX ||
+            hdr >= SIGNALK_RX_BUF_MAX || plen > (uint64_t)(SIGNALK_RX_BUF_MAX - 1 - hdr)) {
             return false;
         }
         if (s->len < hdr + (size_t)plen) {

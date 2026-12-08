@@ -57,6 +57,7 @@ static void add_cors_headers(httpd_req_t *req);
 
 static esp_err_t send_json(httpd_req_t *req, cJSON *root)
 {
+    add_cors_headers(req);
     char *s = root ? cJSON_PrintUnformatted(root) : NULL;
     cJSON_Delete(root);
     if (!s) return httpd_resp_send_500(req);
@@ -69,7 +70,6 @@ static esp_err_t send_json(httpd_req_t *req, cJSON *root)
 
 static esp_err_t send_error(httpd_req_t *req, const char *status, const char *msg)
 {
-    add_cors_headers(req);
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "error", msg);
     httpd_resp_set_status(req, status);
@@ -153,7 +153,6 @@ static cJSON *read_json_large(httpd_req_t *req, size_t max_bytes)
 
 static esp_err_t config_get(httpd_req_t *req)
 {
-    add_cors_headers(req);
     settings_t cfg;
     settings_get(&cfg);
     char ssid[33], pass[65], secret[48];
@@ -169,7 +168,6 @@ static esp_err_t config_get(httpd_req_t *req)
 
 static esp_err_t config_post(httpd_req_t *req)
 {
-    add_cors_headers(req);
     cJSON *root = read_json(req);
     if (!root) return send_error(req, "400 Bad Request", "invalid JSON");
 
@@ -1046,22 +1044,66 @@ static bool authorized(httpd_req_t *req)
     return !diff;
 }
 
+static uint32_t s_auth_fails;
+static int64_t s_auth_lock_until_us;
+
 // Every handler runs through this; user_ctx is its entry in uris[].
 static esp_err_t guarded(httpd_req_t *req)
 {
+    int64_t now = esp_timer_get_time();
+    if (s_auth_lock_until_us > now) {
+        add_cors_headers(req);
+        httpd_resp_set_status(req, "429 Too Many Requests");
+        httpd_resp_set_hdr(req, "Retry-After", "5");
+        httpd_resp_set_type(req, "text/plain");
+        return httpd_resp_sendstr(req, "Too many failed sign-in attempts. Wait a few seconds and retry.");
+    }
     if (!authorized(req)) {
+        if (++s_auth_fails >= 5) {
+            uint32_t shift = s_auth_fails - 5;
+            if (shift > 4) shift = 4;
+            int64_t backoff_s = 1LL << shift; // 1s, 2s, 4s, 8s, 16s cap
+            s_auth_lock_until_us = now + backoff_s * 1000000LL;
+        }
         add_cors_headers(req);
         httpd_resp_set_status(req, "401 Unauthorized");
         httpd_resp_set_hdr(req, "WWW-Authenticate", "Basic realm=\"AIS display\", charset=\"UTF-8\"");
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_sendstr(req, "Sign in with the access point's password (on the display's Network screen).");
     }
+    s_auth_fails = 0;
+    s_auth_lock_until_us = 0;
     return ((const httpd_uri_t *)req->user_ctx)->handler(req);
+}
+
+static bool cors_origin_allowed(const char *origin)
+{
+    if (!origin || !origin[0]) return false;
+    if (strcmp(origin, "https://boatrace.cwmoriarty.com") == 0) return true;
+    if (strcmp(origin, "null") == 0) return true;
+    const char *host = NULL;
+    if (strncmp(origin, "https://", 8) == 0) host = origin + 8;
+    else if (strncmp(origin, "http://", 7) == 0) host = origin + 7;
+    else return false;
+    return strncmp(host, "sailsight.local", 15) == 0 ||
+           strncmp(host, "ais-display.local", 17) == 0 ||
+           strncmp(host, "localhost", 9) == 0 ||
+           strncmp(host, "127.0.0.1", 9) == 0 ||
+           strncmp(host, "192.168.", 8) == 0 ||
+           strncmp(host, "10.", 3) == 0 ||
+           strncmp(host, "172.", 4) == 0;
 }
 
 static void add_cors_headers(httpd_req_t *req)
 {
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    // Thread-local buffer keeps the Origin pointer valid until httpd_resp_send() finishes.
+    static _Thread_local char s_origin_buf[96];
+    if (httpd_req_get_hdr_value_str(req, "Origin", s_origin_buf, sizeof(s_origin_buf)) != ESP_OK) {
+        return;
+    }
+    if (!cors_origin_allowed(s_origin_buf)) return;
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", s_origin_buf);
+    httpd_resp_set_hdr(req, "Vary", "Origin");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type, Authorization");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Private-Network", "true");
@@ -1069,9 +1111,9 @@ static void add_cors_headers(httpd_req_t *req)
 
 static esp_err_t ca_crt_get(httpd_req_t *req)
 {
-    add_cors_headers(req);
     const char *pem = tls_cert_get_ca_pem();
     if (!pem || !pem[0]) return send_error(req, "503 Service Unavailable", "TLS certificate not initialized");
+    add_cors_headers(req);
     httpd_resp_set_type(req, "application/x-x509-ca-cert");
     httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"sailsight-ca.crt\"");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -1080,7 +1122,6 @@ static esp_err_t ca_crt_get(httpd_req_t *req)
 
 static esp_err_t mobileconfig_get(httpd_req_t *req)
 {
-    add_cors_headers(req);
     char *xml = heap_caps_malloc(3072, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!xml) xml = malloc(3072);
     if (!xml) return send_error(req, "500 Internal Server Error", "out of memory");
@@ -1092,6 +1133,7 @@ static esp_err_t mobileconfig_get(httpd_req_t *req)
         free(xml);
         return send_error(req, "503 Service Unavailable", "TLS certificate not initialized");
     }
+    add_cors_headers(req);
     httpd_resp_set_type(req, "application/x-apple-aspen-config; charset=utf-8");
     httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"sailsight.mobileconfig\"");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -1102,7 +1144,6 @@ static esp_err_t mobileconfig_get(httpd_req_t *req)
 
 static esp_err_t pair_info_get(httpd_req_t *req)
 {
-    add_cors_headers(req);
     wifi_mgr_status_t w;
     wifi_mgr_get_status(&w);
     cJSON *o = cJSON_CreateObject();
@@ -1124,43 +1165,13 @@ static esp_err_t cors_options(httpd_req_t *req)
 
 static esp_err_t race_get(httpd_req_t *req)
 {
-    add_cors_headers(req);
     cJSON *o = race_mgr_to_json();
     if (!o) return httpd_resp_send_500(req);
     return send_json(req, o);
 }
 
-static esp_err_t ping_line_get(httpd_req_t *req)
-{
-    add_cors_headers(req);
-    char q[128] = "";
-    char end[16] = "pin";
-    char slat[24] = "", slon[24] = "";
-    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) {
-        httpd_query_key_value(q, "end", end, sizeof(end));
-        httpd_query_key_value(q, "lat", slat, sizeof(slat));
-        httpd_query_key_value(q, "lon", slon, sizeof(slon));
-    }
-    bool has_coords = (slat[0] && slon[0]);
-    double lat = 0.0, lon = 0.0;
-    if (has_coords) {
-        char *end_lat = NULL, *end_lon = NULL;
-        lat = strtod(slat, &end_lat);
-        lon = strtod(slon, &end_lon);
-        if (!end_lat || *end_lat != '\0' || !end_lon || *end_lon != '\0' ||
-            !isfinite(lat) || !isfinite(lon) || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
-            return send_error(req, "400 Bad Request", "invalid lat/lon coordinates");
-        }
-    }
-    if (!race_mgr_ping_line(end, lat, lon, !has_coords)) {
-        return send_error(req, "400 Bad Request", "no valid coordinates or own-ship fix to ping line");
-    }
-    return race_get(req);
-}
-
 static esp_err_t ping_line_post(httpd_req_t *req)
 {
-    add_cors_headers(req);
     cJSON *root = (req->content_len > 0) ? read_json(req) : cJSON_CreateObject();
     if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
     const cJSON *jend = cJSON_GetObjectItem(root, "end");
@@ -1184,7 +1195,6 @@ static esp_err_t ping_line_post(httpd_req_t *req)
 
 static esp_err_t countdown_post(httpd_req_t *req)
 {
-    add_cors_headers(req);
     cJSON *root = (req->content_len > 0) ? read_json(req) : cJSON_CreateObject();
     if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
     const cJSON *jact = cJSON_GetObjectItem(root, "action");
@@ -1209,7 +1219,6 @@ static esp_err_t countdown_post(httpd_req_t *req)
 
 static esp_err_t gps_post(httpd_req_t *req)
 {
-    add_cors_headers(req);
     cJSON *root = read_json(req);
     if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
     const cJSON *jlat = cJSON_GetObjectItem(root, "lat");
@@ -1243,7 +1252,6 @@ static esp_err_t gps_post(httpd_req_t *req)
 
 static esp_err_t course_post(httpd_req_t *req)
 {
-    add_cors_headers(req);
     cJSON *root = read_json_large(req, 16384);
     if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
 
@@ -1310,7 +1318,6 @@ static esp_err_t course_post(httpd_req_t *req)
 
 static esp_err_t polars_post(httpd_req_t *req)
 {
-    add_cors_headers(req);
     cJSON *root = read_json_large(req, 32768);
     if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
 
@@ -1345,7 +1352,6 @@ static esp_err_t polars_post(httpd_req_t *req)
 
 static esp_err_t scratch_sheet_post(httpd_req_t *req)
 {
-    add_cors_headers(req);
     cJSON *root = read_json_large(req, 32768);
     if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
 
@@ -1369,7 +1375,6 @@ static esp_err_t scratch_sheet_post(httpd_req_t *req)
 
 static esp_err_t debrief_get(httpd_req_t *req)
 {
-    add_cors_headers(req);
     cJSON *o = race_mgr_debrief_to_json();
     if (!o) return httpd_resp_send_500(req);
     return send_json(req, o);
@@ -1377,7 +1382,6 @@ static esp_err_t debrief_get(httpd_req_t *req)
 
 static esp_err_t debrief_post(httpd_req_t *req)
 {
-    add_cors_headers(req);
     cJSON *root = (req->content_len > 0) ? read_json(req) : cJSON_CreateObject();
     if (!root) return send_error(req, "400 Bad Request", "invalid JSON body");
     const cJSON *jact = cJSON_GetObjectItem(root, "action");
@@ -1412,7 +1416,6 @@ static void xml_escape_copy(char *dst, size_t cap, const char *src)
 
 static esp_err_t export_gpx_get(httpd_req_t *req)
 {
-    add_cors_headers(req);
     race_track_pt_t *pts = heap_caps_malloc(RACE_TRACK_MAX * sizeof(race_track_pt_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     race_session_t *snap = heap_caps_malloc(sizeof(race_session_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     char *chunk = heap_caps_malloc(2048, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -1422,6 +1425,7 @@ static esp_err_t export_gpx_get(httpd_req_t *req)
         free(chunk);
         return send_error(req, "500 Internal Server Error", "out of memory");
     }
+    add_cors_headers(req);
 
     int npts = race_mgr_copy_track(pts, RACE_TRACK_MAX);
     race_mgr_get_snapshot(snap);
@@ -1526,7 +1530,6 @@ static const httpd_uri_t k_uris[] = {
     {.uri = "/api/vessels/forget", .method = HTTP_POST, .handler = vessels_forget_post},
     {.uri = "/api/race", .method = HTTP_GET, .handler = race_get},
     {.uri = "/api/race", .method = HTTP_OPTIONS, .handler = cors_options},
-    {.uri = "/api/ping_line", .method = HTTP_GET, .handler = ping_line_get},
     {.uri = "/api/ping_line", .method = HTTP_POST, .handler = ping_line_post},
     {.uri = "/api/ping_line", .method = HTTP_OPTIONS, .handler = cors_options},
     {.uri = "/api/countdown", .method = HTTP_POST, .handler = countdown_post},

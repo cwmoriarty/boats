@@ -128,6 +128,13 @@ int main(void)
     assert(signalk_stream_feed(&ws, f3, 4 + olen, on_msg, on_ctrl, &rx));
     assert(rx.msg_count == 2 && strcmp(rx.last_msg, own_delta) == 0);
 
+    // Frame 4: Malicious 64-bit extended length wraparound (0xFFFFFFFFFFFFFFF6 + hdr=10 == 0) must be rejected
+    const uint8_t f_wrap[] = {
+        0x81u, 127u,
+        0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xF6u,
+    };
+    assert(!signalk_stream_feed(&ws, f_wrap, sizeof(f_wrap), on_msg, on_ctrl, &rx));
+
     // 5. Raw newline-delimited TCP JSON mode (port 8375 style)
     signalk_stream_init(&ws);
     memset(&rx, 0, sizeof(rx));

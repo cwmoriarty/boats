@@ -56,6 +56,7 @@ void race_mgr_set_wind(float twd_deg, float tws_kn);
 void race_mgr_set_wind_source(float twd_deg, float tws_kn, race_wind_src_t src);
 void race_mgr_on_mwv(float angle_deg, float speed_kn, bool is_true);
 void race_mgr_update_own_water(float hdg_deg, bool has_hdg, float stw_kn, bool has_stw);
+void race_mgr_update_own_motion(float sog_kn, bool has_sog, float cog_deg, bool has_cog, int heading_deg);
 void race_mgr_update_own_gps(double lat, double lon, float sog_kn, bool has_sog, float cog_deg, bool has_cog, int heading_deg);
 bool race_mgr_ping_line(const char *end, double lat, double lon, bool use_own_pos);
 void race_mgr_start_countdown(int duration_s);
