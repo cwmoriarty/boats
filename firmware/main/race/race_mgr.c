@@ -450,7 +450,7 @@ void race_mgr_update_own_motion(float sog_kn, bool has_sog, float cog_deg, bool 
                 s_race->fleet[i].heading = (uint16_t)heading_deg;
                 s_race->fleet[i].has_heading = true;
             }
-            s_race->fleet[i].last_seen_us = esp_timer_get_time();
+            s_race->fleet[i].last_heard_us = esp_timer_get_time();
             break;
         }
     }
