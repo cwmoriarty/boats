@@ -64,6 +64,11 @@ S=../../components/signalk_parse
 $CC $CFLAGS -I$S/include -o build/test_signalk_parse test_signalk_parse.c $S/signalk_parse.c -lm
 build/test_signalk_parse
 
+# End-to-end NMEA 0183 + Signal K bench feed into the C race engine
+$CC $CFLAGS -I$S/include -I../../components/race/include -o build/bench_race_feed bench_race_feed.c \
+    ../../components/ais/ais.c $S/signalk_parse.c ../../components/race/race.c -lm
+build/bench_race_feed
+
 # mDNS sailsight.local responder & TLS SubjectAltName DER builder
 $CC $CFLAGS -D_DEFAULT_SOURCE -I../../main/net -o build/test_mdns_tls test_mdns_tls.c ../../main/net/mdns_srv.c ../../main/net/tls_cert.c
 build/test_mdns_tls

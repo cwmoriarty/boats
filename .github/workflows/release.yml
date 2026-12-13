@@ -1,0 +1,169 @@
+name: Release Firmware
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark as prerelease"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Host Tests & Asset Verification
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install host test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libcjson-dev pkg-config python3 nodejs
+
+      - name: Verify packed ESP32 web assets are up to date
+        run: python3 tools/pack_esp_web.py --check
+
+      - name: Run C host unit tests under Clang ASan/UBSan
+        run: CC=clang ./firmware/test/host/run_tests.sh
+
+      - name: Byte-compile Python tools
+        run: |
+          python3 -m py_compile \
+            tools/race_sim.py \
+            tools/ais_sim.py \
+            tools/ais_codec.py \
+            tools/sdr_test.py \
+            tools/pack_esp_web.py \
+            tools/setup_boat.py \
+            tools/bench_feeds.py \
+            mapbuilder/build_map.py \
+            mapbuilder/make_flags.py
+
+  build-esp32:
+    name: Build ${{ matrix.project }}
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: firmware
+            cmd: IDF_TARGET=esp32p4 idf.py build && (cd build && esptool.py --chip esp32p4 merge_bin -o ais_display-esp32p4-merged.bin @flash_args)
+            out_files: |
+              firmware/build/ais_display.bin
+              firmware/build/ais_display-esp32p4-merged.bin
+          - project: coprocessor
+            cmd: idf.py set-target esp32c6 && idf.py build
+            out_files: |
+              coprocessor/build/eh_cp_ota_coprocessor_ota.bin
+    steps:
+      - name: Free runner disk space for ESP-IDF toolchain image
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h /
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache ESP-IDF ccache and managed component downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/idf-ccache
+            /tmp/idf-comp-cache
+          key: idf-v5.5.5-${{ matrix.project }}-${{ hashFiles('**/dependencies.lock', '**/sdkconfig.defaults') }}
+          restore-keys: |
+            idf-v5.5.5-${{ matrix.project }}-
+
+      - name: Build ${{ matrix.project }}
+        shell: bash
+        run: |
+          mkdir -p /tmp/idf-ccache /tmp/idf-comp-cache
+          docker run --rm \
+            -e IDF_COMPONENT_CHECK_NEW_VERSION=0 \
+            -e CCACHE_DIR=/ccache \
+            -v /tmp/idf-ccache:/ccache \
+            -v /tmp/idf-comp-cache:/root/.cache/Espressif \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -w "/work/${{ matrix.project }}" \
+            espressif/idf:v5.5.5 \
+            bash -lc 'set -e; git config --global --add safe.directory /work; . /opt/esp/idf/export.sh; ${{ matrix.cmd }}'
+          sudo chown -R "$(id -u):$(id -g)" /tmp/idf-ccache /tmp/idf-comp-cache "${{ matrix.project }}/build"
+
+      - name: Upload ${{ matrix.project }} release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.project }}
+          path: ${{ matrix.out_files }}
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-esp32
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-dist
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        run: |
+          cd release-dist
+          sha256sum ais_display.bin ais_display-esp32p4-merged.bin eh_cp_ota_coprocessor_ota.bin > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
+        run: |
+          cat > release-notes.md <<'EOF'
+          ## SailSight ESP32-P4 Display Firmware
+
+          ### Assets
+          - `ais_display.bin` — Web OTA update image (upload on the display's configuration page under **Display firmware**).
+          - `ais_display-esp32p4-merged.bin` — Full USB flash image (bootloader + partition table + app) for first-time flashing:
+            ```sh
+            esptool.py --chip esp32p4 -p /dev/cu.usbmodem* write_flash 0x0 ais_display-esp32p4-merged.bin
+            ```
+          - `eh_cp_ota_coprocessor_ota.bin` — ESP32-C6 Wi-Fi coprocessor OTA update image (upload under **Wi-Fi chip firmware**).
+          - `SHA256SUMS.txt` — SHA-256 checksums for all binaries.
+
+          ### Companion PWA
+          Install the phone/tablet companion directly from `https://boatrace.cwmoriarty.com/phone.html`.
+          EOF
+
+          FLAGS=(--title "SailSight ${TAG}" --notes-file release-notes.md --generate-notes)
+          if [ "${PRERELEASE}" = "true" ]; then
+            FLAGS+=(--prerelease)
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" release-dist/* --clobber
+          else
+            gh release create "${TAG}" release-dist/* "${FLAGS[@]}"
+          fi

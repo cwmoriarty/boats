@@ -15,6 +15,8 @@ enclosure/       OpenSCAD desk stand (and a full case), with ready-to-print STLs
 mapbuilder/      Python tool that renders NOAA ENC charts into a map set for the display
 tools/ais_sim.py AIS test server (simulated traffic or replay of a capture)
 tools/race_sim.py Sailing race simulator with real Manchester Yacht Club PHRF fleet
+tools/setup_boat.py Boat profile CLI (generates microSD config/polars/scratch or pushes live)
+tools/bench_feeds.py Automated NMEA 0183 + Signal K bench test and live bench streamer
 tools/web_preview/ 800×800 circular tactical cockpit display simulator
 tools/web_preview/phone.html Responsive rectangular phone companion web app
 ```
@@ -272,10 +274,23 @@ A responsive web application designed for crew on the rail, tacticians, and bulk
    * **800×800 Round Display Cockpit**: Visit `http://localhost:8088` (or open `tools/web_preview/index.html`).
    * **Mobile Phone Companion**: Visit `http://<your-ip>:8088/phone` on your smartphone (or open `tools/web_preview/phone.html`).
 
-3. **Run Host Unit Tests**:
+3. **Run Host Unit Tests & Feed Bench Harness**:
    ```sh
    firmware/test/host/run_tests.sh
+   python3 tools/setup_boat.py --self-test
+   python3 tools/bench_feeds.py
    ```
+
+4. **Provision a Custom Boat Profile (microSD or Live Push)**:
+   ```sh
+   # Write config.json, race_polar.csv, and race_scratch.csv for a FAT32 microSD card
+   python3 tools/setup_boat.py --venue manchester --mmsi 368123456 --phrf 90 \
+     --boat-name "Raptor" --sail-no "USA 412" --polar j105 \
+     --ais-proto signalk --ais-host 192.168.4.2 --ais-port 3000 --out-dir ./my_boat_sd
+   ```
+
+5. **Prebuilt Firmware Releases**:
+   Push a `v*` tag (e.g. `git tag v1.0.0 && git push origin v1.0.0`) or run the **Release Firmware** workflow manually to publish `ais_display.bin` (web OTA), `ais_display-esp32p4-merged.bin` (single-file USB flash), `eh_cp_ota_coprocessor_ota.bin`, and `SHA256SUMS.txt` on GitHub Releases.
 
 ## Testing
 

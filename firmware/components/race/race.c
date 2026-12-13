@@ -1292,7 +1292,12 @@ void race_recompute(race_session_t *r, int64_t now_us)
             b->vmc_kn = b->sog_kn;
         }
 
-        b->starboard_tack = race_calc_starboard_tack(b->cog_deg, r->twd_deg);
+        float rel = norm_deg_f(b->cog_deg - r->twd_deg);
+        float dist_head = (rel <= 180.0f) ? rel : (360.0f - rel);
+        float dist_dead = fabsf(rel - 180.0f);
+        if (dist_head > 2.0f && dist_dead > 2.0f) {
+            b->starboard_tack = race_calc_starboard_tack(b->cog_deg, r->twd_deg);
+        }
     }
 
     // Own-ship start line metrics, polar targets, current & CPA

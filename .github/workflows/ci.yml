@@ -39,8 +39,15 @@ jobs:
             tools/ais_codec.py \
             tools/sdr_test.py \
             tools/pack_esp_web.py \
+            tools/setup_boat.py \
+            tools/bench_feeds.py \
             mapbuilder/build_map.py \
             mapbuilder/make_flags.py
+
+      - name: Run boat setup self-test and NMEA/Signal K bench harness
+        run: |
+          python3 tools/setup_boat.py --self-test
+          python3 tools/bench_feeds.py
 
       - name: Syntax-check shared JS, service worker, and inline HTML scripts
         run: |
