@@ -282,6 +282,7 @@ void race_mgr_on_ais(const ais_report_t *r)
     if (r->cls == AIS_CLASS_ATON) {
         if (r->fields & AIS_F_POS) {
             race_update_mark_from_aton(s_race, r->mmsi, r->lat, r->lon);
+            s_gen++;
         }
         xSemaphoreGive(s_lock);
         return;
@@ -361,6 +362,7 @@ void race_mgr_on_vessel(const vessel_t *v)
         if (v->fields & AIS_F_POS) {
             xSemaphoreTake(s_lock, portMAX_DELAY);
             race_update_mark_from_aton(s_race, v->mmsi, v->lat, v->lon);
+            s_gen++;
             xSemaphoreGive(s_lock);
         }
         return;
@@ -387,7 +389,18 @@ void race_mgr_set_own_mmsi(uint32_t mmsi)
 {
     if (!s_lock || !s_race || mmsi == 0) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    race_set_own_mmsi(s_race, mmsi);
+    if (s_race->own_mmsi != mmsi) {
+        if (s_race->own_mmsi == SYNTHETIC_OWN_MMSI) {
+            for (int i = 0; i < s_race->fleet_count; i++) {
+                if (s_race->fleet[i].mmsi == SYNTHETIC_OWN_MMSI) {
+                    s_race->fleet[i] = s_race->fleet[--s_race->fleet_count];
+                    break;
+                }
+            }
+        }
+        race_set_own_mmsi(s_race, mmsi);
+        s_gen++;
+    }
     xSemaphoreGive(s_lock);
 }
 
@@ -400,6 +413,7 @@ void race_mgr_set_wind_source(float twd_deg, float tws_kn, race_wind_src_t src)
         s_wind_src = src;
         s_wind_us = now_us;
         race_set_wind(s_race, twd_deg, tws_kn);
+        s_gen++;
     }
     xSemaphoreGive(s_lock);
 }
@@ -478,6 +492,7 @@ void race_mgr_update_own_motion(float sog_kn, bool has_sog, float cog_deg, bool 
                 s_race->fleet[i].has_heading = true;
             }
             s_race->fleet[i].last_heard_us = esp_timer_get_time();
+            s_gen++;
             break;
         }
     }

@@ -9,4 +9,4 @@ cd workers/chart-proxy
 npx wrangler deploy
 ```
 
-Attach a custom domain (recommended: `charts.boatrace.cwmoriarty.com` or `boatrace-charts.cwmoriarty.com`) in Cloudflare Workers **Settings → Domains & Routes**, then set `CHART_PROXY_BASE` in `tools/web_preview/sw.js` and `tools/web_preview/shared.js` if using a custom hostname.
+Live custom domain: `https://boatrace-charts.cwmoriarty.com` (wired as the primary tile endpoint in `tools/web_preview/sw.js` and `tools/web_preview/shared.js`, with automatic fallback to direct NOAA WMS).

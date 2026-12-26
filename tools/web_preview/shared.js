@@ -174,7 +174,7 @@
     const vSq = vxRel * vxRel + vyRel * vyRel;
     if (vSq < 0.0001) return { cpaNm: dist, tcpaS: 0 };
     const tHr = -(dx * vxRel + dy * vyRel) / vSq;
-    if (tHr < 0) return { cpaNm: dist, tcpaS: 0 };
+    if (tHr < 0) return { cpaNm: dist, tcpaS: -1 };
     return {
       cpaNm: Math.hypot(dx + vxRel * tHr, dy + vyRel * tHr),
       tcpaS: tHr * 3600.0
@@ -187,9 +187,9 @@
     for (const b of fleet) {
       if (b.is_own_ship) continue;
       const d = geoDistNm(own.lat, own.lon, b.lat, b.lon);
-      if (d > maxDist) maxDist = d;
+      if (Number.isFinite(d) && d <= 25.0 && d > maxDist) maxDist = d;
     }
-    return Math.max(0.32, maxDist * 1.38);
+    return Math.min(20.0, Math.max(0.32, maxDist * 1.38));
   }
 
   // Meteorological wind-shift calculation relative to running median (with tack lift/header sign)
@@ -1021,7 +1021,13 @@
         b.lat = nLat;
         b.lon = nLon;
       } else {
-        b.starboard_tack = (((b.cog - state.twd + 360.0) % 360.0) >= 180.0);
+        const dir = Number.isFinite(Number(b.heading)) ? Number(b.heading) : Number(b.cog) || 0;
+        const rel = (dir - state.twd + 360.0) % 360.0;
+        const distHead = rel <= 180.0 ? rel : 360.0 - rel;
+        const distDead = Math.abs(rel - 180.0);
+        if (distHead > 2.0 && distDead > 2.0) {
+          b.starboard_tack = (rel >= 180.0);
+        }
       }
 
       b.dtm = geoDistNm(b.lat, b.lon, tgt.lat, tgt.lon);
@@ -1042,7 +1048,8 @@
     const ownBrg = geoBearingDeg(own.lat, own.lon, actWp.lat, actWp.lon);
     const ownUpwind = Math.abs(((ownBrg - state.twd + 540.0) % 360.0) - 180.0) <= 95.0;
 
-    const ownTwa = Math.abs(((own.cog - state.twd + 540.0) % 360.0) - 180.0);
+    const ownDir = Number.isFinite(Number(own.heading)) ? Number(own.heading) : Number(own.cog) || 0;
+    const ownTwa = Math.abs(((ownDir - state.twd + 540.0) % 360.0) - 180.0);
     const tgtSog = evalPolarSpeed(polTbl, tws, ownTwa);
     const polPct = Math.round((own.sog / Math.max(0.5, tgtSog)) * 100);
     state.polars = {
@@ -1430,13 +1437,14 @@
       if (lastFailMs && Date.now() - lastFailMs < 8000) return;
 
       lastReqKey = key;
+      const edgeChart = buildEdgeChartProxyUrl(bbox, 512, 512);
       const directNoaa = buildDirectNoaaWmsUrl(bbox, 512, 512);
       const isStaticHost = typeof window !== 'undefined' && window.location &&
         (window.location.hostname === 'boatrace.cwmoriarty.com' || window.location.hostname.endsWith('.github.io'));
       const hasSw = typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.controller;
       const img = new Image();
       img.crossOrigin = 'anonymous';
-      let triedDirect = false;
+      let fallbackStage = 0;
       img.onload = () => {
         if (img.naturalWidth <= 1 || img.naturalHeight <= 1) {
           wmsImg = null;
@@ -1452,8 +1460,13 @@
         if (onLoadCb) onLoadCb();
       };
       img.onerror = () => {
-        if (!triedDirect && directNoaa) {
-          triedDirect = true;
+        if (fallbackStage === 0 && edgeChart) {
+          fallbackStage = 1;
+          img.src = edgeChart;
+          return;
+        }
+        if (fallbackStage === 1 && directNoaa) {
+          fallbackStage = 2;
           img.src = directNoaa;
           return;
         }
@@ -1461,8 +1474,8 @@
         lastReqKey = '';
       };
       if (isStaticHost && !hasSw) {
-        triedDirect = true;
-        img.src = directNoaa;
+        fallbackStage = 1;
+        img.src = edgeChart;
       } else {
         const tileBase = isStaticHost ? '' : apiBase;
         img.src = `${tileBase}/api/chart_wms?bbox=${bbox}&width=512&height=512`;
@@ -1696,6 +1709,11 @@
   }
 
   const OFFICIAL_PWA_ORIGIN = 'https://boatrace.cwmoriarty.com';
+  const EDGE_CHART_PROXY = 'https://boatrace-charts.cwmoriarty.com/tile';
+
+  function buildEdgeChartProxyUrl(bbox, w = 512, h = 512) {
+    return `${EDGE_CHART_PROXY}?bbox=${encodeURIComponent(bbox)}&width=${encodeURIComponent(w)}&height=${encodeURIComponent(h)}`;
+  }
 
   function buildDirectNoaaWmsUrl(bbox, w = 512, h = 512) {
     return 'https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/WMSServer?' +
@@ -1721,17 +1739,20 @@
           continue;
         }
       } catch (e) {}
-      try {
-        const directRes = await fetch(buildDirectNoaaWmsUrl(bbox, 512, 512), { mode: 'cors' });
-        const dct = (directRes.headers && directRes.headers.get('content-type')) || '';
-        if (directRes.ok && dct.includes('image/png')) {
-          if (typeof caches !== 'undefined') {
-            const cache = await caches.open('sailsight-charts-v4');
-            await cache.put(`/api/chart_wms?bbox=${bbox}&width=512&height=512`, directRes.clone());
+      for (const upstreamUrl of [buildEdgeChartProxyUrl(bbox, 512, 512), buildDirectNoaaWmsUrl(bbox, 512, 512)]) {
+        try {
+          const directRes = await fetch(upstreamUrl, { mode: 'cors' });
+          const dct = (directRes.headers && directRes.headers.get('content-type')) || '';
+          if (directRes.ok && dct.includes('image/png')) {
+            if (typeof caches !== 'undefined') {
+              const cache = await caches.open('sailsight-charts-v4');
+              await cache.put(`/api/chart_wms?bbox=${bbox}&width=512&height=512`, directRes.clone());
+            }
+            okCount++;
+            break;
           }
-          okCount++;
-        }
-      } catch (e) {}
+        } catch (e) {}
+      }
     }
     return okCount;
   }

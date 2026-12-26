@@ -16,3 +16,4 @@ coprocessor/sdkconfig.old
 captures/
 tools/race_config.json
 tools/race_track.nmea
+.wrangler/

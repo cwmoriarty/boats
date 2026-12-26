@@ -68,7 +68,7 @@
     <p>SailSight runs locally in your browser and on your boat display. It does not collect analytics, cookies, user accounts, or personal telemetry.</p>
     <ul>
       <li><strong>Location &amp; boat data:</strong> Phone GPS fixes, scratch sheets, polars, and course marks stay in your browser's local storage (and are sent only to your own local boat display if you configure one).</li>
-      <li><strong>External requests:</strong> When online, the app may fetch public-domain nautical chart tiles from NOAA's Maritime Chart Service (<code>gis.charttools.noaa.gov</code>) for your current map view.</li>
+      <li><strong>External requests:</strong> When online, the app fetches public-domain NOAA nautical chart tiles through SailSight's edge cache (<code>boatrace-charts.cwmoriarty.com</code>, backed by <code>gis.charttools.noaa.gov</code>) for your current map view. No user identifiers or GPS logs are stored on the tile cache.</li>
     </ul>
 
     <h2>Data &amp; Open-Source Attribution</h2>

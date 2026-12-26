@@ -1,5 +1,5 @@
 // SailSight Service Worker (PWA Offline Shell + Bounded LRU NOAA Chart Cache)
-const CACHE_NAME = 'sailsight-shell-v9';
+const CACHE_NAME = 'sailsight-shell-v10';
 const CHART_CACHE = 'sailsight-charts-v4';
 const MAX_CHART_TILES = 96;
 const APP_SHELL = [
@@ -47,6 +47,13 @@ async function fetchDirectNoaaChart(urlObj) {
   const w = urlObj.searchParams.get('width') || '512';
   const h = urlObj.searchParams.get('height') || '512';
   if (!bbox) return null;
+
+  const edgeProxy = `https://boatrace-charts.cwmoriarty.com/tile?bbox=${encodeURIComponent(bbox)}&width=${encodeURIComponent(w)}&height=${encodeURIComponent(h)}`;
+  try {
+    const r0 = await fetch(edgeProxy, { mode: 'cors' });
+    const ct0 = (r0.headers && r0.headers.get('content-type')) || '';
+    if (r0.ok && ct0.includes('image/png')) return r0;
+  } catch (e) {}
 
   const noaaWms = 'https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/WMSServer?' +
     `SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=1,2,3,4,5,6,7&CRS=EPSG:3857&BBOX=${encodeURIComponent(bbox)}&WIDTH=${encodeURIComponent(w)}&HEIGHT=${encodeURIComponent(h)}&FORMAT=image/png&TRANSPARENT=FALSE`;

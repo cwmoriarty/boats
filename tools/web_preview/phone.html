@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="dark light">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="theme-color" content="#0f0f10">
+  <meta name="theme-color" content="#0c0e0d">
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="apple-touch-icon" href="/icon.svg">
@@ -2231,7 +2231,7 @@
       const syncBtn = document.getElementById('btn-rail-sync');
       if (voiceBtn) voiceBtn.style.display = flags.voice_coach ? 'inline-flex' : 'none';
       if (syncBtn) syncBtn.style.gridColumn = flags.voice_coach ? 'auto' : '1 / -1';
-      voiceEnabled = !!flags.voice_coach;
+      if (!flags.voice_coach) voiceEnabled = false;
       updateRailVoiceUI();
 
       const pingerCard = document.getElementById('start-pinger-card');
@@ -2249,7 +2249,7 @@
 
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
-        metaTheme.content = appConfig.theme === 'sunlight' ? '#f4f4f5' : (appConfig.theme === 'nvis' ? '#080101' : '#0f0f10');
+        metaTheme.content = appConfig.theme === 'sunlight' ? '#f3efe4' : (appConfig.theme === 'nvis' ? '#080101' : '#0c0e0d');
       }
       const quickLbl = { dark: 'Dark', sunlight: 'Sun', nvis: 'NVIS' }[appConfig.theme] || 'Dark';
       setTextIfChanged('theme-quick-lbl', quickLbl);
@@ -2925,11 +2925,33 @@
           own.cog = coords.heading;
           own.heading = coords.heading;
         }
-        fetch(`${serverBase}/api/gps`, {
-          method: 'POST',
-          headers: apiHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ lat: coords.latitude, lon: coords.longitude, sog: own.sog, cog: own.cog, heading: own.heading })
-        }).catch(() => {});
+        // In standalone Phone GPS mode (not ESP32 failover), drop faraway demo boats and
+        // recenter marks locally when sailing outside the default venue.
+        if (currentMode === 'gps' && !autoFailoverActive) {
+          const beforeLen = state.fleet.length;
+          state.fleet = state.fleet.filter(b => b.is_own_ship || MS.geoDistNm(own.lat, own.lon, b.lat, b.lon) <= 25.0);
+          if (state.fleet.length !== beforeLen) renderFleetList();
+          const curTgt = courseTargetMark();
+          if (MS.geoDistNm(own.lat, own.lon, ptLat(curTgt), ptLon(curTgt)) > 25.0) {
+            const localMark = { name: 'Mark 1', lat: own.lat + 0.0125, lon: own.lon };
+            state.course.waypoints = [localMark];
+            state.course.active_mark_idx = 0;
+            state.course.active_target = localMark;
+            state.course.windward = localMark;
+            state.course.pin = null;
+            state.course.rc = null;
+            renderCourseSummary();
+            showToast('GPS locked — tap Drop mark to place your marks');
+          }
+        }
+        const isStaticHost = window.location.hostname === 'boatrace.cwmoriarty.com' || window.location.hostname.endsWith('.github.io');
+        if (serverBase || !isStaticHost) {
+          fetch(`${serverBase}/api/gps`, {
+            method: 'POST',
+            headers: apiHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ lat: coords.latitude, lon: coords.longitude, sog: own.sog, cog: own.cog, heading: own.heading })
+          }).catch(() => {});
+        }
 
         const tgt = courseTargetMark();
         const tLat = ptLat(tgt), tLon = ptLon(tgt);

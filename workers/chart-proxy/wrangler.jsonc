@@ -3,6 +3,12 @@
   "name": "sailsight-chart-proxy",
   "main": "src/index.js",
   "compatibility_date": "2026-12-26",
+  "routes": [
+    {
+      "pattern": "boatrace-charts.cwmoriarty.com",
+      "custom_domain": true
+    }
+  ],
   "observability": {
     "enabled": true,
     "traces": {

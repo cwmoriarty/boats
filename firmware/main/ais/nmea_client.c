@@ -134,8 +134,8 @@ static void handle_line(const char *line)
     if (res != AIS_RESULT_IGNORED) sdr_capture_log('N', line);
     if (res == AIS_RESULT_REPORT || res == AIS_RESULT_UNSUPPORTED) rx_stats_count(RX_NET, rx_sentence_channel(line));
     if (res == AIS_RESULT_REPORT) {
-        vessel_db_update(&report, RX_NET);
         if (report.is_own_ship) race_mgr_on_ais(&report);
+        vessel_db_update(&report, RX_NET);
         return;
     }
     if (res != AIS_RESULT_IGNORED) return;
@@ -338,6 +338,7 @@ static void on_sk_msg(const char *json, size_t len, void *user)
     if (ev.is_hello) return;
 
     if (ev.is_self) {
+        if (ev.mmsi != 0) race_mgr_set_own_mmsi(ev.mmsi);
         if (ev.has_pos) {
             race_mgr_update_own_gps(ev.lat, ev.lon, ev.sog_kn, ev.has_sog, ev.cog_deg, ev.has_cog,
                                     ev.has_heading ? (int)ev.heading_deg : -1);

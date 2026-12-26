@@ -391,7 +391,7 @@ def calc_cpa(own_lat, own_lon, own_sog, own_cog, tgt_lat, tgt_lon, tgt_sog, tgt_
 
     t_hours = -(dx * vx_rel + dy * vy_rel) / v_rel_sq
     if t_hours < 0.0:
-        return dist, 0.0
+        return dist, -1.0
     cpa_x = dx + vx_rel * t_hours
     cpa_y = dy + vy_rel * t_hours
     return math.sqrt(cpa_x * cpa_x + cpa_y * cpa_y), t_hours * 3600.0

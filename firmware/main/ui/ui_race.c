@@ -211,16 +211,14 @@ void ui_race_draw_map(lv_layer_t *layer, const void *bbox_ptr, float m_per_px)
                 downwind = (fabsf(diff) > 95.0f);
             }
             float port_brg = 0.0f, stbd_brg = 0.0f;
+            float lay_twa = 42.0f;
             if (downwind) {
-                float dw_twa = (rp->opt_downwind_twa >= 110.0f && rp->opt_downwind_twa <= 175.0f)
-                                   ? rp->opt_downwind_twa : 145.0f;
-                float approach_off = 180.0f - dw_twa;
-                stbd_brg = fmodf(rp->twd_deg - approach_off + 360.0f, 360.0f);
-                port_brg = fmodf(rp->twd_deg + approach_off + 360.0f, 360.0f);
+                lay_twa = (rp->opt_downwind_twa >= 110.0f && rp->opt_downwind_twa <= 175.0f)
+                              ? rp->opt_downwind_twa : 145.0f;
             } else {
-                float opt_twa = rp->opt_upwind_twa > 20.0f ? rp->opt_upwind_twa : 42.0f;
-                race_calc_laylines(am->lat, am->lon, rp->twd_deg, opt_twa, &port_brg, &stbd_brg);
+                lay_twa = rp->opt_upwind_twa > 20.0f ? rp->opt_upwind_twa : 42.0f;
             }
+            race_calc_laylines(am->lat, am->lon, rp->twd_deg, lay_twa, &port_brg, &stbd_brg);
             float ray_px = fminf((LAYLINE_LEN_NM * 1852.0f) / m_per_px, LAYLINE_MAX_PX);
 
             float pr = port_brg * (float)M_PI / 180.0f;
@@ -337,6 +335,13 @@ static void show_toast(const char *msg)
     s_toast_since = lv_tick_get() | 1u;
 }
 
+static void set_lbl_if_changed(lv_obj_t *lbl, const char *txt)
+{
+    if (!lbl || !txt) return;
+    const char *cur = lv_label_get_text(lbl);
+    if (!cur || strcmp(cur, txt) != 0) lv_label_set_text(lbl, txt);
+}
+
 static void refresh_cockpit(void)
 {
     if (!s_root || lv_obj_is_hidden(s_root)) return;
@@ -364,31 +369,31 @@ static void refresh_cockpit(void)
     } else {
         snprintf(buf, sizeof(buf), "Race cockpit  ·  %s", st_str);
     }
-    lv_label_set_text(s_title_lbl, buf);
+    set_lbl_if_changed(s_title_lbl, buf);
 
     if (s_toast_since && lv_tick_elaps(s_toast_since) < TOAST_DURATION_MS) {
-        lv_label_set_text(s_sub_lbl, s_toast_msg);
+        set_lbl_if_changed(s_sub_lbl, s_toast_msg);
     } else {
         s_toast_since = 0;
         const char *pol_name = rp->custom_polar.valid ? rp->custom_polar.boat_class : "Sabre 36-2";
         snprintf(buf, sizeof(buf), "Polar: %s   Course: %.2f nm", pol_name, race_course_total_nm(rp));
-        lv_label_set_text(s_sub_lbl, buf);
+        set_lbl_if_changed(s_sub_lbl, buf);
     }
 
     // Primary timer + start line bias/burn
     if (rp->state == RACE_STATE_PRESTART) {
         int rem = rp->countdown_rem_s < 0 ? 0 : rp->countdown_rem_s;
         snprintf(buf, sizeof(buf), "-%02d:%02d", rem / 60, rem % 60);
-        lv_label_set_text(s_clock_lbl, buf);
+        set_lbl_if_changed(s_clock_lbl, buf);
         lv_obj_set_style_text_color(s_clock_lbl, rem <= 60 ? UI_COLOR_WARN : UI_COLOR_RACE, 0);
     } else if (rp->state == RACE_STATE_RACING && rp->race_start_us > 0 && now_us >= rp->race_start_us) {
         int el = (int)((now_us - rp->race_start_us) / 1000000LL);
         if (el >= 3600) snprintf(buf, sizeof(buf), "%d:%02d:%02d", el / 3600, (el / 60) % 60, el % 60);
         else snprintf(buf, sizeof(buf), "%02d:%02d", el / 60, el % 60);
-        lv_label_set_text(s_clock_lbl, buf);
+        set_lbl_if_changed(s_clock_lbl, buf);
         lv_obj_set_style_text_color(s_clock_lbl, UI_COLOR_TEXT, 0);
     } else {
-        lv_label_set_text(s_clock_lbl, "05:00");
+        set_lbl_if_changed(s_clock_lbl, "05:00");
         lv_obj_set_style_text_color(s_clock_lbl, UI_COLOR_MUTED, 0);
     }
 
@@ -412,17 +417,17 @@ static void refresh_cockpit(void)
     } else {
         strcpy(buf, "Ping Pin and RC to set line");
     }
-    lv_label_set_text(s_line_lbl, buf);
+    set_lbl_if_changed(s_line_lbl, buf);
 
     // Fleet standing & handicap delta
     int positioned = 0;
     for (int i = 0; i < rp->fleet_count; i++) if (rp->fleet[i].has_pos) positioned++;
     if (own && own->rank > 0) {
         snprintf(buf, sizeof(buf), "P%d / %d", own->rank, positioned);
-        lv_label_set_text(s_rank_lbl, buf);
+        set_lbl_if_changed(s_rank_lbl, buf);
     } else {
         snprintf(buf, sizeof(buf), "-- / %d", positioned);
-        lv_label_set_text(s_rank_lbl, buf);
+        set_lbl_if_changed(s_rank_lbl, buf);
     }
 
     if (riv) {
@@ -434,49 +439,49 @@ static void refresh_cockpit(void)
     } else {
         strcpy(buf, "#8fa3b8 Waiting for fleet#");
     }
-    lv_label_set_text(s_delta_lbl, buf);
+    set_lbl_if_changed(s_delta_lbl, buf);
 
     // Card 0: Boat speed & polar %
     if (own && own->has_pos) {
         snprintf(buf, sizeof(buf), "%.1f kn", own->sog_kn);
-        lv_label_set_text(s_card_val[0], buf);
+        set_lbl_if_changed(s_card_val[0], buf);
         snprintf(buf, sizeof(buf), "%.0f%% polar (tgt %.1f kn)", rp->polar_perf_pct, rp->target_sog_kn);
-        lv_label_set_text(s_card_sub[0], buf);
+        set_lbl_if_changed(s_card_sub[0], buf);
     } else {
-        lv_label_set_text(s_card_val[0], "--.- kn");
-        lv_label_set_text(s_card_sub[0], "No own-ship GPS");
+        set_lbl_if_changed(s_card_val[0], "--.- kn");
+        set_lbl_if_changed(s_card_sub[0], "No own-ship GPS");
     }
 
     // Card 1: Active mark DTM / Bearing / VMC
     if (own && own->has_pos && rp->course.mark_count > 0) {
         snprintf(buf, sizeof(buf), "%.2f nm", own->dtm_nm);
-        lv_label_set_text(s_card_val[1], buf);
+        set_lbl_if_changed(s_card_val[1], buf);
         snprintf(buf, sizeof(buf), "BRG %03.0f  ·  VMC %.1f kn", own->brg_deg, own->vmc_kn);
-        lv_label_set_text(s_card_sub[1], buf);
+        set_lbl_if_changed(s_card_sub[1], buf);
     } else {
-        lv_label_set_text(s_card_val[1], "--.-- nm");
-        lv_label_set_text(s_card_sub[1], "Ping or load a mark");
+        set_lbl_if_changed(s_card_val[1], "--.-- nm");
+        set_lbl_if_changed(s_card_sub[1], "Ping or load a mark");
     }
 
     // Card 2: Wind & shift
     if (rp->has_wind) {
         snprintf(buf, sizeof(buf), "%.1f kn @ %03.0f", rp->tws_kn, rp->twd_deg);
-        lv_label_set_text(s_card_val[2], buf);
+        set_lbl_if_changed(s_card_val[2], buf);
         snprintf(buf, sizeof(buf), "Shift %+.0f deg  ·  Up %.0f deg", rp->twd_shift_deg, rp->opt_upwind_twa);
-        lv_label_set_text(s_card_sub[2], buf);
+        set_lbl_if_changed(s_card_sub[2], buf);
     } else {
-        lv_label_set_text(s_card_val[2], "-- kn");
-        lv_label_set_text(s_card_sub[2], "Waiting for wind");
+        set_lbl_if_changed(s_card_val[2], "-- kn");
+        set_lbl_if_changed(s_card_sub[2], "Waiting for wind");
     }
 
     // Card 3: Track debrief summary
     snprintf(buf, sizeof(buf), "%.2f nm", db.dist_nm);
-    lv_label_set_text(s_card_val[3], buf);
+    set_lbl_if_changed(s_card_val[3], buf);
     snprintf(buf, sizeof(buf), "%u tacks  ·  %u gybes  ·  max %.1f",
              (unsigned)db.tacks, (unsigned)db.gybes, db.max_sog_kn);
-    lv_label_set_text(s_card_sub[3], buf);
+    set_lbl_if_changed(s_card_sub[3], buf);
 
-    lv_label_set_text(s_layer_btn_lbl, s_map_layer_on ? "Chart On" : "Chart Off");
+    set_lbl_if_changed(s_layer_btn_lbl, s_map_layer_on ? "Chart On" : "Chart Off");
 }
 
 static void timer_cb(lv_timer_t *t)
