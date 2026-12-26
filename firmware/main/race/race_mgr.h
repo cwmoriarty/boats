@@ -81,6 +81,11 @@ cJSON *race_mgr_debrief_to_json(void);
 // Caller owns the returned cJSON* and must call cJSON_Delete().
 cJSON *race_mgr_to_json(void);
 
+// Returns a newly strdup'd serialized JSON string for /api/race, backed by a
+// generation-keyed cache so multi-crew polling avoids redundant recomputes and
+// cJSON serialization. Caller must free() the returned pointer.
+char *race_mgr_dup_json_cached(void);
+
 #ifdef __cplusplus
 }
 #endif

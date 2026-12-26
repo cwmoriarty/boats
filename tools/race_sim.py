@@ -1755,17 +1755,6 @@ def _fetch_wms_upstream(bbox, width, height):
     except Exception:
         pass
 
-    # Tier 3: Esri World Ocean Basemap (Global oceans, including uniform open-water tiles)
-    try:
-        url3 = "https://services.arcgisonline.com/arcgis/rest/services/Ocean/World_Ocean_Base/MapServer/export?" + qs_export
-        req = urllib.request.Request(url3, headers={"User-Agent": "Mozilla/5.0 SailSight/2.0"})
-        with urllib.request.urlopen(req, timeout=4) as resp:
-            res = resp.read(CHART_MAX_BYTES + 1)
-            if _is_valid_png(res, width, height):
-                return res
-    except Exception:
-        pass
-
     return None
 
 
@@ -2296,6 +2285,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                                    {"Service-Worker-Allowed": "/", "Cache-Control": "no-cache, no-store, must-revalidate"}),
             "/shared.js": ("web_preview/shared.js", "application/javascript", None),
             "/manifest.json": ("web_preview/manifest.json", "application/manifest+json", None),
+            "/legal.html": ("web_preview/legal.html", "text/html; charset=utf-8", None),
             "/icon.svg": ("web_preview/icon.svg", "image/svg+xml", None),
             "/favicon.ico": ("web_preview/icon.svg", "image/svg+xml", None),
             "/phone": ("web_preview/phone.html", "text/html; charset=utf-8", None),

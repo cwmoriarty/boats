@@ -299,9 +299,14 @@ int main(void)
     // Add matched-speed parallel vessel 0.10 nm away (tcpa == 0, cpa < 0.25 nm -> collision hazard!)
     race_add_boat(&edge, 368000009, "USA 9", "CloseMate", "J/105", 90);
     race_update_boat_telemetry(&edge, 368000009, 42.5520, -70.7700, 6.0f, 180.0f, 180, 2000000);
+    // Add diverging vessel 0.10 nm away heading opposite direction (tcpa < 0 -> NOT a hazard!)
+    race_add_boat(&edge, 368000010, "USA 10", "Diverging", "J/105", 90);
+    race_update_boat_telemetry(&edge, 368000010, 42.5535, -70.7715, 6.0f, 0.0f, 0, 2000000);
     race_recompute(&edge, 2000000);
     CHECK(edge.own_dist_to_line_m < 0.0f); // South of line with South wind = OCS
     CHECK(race_find_boat(&edge, 368000009)->is_collision_hazard == true);
+    CHECK(race_find_boat(&edge, 368000010)->tcpa_s < 0.0f);
+    CHECK(race_find_boat(&edge, 368000010)->is_collision_hazard == false);
 
     // 15. Test full-leg PHRF ToD allowance near mark (does not collapse to 0 as dtm -> 0),
     //     rapid zero-dt recompute wind median stability, and stale AIS expiry

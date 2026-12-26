@@ -1807,7 +1807,7 @@
         }
       }
       return {
-        venue: obj.v === 'newport' ? 'newport' : 'manchester',
+        venue: Object.prototype.hasOwnProperty.call(REGATTA_VENUES, obj.v) ? obj.v : 'manchester',
         twd: Number.isFinite(Number(obj.twd)) ? normDeg(Number(obj.twd)) : null,
         tws: Number.isFinite(Number(obj.tws)) ? Math.max(0, Math.min(80, Number(obj.tws))) : null,
         countdown: Number.isFinite(Number(obj.cd)) ? Math.max(0, Math.min(3600, Number(obj.cd))) : null,
@@ -1855,16 +1855,20 @@
       if (!candidates.includes(host)) candidates.push(host);
     }
 
-    for (const base of candidates) {
-      try {
-        const res = await fetchWithTimeout(`${base}/api/pair_info`, { cache: 'no-store' }, 1600);
-        if (res.ok) {
+    const probes = candidates.map((base) =>
+      fetchWithTimeout(`${base}/api/pair_info`, { cache: 'no-store' }, 1500)
+        .then(async (res) => {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
           const info = await res.json().catch(() => ({}));
           if (info && info.ok) return { ok: true, base, info };
-        }
-      } catch (e) {}
+          throw new Error('not sailsight');
+        })
+    );
+    try {
+      return await Promise.any(probes);
+    } catch (e) {
+      return { ok: false, base: '' };
     }
-    return { ok: false, base: '' };
   }
 
   // Accessible copy-button support (Invoker Commands + click fallback + VoiceOver dedup)

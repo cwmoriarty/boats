@@ -22,12 +22,17 @@ static const char *TAG = "race_mgr";
 #define CARD_SCRATCH_PATH   MAP_ROOT "/race_scratch.csv"
 
 static SemaphoreHandle_t s_lock;
+static SemaphoreHandle_t s_json_lock;
 static EventGroupHandle_t s_events;
 static esp_timer_handle_t s_tick_timer;
 static race_session_t *s_race;
 static race_wind_src_t s_wind_src;
 static int64_t s_wind_us;
 static volatile uint32_t s_gen;
+static uint32_t s_cfg_own_mmsi;
+static int16_t s_cfg_own_phrf = 108;
+static char *s_json_cache;
+static uint32_t s_json_cache_gen = UINT32_MAX;
 
 static float norm_deg_f(float d)
 {
@@ -109,6 +114,8 @@ static bool is_non_racing_mmsi(uint32_t mmsi, ais_class_t cls)
 static void apply_settings_locked(const settings_t *cfg)
 {
     if (!s_race || !cfg) return;
+    s_cfg_own_mmsi = cfg->own_mmsi;
+    s_cfg_own_phrf = cfg->own_phrf;
     if (cfg->own_mmsi != 0 && cfg->own_mmsi != s_race->own_mmsi) {
         if (s_race->own_mmsi == SYNTHETIC_OWN_MMSI) {
             for (int i = 0; i < s_race->fleet_count; i++) {
@@ -213,6 +220,7 @@ static void tick_cb(void *arg)
 void race_mgr_init(void)
 {
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
+    if (!s_json_lock) s_json_lock = xSemaphoreCreateMutex();
     if (!s_race) s_race = heap_caps_calloc(1, sizeof(*s_race), MALLOC_CAP_SPIRAM);
     if (!s_track) s_track = heap_caps_calloc(RACE_TRACK_MAX, sizeof(*s_track), MALLOC_CAP_SPIRAM);
     if (!s_lock || !s_race) {
@@ -228,6 +236,8 @@ void race_mgr_init(void)
     race_init(s_race);
     settings_t cfg;
     settings_get(&cfg);
+    s_cfg_own_mmsi = cfg.own_mmsi;
+    s_cfg_own_phrf = cfg.own_phrf;
     if (cfg.own_mmsi != 0) {
         race_set_own_mmsi(s_race, cfg.own_mmsi);
         race_add_boat(s_race, cfg.own_mmsi, "OWN", "Own Ship", "", cfg.own_phrf);
@@ -268,9 +278,6 @@ void race_mgr_on_ais(const ais_report_t *r)
     if (is_non_racing_mmsi(r->mmsi, r->cls)) return;
     int64_t now_us = esp_timer_get_time();
 
-    settings_t cfg;
-    settings_get(&cfg);
-
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (r->cls == AIS_CLASS_ATON) {
         if (r->fields & AIS_F_POS) {
@@ -281,13 +288,13 @@ void race_mgr_on_ais(const ais_report_t *r)
     }
 
     uint32_t mmsi = r->mmsi;
-    bool is_own = r->is_own_ship || (cfg.own_mmsi != 0 && mmsi == cfg.own_mmsi) ||
+    bool is_own = r->is_own_ship || (s_cfg_own_mmsi != 0 && mmsi == s_cfg_own_mmsi) ||
                   (s_race->own_mmsi != 0 && mmsi == s_race->own_mmsi);
-    int16_t target_phrf = is_own ? cfg.own_phrf : 100;
+    int16_t target_phrf = is_own ? s_cfg_own_phrf : 100;
 
     if (is_own) {
         if (mmsi == 0) {
-            mmsi = s_race->own_mmsi ? s_race->own_mmsi : (cfg.own_mmsi ? cfg.own_mmsi : SYNTHETIC_OWN_MMSI);
+            mmsi = s_race->own_mmsi ? s_race->own_mmsi : (s_cfg_own_mmsi ? s_cfg_own_mmsi : SYNTHETIC_OWN_MMSI);
         }
         if (mmsi != s_race->own_mmsi) {
             if (s_race->own_mmsi == SYNTHETIC_OWN_MMSI) {
@@ -780,7 +787,9 @@ cJSON *race_mgr_to_json(void)
 
     int64_t now_us = esp_timer_get_time();
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    race_recompute(s_race, now_us);
+    if (s_race->last_recompute_us <= 0 || (now_us - s_race->last_recompute_us) > 500000LL) {
+        race_recompute(s_race, now_us);
+    }
     memcpy(snap, s_race, sizeof(*snap));
     xSemaphoreGive(s_lock);
 
@@ -898,4 +907,37 @@ cJSON *race_mgr_to_json(void)
 
     free(snap);
     return root;
+}
+
+char *race_mgr_dup_json_cached(void)
+{
+    if (!s_json_lock) {
+        cJSON *o = race_mgr_to_json();
+        if (!o) return NULL;
+        char *s = cJSON_PrintUnformatted(o);
+        cJSON_Delete(o);
+        return s;
+    }
+    uint32_t g = s_gen;
+    xSemaphoreTake(s_json_lock, portMAX_DELAY);
+    if (s_json_cache && s_json_cache_gen == g) {
+        char *copy = strdup(s_json_cache);
+        xSemaphoreGive(s_json_lock);
+        return copy;
+    }
+    xSemaphoreGive(s_json_lock);
+
+    cJSON *o = race_mgr_to_json();
+    if (!o) return NULL;
+    char *fresh = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    if (!fresh) return NULL;
+
+    xSemaphoreTake(s_json_lock, portMAX_DELAY);
+    free(s_json_cache);
+    s_json_cache = fresh;
+    s_json_cache_gen = g;
+    char *copy = strdup(s_json_cache);
+    xSemaphoreGive(s_json_lock);
+    return copy;
 }

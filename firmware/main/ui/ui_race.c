@@ -204,9 +204,23 @@ void ui_race_draw_map(lv_layer_t *layer, const void *bbox_ptr, float m_per_px)
         lv_point_precise_t mk;
         geo_project(bbox, UI_SIZE, UI_SIZE, am->lat, am->lon, &mk.x, &mk.y);
         if (on_round_screen(mk.x, mk.y, 280)) {
-            float opt_twa = rp->opt_upwind_twa > 20.0f ? rp->opt_upwind_twa : 42.0f;
+            const race_boat_t *own = race_get_own_boat(rp);
+            bool downwind = false;
+            if (own && own->has_pos) {
+                float diff = fmodf(own->brg_deg - rp->twd_deg + 540.0f, 360.0f) - 180.0f;
+                downwind = (fabsf(diff) > 95.0f);
+            }
             float port_brg = 0.0f, stbd_brg = 0.0f;
-            race_calc_laylines(am->lat, am->lon, rp->twd_deg, opt_twa, &port_brg, &stbd_brg);
+            if (downwind) {
+                float dw_twa = (rp->opt_downwind_twa >= 110.0f && rp->opt_downwind_twa <= 175.0f)
+                                   ? rp->opt_downwind_twa : 145.0f;
+                float approach_off = 180.0f - dw_twa;
+                stbd_brg = fmodf(rp->twd_deg - approach_off + 360.0f, 360.0f);
+                port_brg = fmodf(rp->twd_deg + approach_off + 360.0f, 360.0f);
+            } else {
+                float opt_twa = rp->opt_upwind_twa > 20.0f ? rp->opt_upwind_twa : 42.0f;
+                race_calc_laylines(am->lat, am->lon, rp->twd_deg, opt_twa, &port_brg, &stbd_brg);
+            }
             float ray_px = fminf((LAYLINE_LEN_NM * 1852.0f) / m_per_px, LAYLINE_MAX_PX);
 
             float pr = port_brg * (float)M_PI / 180.0f;

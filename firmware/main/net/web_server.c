@@ -1196,9 +1196,14 @@ static esp_err_t cors_options(httpd_req_t *req)
 
 static esp_err_t race_get(httpd_req_t *req)
 {
-    cJSON *o = race_mgr_to_json();
-    if (!o) return httpd_resp_send_500(req);
-    return send_json(req, o);
+    char *s = race_mgr_dup_json_cached();
+    if (!s) return httpd_resp_send_500(req);
+    add_cors_headers(req);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_sendstr(req, s);
+    free(s);
+    return err;
 }
 
 static esp_err_t ping_line_post(httpd_req_t *req)

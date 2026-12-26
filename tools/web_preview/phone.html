@@ -15,14 +15,14 @@
   <style>
     :root {
       color-scheme: dark;
-      --bg: #0f0f10;
-      --surface: #141415;
-      --surface-raised: #19191b;
-      --surface-hover: #232325;
-      --border: rgba(255, 255, 255, 0.08);
-      --border-strong: rgba(255, 255, 255, 0.18);
-      --fg: #f4f4f6;
-      --fg-muted: #9898a0;
+      --bg: #0c0e0d;
+      --surface: #131614;
+      --surface-raised: #1a1e1b;
+      --surface-hover: #222723;
+      --border: rgba(239, 234, 221, 0.10);
+      --border-strong: rgba(239, 234, 221, 0.22);
+      --fg: #efeadd;
+      --fg-muted: #9a9d92;
       --accent: #74c69d;
       --accent-hover: #8fd4b2;
       --accent-soft: rgba(116, 198, 157, 0.14);
@@ -33,15 +33,15 @@
       --saving-soft: rgba(76, 195, 138, 0.13);
       --losing: #e5484d;
       --losing-soft: rgba(229, 72, 77, 0.13);
-      --tie: #e5a000;
-      --tie-soft: rgba(229, 160, 0, 0.13);
-      --nav-bg: #121214;
-      --toast-bg: #19191b;
-      --toast-fg: #f4f4f6;
-      --toast-border: rgba(255, 255, 255, 0.14);
-      --scrollbar-thumb: #71717a;
-      --scrollbar-track: #141415;
-      --target-size: 36px;
+      --tie: #d9a036;
+      --tie-soft: rgba(217, 160, 54, 0.14);
+      --nav-bg: #101311;
+      --toast-bg: #1a1e1b;
+      --toast-fg: #efeadd;
+      --toast-border: rgba(239, 234, 221, 0.18);
+      --scrollbar-thumb: #6f756b;
+      --scrollbar-track: #131614;
+      --target-size: 44px;
       --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
       accent-color: var(--accent);
       scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
@@ -49,14 +49,14 @@
 
     :root.sunlight-mode {
       color-scheme: light;
-      --bg: #f4f4f5;
-      --surface: #ffffff;
-      --surface-raised: #fafafa;
-      --surface-hover: #f0f0f2;
-      --border: rgba(0, 0, 0, 0.09);
-      --border-strong: rgba(0, 0, 0, 0.22);
-      --fg: #111113;
-      --fg-muted: #55555e;
+      --bg: #f3efe4;
+      --surface: #faf7ef;
+      --surface-raised: #efeadd;
+      --surface-hover: #e6dfd0;
+      --border: rgba(20, 23, 20, 0.13);
+      --border-strong: rgba(20, 23, 20, 0.28);
+      --fg: #141714;
+      --fg-muted: #4f544c;
       --accent: #2d6a4f;
       --accent-hover: #23533d;
       --accent-soft: rgba(45, 106, 79, 0.11);
@@ -67,14 +67,14 @@
       --saving-soft: rgba(22, 121, 76, 0.11);
       --losing: #c92a2a;
       --losing-soft: rgba(201, 42, 42, 0.11);
-      --tie: #a16207;
-      --tie-soft: rgba(161, 98, 7, 0.11);
-      --nav-bg: #ffffff;
-      --toast-bg: #ffffff;
-      --toast-fg: #111113;
-      --toast-border: rgba(0, 0, 0, 0.15);
-      --scrollbar-thumb: #71717a;
-      --scrollbar-track: #fafafa;
+      --tie: #9a6700;
+      --tie-soft: rgba(154, 103, 0, 0.12);
+      --nav-bg: #faf7ef;
+      --toast-bg: #faf7ef;
+      --toast-fg: #141714;
+      --toast-border: rgba(20, 23, 20, 0.20);
+      --scrollbar-thumb: #6f756b;
+      --scrollbar-track: #efeadd;
       scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
     }
 
@@ -1909,6 +1909,10 @@
           <span>Open 800x800 helm display</span>
           <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>
         </a>
+        <a href="/legal.html" class="marine-btn" style="text-decoration:none; margin-top:8px;">
+          Safety Notice, Terms &amp; Privacy
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>
+        </a>
       </div>
     </section>
   </main>
@@ -2001,6 +2005,18 @@
     <div class="opt-grid-2">
       <button type="button" class="marine-btn primary" onclick="applyPolarCsvImport()">Apply polars</button>
       <button type="button" class="marine-btn" onclick="document.getElementById('dlg-import-polar').close()">Cancel</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-onboard" class="marine-dialog" aria-labelledby="dlg-onboard-title">
+    <h2 id="dlg-onboard-title" style="font-size:1.05rem; font-weight:600; margin:0;">SailSight Tactical Instrument</h2>
+    <p style="font-size:0.8rem; color:var(--fg); margin:0; line-height:1.45; padding:10px 12px; border-radius:8px; border:1px solid var(--border-strong); border-left:3px solid var(--tie); background:var(--surface-raised);">
+      <strong>Not for primary navigation.</strong> Tactical racing aid only. Always keep a proper lookout and verify positions on official charts. <a href="/legal.html" style="color:var(--accent);">Terms &amp; Privacy</a>
+    </p>
+    <div style="display:flex; flex-direction:column; gap:8px;">
+      <button type="button" class="marine-btn primary" onclick="finishOnboarding('gps')">Use Phone GPS (Start Here)</button>
+      <button type="button" class="marine-btn" onclick="finishOnboarding('http')">Connect to Boat Display</button>
+      <button type="button" class="marine-btn" onclick="finishOnboarding('demo')">Try Demo Regatta</button>
     </div>
   </dialog>
 
@@ -4583,46 +4599,69 @@
     syncWorkspaceLayout();
     updateCrewSyncLinks();
 
-    // Auto-discover boat display (same-origin ESP32/sim, https://sailsight.local, or https://192.168.4.1)
-    discoverAndConnectBoat(false).then((found) => {
-      if (!found && importedFromHash && window.isSecureContext && navigator.geolocation) {
+    function finishOnboarding(mode) {
+      try { localStorage.setItem('sailsight_ack_v1', '1'); } catch (e) {}
+      const dlg = document.getElementById('dlg-onboard');
+      if (dlg && dlg.open) dlg.close();
+      if (mode === 'gps') {
         setSourceMode('gps');
-      } else if (!found && serverBase) {
-        setSourceMode('http');
+      } else if (mode === 'http') {
+        discoverAndConnectBoat(true);
+      } else {
+        setSourceMode('demo');
       }
-      if (found || serverBase) {
-        fetch(`${serverBase}/api/config`, { headers: apiHeaders() })
-          .then(r => r.ok ? r.json() : null)
-          .then(serverCfg => {
-            if (!serverCfg) return;
-            if (serverCfg.flags) Object.assign(appConfig.flags, serverCfg.flags);
-            if (serverCfg.theme) appConfig.theme = serverCfg.theme;
-            if (serverCfg.wake_lock !== undefined) appConfig.wake_lock = !!serverCfg.wake_lock;
-            if (serverCfg.venue && serverCfg.venue !== currentVenue) setVenue(serverCfg.venue, false);
-            if (serverCfg.source) appConfig.source = serverCfg.source;
-            if (!isExternalHardwareServer()) {
-              if (Object.keys(customFleetMap).length > 0) {
-                syncCustomFleetToServer(false, null);
-              } else if (serverCfg.custom_fleet && typeof serverCfg.custom_fleet === 'object' && Object.keys(serverCfg.custom_fleet).length > 0) {
-                customFleetMap = serverCfg.custom_fleet;
-                applyCustomFleetToState();
-                renderFleetManager();
-                renderFleetList();
+    }
+
+    // Auto-discover boat display (same-origin ESP32/sim, https://sailsight.local, or https://192.168.4.1)
+    const ackedSafety = (() => { try { return localStorage.getItem('sailsight_ack_v1') === '1'; } catch (e) { return true; } })();
+    const shouldProbeBoat = (appConfig.source === 'http' || !appConfig.source);
+    if (!ackedSafety && !importedFromHash) {
+      const dlg = document.getElementById('dlg-onboard');
+      if (dlg && typeof dlg.showModal === 'function') dlg.showModal();
+    }
+    if (shouldProbeBoat) {
+      discoverAndConnectBoat(false).then((found) => {
+        if (!found && importedFromHash && window.isSecureContext && navigator.geolocation) {
+          setSourceMode('gps');
+        } else if (!found && serverBase) {
+          setSourceMode('http');
+        }
+        if (found || serverBase) {
+          fetch(`${serverBase}/api/config`, { headers: apiHeaders() })
+            .then(r => r.ok ? r.json() : null)
+            .then(serverCfg => {
+              if (!serverCfg) return;
+              if (serverCfg.flags) Object.assign(appConfig.flags, serverCfg.flags);
+              if (serverCfg.theme) appConfig.theme = serverCfg.theme;
+              if (serverCfg.wake_lock !== undefined) appConfig.wake_lock = !!serverCfg.wake_lock;
+              if (serverCfg.venue && serverCfg.venue !== currentVenue) setVenue(serverCfg.venue, false);
+              if (serverCfg.source) appConfig.source = serverCfg.source;
+              if (!isExternalHardwareServer()) {
+                if (Object.keys(customFleetMap).length > 0) {
+                  syncCustomFleetToServer(false, null);
+                } else if (serverCfg.custom_fleet && typeof serverCfg.custom_fleet === 'object' && Object.keys(serverCfg.custom_fleet).length > 0) {
+                  customFleetMap = serverCfg.custom_fleet;
+                  applyCustomFleetToState();
+                  renderFleetManager();
+                  renderFleetList();
+                }
               }
-            }
-            applyConfig();
-            updateHUD();
-          }).catch(() => {});
-        fetch(`${serverBase}/api/replay`, { headers: apiHeaders() })
-          .then(r => r.ok ? r.json() : null)
-          .then(rep => {
-            if (rep) {
-              replayState = rep;
-              updatePhoneReplayButtons();
-            }
-          }).catch(() => {});
-      }
-    });
+              applyConfig();
+              updateHUD();
+            }).catch(() => {});
+          fetch(`${serverBase}/api/replay`, { headers: apiHeaders() })
+            .then(r => r.ok ? r.json() : null)
+            .then(rep => {
+              if (rep) {
+                replayState = rep;
+                updatePhoneReplayButtons();
+              }
+            }).catch(() => {});
+        }
+      });
+    } else if (importedFromHash && window.isSecureContext && navigator.geolocation) {
+      setSourceMode('gps');
+    }
     if (appConfig.wake_lock) {
       requestWakeLock();
       window.addEventListener('pointerdown', () => { if (appConfig.wake_lock) requestWakeLock(); }, { once: true });

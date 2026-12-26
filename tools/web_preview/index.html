@@ -13,56 +13,56 @@
   <style>
     :root {
       color-scheme: dark;
-      --bg: #0f0f10;
-      --surface: #141415;
-      --surface-raised: #19191b;
-      --surface-hover: #232325;
-      --border: rgba(255, 255, 255, 0.08);
-      --border-strong: rgba(255, 255, 255, 0.16);
-      --fg: #f4f4f6;
-      --fg-muted: #9898a0;
+      --bg: #0c0e0d;
+      --surface: #131614;
+      --surface-raised: #1a1e1b;
+      --surface-hover: #222723;
+      --border: rgba(239, 234, 221, 0.10);
+      --border-strong: rgba(239, 234, 221, 0.20);
+      --fg: #efeadd;
+      --fg-muted: #9a9d92;
       --accent: #74c69d;
       --accent-hover: #8fd4b2;
       --accent-soft: rgba(116, 198, 157, 0.14);
       --accent-fg: #0c1f17;
-      --own-hull: #f4f4f6;
+      --own-hull: #efeadd;
       --saving: #4cc38a;
       --losing: #e5484d;
-      --tie: #e5a000;
-      --bezel: #27272a;
+      --tie: #d9a036;
+      --bezel: #272b28;
       --bezel-shadow: 0 16px 40px rgba(0, 0, 0, 0.52);
-      --toast-bg: #19191b;
-      --toast-fg: #f4f4f6;
-      --toast-border: rgba(255, 255, 255, 0.14);
-      --target-size: 36px;
+      --toast-bg: #1a1e1b;
+      --toast-fg: #efeadd;
+      --toast-border: rgba(239, 234, 221, 0.18);
+      --target-size: 44px;
       accent-color: var(--accent);
-      scrollbar-color: #3f3f46 #141415;
+      scrollbar-color: #6f756b #131614;
     }
 
     :root.sunlight-mode {
       color-scheme: light;
-      --bg: #f4f4f5;
-      --surface: #ffffff;
-      --surface-raised: #fafafa;
-      --surface-hover: #f0f0f2;
-      --border: rgba(0, 0, 0, 0.09);
-      --border-strong: rgba(0, 0, 0, 0.18);
-      --fg: #111113;
-      --fg-muted: #55555e;
+      --bg: #f3efe4;
+      --surface: #faf7ef;
+      --surface-raised: #efeadd;
+      --surface-hover: #e6dfd0;
+      --border: rgba(20, 23, 20, 0.13);
+      --border-strong: rgba(20, 23, 20, 0.24);
+      --fg: #141714;
+      --fg-muted: #4f544c;
       --accent: #2d6a4f;
       --accent-hover: #23533d;
       --accent-soft: rgba(45, 106, 79, 0.11);
       --accent-fg: #ffffff;
-      --own-hull: #111113;
+      --own-hull: #141714;
       --saving: #16794c;
       --losing: #c92a2a;
-      --tie: #a16207;
-      --bezel: #d4d4d8;
+      --tie: #9a6700;
+      --bezel: #cdc6b6;
       --bezel-shadow: 0 12px 28px rgba(0, 0, 0, 0.10);
-      --toast-bg: #ffffff;
-      --toast-fg: #111113;
-      --toast-border: rgba(0, 0, 0, 0.15);
-      scrollbar-color: #a1a1aa #fafafa;
+      --toast-bg: #faf7ef;
+      --toast-fg: #141714;
+      --toast-border: rgba(20, 23, 20, 0.20);
+      scrollbar-color: #6f756b #efeadd;
     }
 
     :root.nvis-mode {
@@ -970,6 +970,9 @@
           <button type="button" id="idx-speed-btn" class="btn-ctrl" onclick="cycleIdxReplaySpeed()">1x speed</button>
         </div>
         <button type="button" class="btn-ctrl" style="width:100%;" onclick="downloadIdxOfflineCharts()">Download venue charts for offline use</button>
+        <p style="font-size:0.74rem; color:var(--fg-muted); margin:10px 0 0;">
+          Not for primary navigation. <a href="/legal.html" style="color:var(--accent);">Safety Notice, Terms &amp; Privacy</a>
+        </p>
       </section>
     </div>
   </dialog>

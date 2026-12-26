@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
+  <title>SailSight — Safety Notice, Terms &amp; Privacy</title>
+  <style>
+    :root {
+      --bg: #0f1210;
+      --surface: #171c19;
+      --border: #2a332d;
+      --fg: #eceae3;
+      --fg-muted: #a3ab9f;
+      --accent: #74c69d;
+      --warn: #e9b949;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f3eb;
+        --surface: #fffdf8;
+        --border: #d8d1c2;
+        --fg: #181a17;
+        --fg-muted: #52574f;
+        --accent: #2d6a4f;
+        --warn: #9a6700;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.55;
+      padding: 24px 16px 48px;
+    }
+    main { max-width: 720px; margin: 0 auto; }
+    h1 { font-size: 1.5rem; margin: 0 0 8px; letter-spacing: -0.02em; }
+    h2 { font-size: 1.05rem; margin: 24px 0 8px; color: var(--accent); }
+    p, li { color: var(--fg-muted); font-size: 0.94rem; }
+    .notice {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--warn);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin: 16px 0;
+      color: var(--fg);
+    }
+    a { color: var(--accent); }
+    .back { display: inline-block; margin-bottom: 16px; text-decoration: none; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="back" href="/phone.html">&larr; Back to SailSight</a>
+    <h1>Safety Notice, Terms of Use &amp; Privacy</h1>
+
+    <div class="notice">
+      <strong>Not for primary navigation.</strong> SailSight is a tactical sailing and handicap aid only. Always maintain a proper lookout under COLREGs, verify positions against official NOAA nautical charts, and rely on certified marine navigation instruments.
+    </div>
+
+    <h2>Terms of Use</h2>
+    <p>SailSight is provided "as is" under the GNU General Public License v2.0 or later (GPL-2.0-or-later), without warranty of any kind. GPS positions, AIS targets, wind shifts, laylines, start-line bias, CPA/TCPA alerts, and handicap calculations may be delayed, incomplete, or inaccurate. The skipper is solely responsible for vessel safety and navigation decisions.</p>
+
+    <h2>Privacy Policy</h2>
+    <p>SailSight runs locally in your browser and on your boat display. It does not collect analytics, cookies, user accounts, or personal telemetry.</p>
+    <ul>
+      <li><strong>Location &amp; boat data:</strong> Phone GPS fixes, scratch sheets, polars, and course marks stay in your browser's local storage (and are sent only to your own local boat display if you configure one).</li>
+      <li><strong>External requests:</strong> When online, the app may fetch public-domain nautical chart tiles from NOAA's Maritime Chart Service (<code>gis.charttools.noaa.gov</code>) for your current map view.</li>
+    </ul>
+
+    <h2>Data &amp; Open-Source Attribution</h2>
+    <ul>
+      <li>US nautical chart overlays: NOAA Office of Coast Survey ENC Maritime Chart Service (US Government public domain; not official for navigation).</li>
+      <li>Source code: <a href="https://github.com/cwmoriarty/boats" target="_blank" rel="noopener">github.com/cwmoriarty/boats</a> (GPL-2.0-or-later).</li>
+    </ul>
+  </main>
+</body>
+</html>

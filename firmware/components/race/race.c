@@ -1156,7 +1156,7 @@ void race_calc_cpa(double own_lat, double own_lon, float own_sog_kn, float own_c
     double t_hours = -(dx * vx_rel + dy * vy_rel) / v_rel_sq;
     if (t_hours < 0.0) {
         if (cpa_nm) *cpa_nm = (float)dist;
-        if (tcpa_s) *tcpa_s = 0.0f;
+        if (tcpa_s) *tcpa_s = -1.0f;
     } else {
         double cpa_x = dx + vx_rel * t_hours;
         double cpa_y = dy + vy_rel * t_hours;
@@ -1292,29 +1292,36 @@ void race_recompute(race_session_t *r, int64_t now_us)
             b->vmc_kn = b->sog_kn;
         }
 
-        float rel = norm_deg_f(b->cog_deg - r->twd_deg);
+        float hdg_or_cog = b->has_heading ? (float)b->heading : b->cog_deg;
+        float rel = norm_deg_f(hdg_or_cog - r->twd_deg);
         float dist_head = (rel <= 180.0f) ? rel : (360.0f - rel);
         float dist_dead = fabsf(rel - 180.0f);
         if (dist_head > 2.0f && dist_dead > 2.0f) {
-            b->starboard_tack = race_calc_starboard_tack(b->cog_deg, r->twd_deg);
+            b->starboard_tack = race_calc_starboard_tack(hdg_or_cog, r->twd_deg);
         }
     }
 
     // Own-ship start line metrics, polar targets, current & CPA
     if (own && own->has_pos) {
-        if (r->custom_polar.valid) {
-            race_polar_target_vmg_angles(&r->custom_polar, r->tws_kn, &r->opt_upwind_twa, &r->opt_downwind_twa, NULL);
+        if (r->has_wind) {
+            if (r->custom_polar.valid) {
+                race_polar_target_vmg_angles(&r->custom_polar, r->tws_kn, &r->opt_upwind_twa, &r->opt_downwind_twa, NULL);
+            } else {
+                race_calc_target_vmg_angles(r->tws_kn, &r->opt_upwind_twa, &r->opt_downwind_twa, NULL);
+            }
+            float own_dir = own->has_heading ? (float)own->heading : own->cog_deg;
+            float twa = fabsf(fmodf(own_dir - r->twd_deg + 540.0f, 360.0f) - 180.0f);
+            r->target_sog_kn = r->custom_polar.valid
+                                   ? race_polar_target_speed(&r->custom_polar, r->tws_kn, twa)
+                                   : race_calc_target_speed(r->tws_kn, twa);
+            if (r->target_sog_kn > 0.5f) {
+                r->polar_perf_pct = (own->sog_kn / r->target_sog_kn) * 100.0f;
+            } else {
+                r->polar_perf_pct = 0.0f;
+            }
         } else {
-            race_calc_target_vmg_angles(r->tws_kn, &r->opt_upwind_twa, &r->opt_downwind_twa, NULL);
-        }
-        float twa = fabsf(fmodf(own->cog_deg - r->twd_deg + 540.0f, 360.0f) - 180.0f);
-        r->target_sog_kn = r->custom_polar.valid
-                               ? race_polar_target_speed(&r->custom_polar, r->tws_kn, twa)
-                               : race_calc_target_speed(r->tws_kn, twa);
-        if (r->target_sog_kn > 0.5f) {
-            r->polar_perf_pct = (own->sog_kn / r->target_sog_kn) * 100.0f;
-        } else {
-            r->polar_perf_pct = 100.0f;
+            r->target_sog_kn = 0.0f;
+            r->polar_perf_pct = 0.0f;
         }
 
         // Only compute real Set & Drift when true STW and true heading are available (do not fabricate drift)

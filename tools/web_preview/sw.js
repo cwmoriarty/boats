@@ -1,5 +1,5 @@
 // SailSight Service Worker (PWA Offline Shell + Bounded LRU NOAA Chart Cache)
-const CACHE_NAME = 'sailsight-shell-v8';
+const CACHE_NAME = 'sailsight-shell-v9';
 const CHART_CACHE = 'sailsight-charts-v4';
 const MAX_CHART_TILES = 96;
 const APP_SHELL = [
@@ -7,6 +7,7 @@ const APP_SHELL = [
   '/index.html',
   '/phone.html',
   '/phone/',
+  '/legal.html',
   '/shared.js',
   '/manifest.json',
   '/icon.svg'
@@ -55,14 +56,6 @@ async function fetchDirectNoaaChart(urlObj) {
     if (r1.ok && ct1.includes('image/png')) return r1;
   } catch (e) {}
 
-  const oceanExport = 'https://services.arcgisonline.com/arcgis/rest/services/Ocean/World_Ocean_Base/MapServer/export?' +
-    `bbox=${encodeURIComponent(bbox)}&bboxSR=3857&imageSR=3857&size=${encodeURIComponent(w)},${encodeURIComponent(h)}&format=png32&f=image`;
-  try {
-    const r2 = await fetch(oceanExport, { mode: 'cors' });
-    const ct2 = (r2.headers && r2.headers.get('content-type')) || '';
-    if (r2.ok && ct2.includes('image/png')) return r2;
-  } catch (e) {}
-
   return null;
 }
 
@@ -82,10 +75,6 @@ self.addEventListener('fetch', (event) => {
       caches.open(CHART_CACHE).then(async (cache) => {
         const cached = await cache.match(event.request);
         if (cached) {
-          const refreshCopy = cached.clone();
-          event.waitUntil(
-            cache.delete(event.request).then(() => cache.put(event.request, refreshCopy)).catch(() => {})
-          );
           return cached;
         }
         try {
