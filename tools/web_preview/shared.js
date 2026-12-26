@@ -1506,6 +1506,34 @@
       return { x: cx + mx + (pX || 0), y: cy + my + (pY || 0) };
     }
 
+    function unproject(screenX, screenY, opts) {
+      if (!opts) return null;
+      const cLat = opts.centerLat;
+      const cLon = opts.centerLon;
+      const rot = opts.rotDeg || 0;
+      const width = opts.w;
+      const height = opts.h;
+      const rNm = Math.max(0.05, Number(opts.radiusNm) || 0.5);
+      const pX = opts.panX || 0;
+      const pY = opts.panY || 0;
+      const cUp = !!opts.courseUp;
+      const cosLat = Math.max(0.1, Math.cos((cLat * Math.PI) / 180.0));
+      const mercPerScreenPx = (Math.min(width, height) * 0.44) / ((rNm * METERS_PER_NM) / cosLat);
+      let mx = screenX - width / 2 - pX;
+      let my = screenY - height / 2 - pY;
+      if (cUp && rot) {
+        const rad = (rot * Math.PI) / 180.0;
+        const ux = mx * Math.cos(rad) - my * Math.sin(rad);
+        const uy = mx * Math.sin(rad) + my * Math.cos(rad);
+        mx = ux;
+        my = uy;
+      }
+      return {
+        lat: mercYToLat(latToMercY(cLat) - my / mercPerScreenPx),
+        lon: mercXToLon(lonToMercX(cLon) + mx / mercPerScreenPx)
+      };
+    }
+
     function draw(ctx, w, h, opts) {
       const {
         venueId, centerLat, centerLon, rotDeg, radiusNm, panX, panY, courseUp, theme
@@ -1664,7 +1692,7 @@
       return proj;
     }
 
-    return { setApiBase, setOnLoad, reset, maybeLoadTile, project, draw };
+    return { setApiBase, setOnLoad, reset, maybeLoadTile, project, unproject, draw };
   }
 
   const OFFICIAL_PWA_ORIGIN = 'https://boatrace.cwmoriarty.com';
