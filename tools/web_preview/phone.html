@@ -4,10 +4,16 @@
   <meta charset="UTF-8">
   <title>Rail HUD | SailSight</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="SailSight tactical sailing instrument, live PHRF handicap monitor, start-line bias timer, and offline NOAA/OpenSeaMap chart for club racing.">
+  <meta property="og:title" content="SailSight — Tactical Sailing Instrument">
+  <meta property="og:description" content="Live PHRF handicap monitor, synced start-line countdown, NOAA and global nautical charts, and 4-letter club regatta rooms.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://boatrace.cwmoriarty.com/">
   <meta name="color-scheme" content="dark light">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#0c0e0d">
+  <link rel="preconnect" href="https://boatrace-charts.cwmoriarty.com" crossorigin>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="apple-touch-icon" href="/icon.svg">
@@ -31,8 +37,8 @@
       --btn-primary-border: #74c69d;
       --saving: #4cc38a;
       --saving-soft: rgba(76, 195, 138, 0.13);
-      --losing: #e5484d;
-      --losing-soft: rgba(229, 72, 77, 0.13);
+      --losing: #ff6e73;
+      --losing-soft: rgba(255, 110, 115, 0.15);
       --tie: #d9a036;
       --tie-soft: rgba(217, 160, 54, 0.14);
       --nav-bg: #101311;
@@ -424,10 +430,9 @@
     }
 
     h2.tile-lbl, .tile-lbl {
-      font-size: 0.72rem;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
+      font-size: 0.78rem;
+      font-weight: 500;
+      letter-spacing: 0.01em;
       color: var(--fg-muted);
       line-height: 1.3;
     }
@@ -1115,6 +1120,9 @@
       width: min(92vw, 440px);
       margin: auto;
     }
+    dialog.marine-dialog:modal {
+      overscroll-behavior: contain;
+    }
     dialog.marine-dialog[open] {
       display: flex;
       flex-direction: column;
@@ -1223,7 +1231,7 @@
             </div>
             <div class="hero-side">
               <span id="rail-status-tag" class="tile-badge badge-stbd">Saving time</span>
-              <button type="button" id="rail-comp-name" class="rival-btn" aria-label="Cycle watched rival boat" onclick="cyclePinnedRival()">vs Osprey (C&amp;C 44)</button>
+              <button type="button" id="rail-comp-name" class="rival-btn" title="Tap to cycle watched rival boat" onclick="cyclePinnedRival()">vs Osprey (C&amp;C 44)</button>
             </div>
           </div>
           <p id="rail-handicap-narrative" class="tile-narrative">
@@ -1272,14 +1280,14 @@
             </div>
           </div>
           <div class="wind-strip">
-            <div class="wind-cell">
+            <button type="button" class="wind-cell" style="background:transparent; border:none; padding:0; text-align:left; cursor:pointer; color:inherit;" onclick="openWindDialog()" title="Tap to set or refresh local wind">
               <span class="wind-lbl">True wind</span>
               <span id="rail-val-twd" class="wind-val">010°</span>
-            </div>
-            <div class="wind-cell">
+            </button>
+            <button type="button" class="wind-cell" style="background:transparent; border:none; padding:0; text-align:left; cursor:pointer; color:inherit;" onclick="openWindDialog()" title="Tap to set or refresh local wind">
               <span class="wind-lbl">Wind speed</span>
               <span id="rail-val-tws" class="wind-val">14 kn</span>
-            </div>
+            </button>
             <div class="wind-cell">
               <span class="wind-lbl">Heading</span>
               <span id="rail-val-cog" class="wind-val">332°</span>
@@ -1413,8 +1421,9 @@
           </div>
         </div>
         <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap;">
-          <input id="inp-room-code" type="text" class="form-input" style="flex:1; min-inline-size:130px; text-transform:uppercase; letter-spacing:0.12em; font-family:ui-monospace,SFMono-Regular,monospace;" placeholder="4-letter room (e.g. MYC1)" maxlength="8" autocorrect="off" autocapitalize="characters" spellcheck="false">
+          <input id="inp-room-code" type="text" class="form-input" style="flex:1; min-inline-size:130px; text-transform:uppercase; letter-spacing:0.12em; font-family:ui-monospace,SFMono-Regular,monospace;" placeholder="4-letter room (e.g. MYC1)" maxlength="8" aria-label="Regatta room code" autocorrect="off" autocapitalize="characters" spellcheck="false">
           <button type="button" id="btn-room-toggle" class="marine-btn primary" style="flex:0 0 auto; min-inline-size:96px;" onclick="toggleRegattaRoom()">Join room</button>
+          <button type="button" id="btn-room-share" class="marine-btn" style="flex:0 0 auto; display:none;" onclick="shareRegattaRoom()">Share link</button>
         </div>
         <div id="fleet-list" class="table-wrapper" tabindex="0" role="region" aria-label="Fleet standings table"></div>
       </div>
@@ -1752,19 +1761,21 @@
           <button type="button" id="btn-toggle-gps" class="marine-pill" onclick="toggleGPS()">Enable GPS</button>
         </div>
 
-        <div class="form-group">
-          <label class="form-lbl" for="inp-server-url">ESP32 or NMEA server URL</label>
-          <input id="inp-server-url" type="url" class="form-input" placeholder="https://sailsight.local" autocorrect="off" autocapitalize="none" spellcheck="false">
-        </div>
-
-        <div class="form-group" style="margin-bottom:12px;">
-          <label class="form-lbl" for="inp-server-pass">ESP32 admin password</label>
-          <span id="srv-pass-hint" class="form-hint">Access-point password shown on the display's Network screen</span>
-          <div style="display:flex; gap:8px;">
-            <input id="inp-server-pass" type="password" class="form-input" aria-describedby="srv-pass-hint" autocomplete="current-password" placeholder="Leave blank if open">
-            <button type="button" class="marine-btn primary" style="flex-shrink:0;" onclick="saveServerUrl()">Connect</button>
+        <form onsubmit="event.preventDefault(); saveServerUrl();">
+          <div class="form-group">
+            <label class="form-lbl" for="inp-server-url">ESP32 or NMEA server URL</label>
+            <input id="inp-server-url" type="url" class="form-input" placeholder="https://sailsight.local" autocorrect="off" autocapitalize="none" spellcheck="false">
           </div>
-        </div>
+
+          <div class="form-group" style="margin-bottom:12px;">
+            <label class="form-lbl" for="inp-server-pass">ESP32 admin password</label>
+            <span id="srv-pass-hint" class="form-hint">Access-point password shown on the display's Network screen</span>
+            <div style="display:flex; gap:8px;">
+              <input id="inp-server-pass" type="password" class="form-input" aria-describedby="srv-pass-hint" autocomplete="current-password" placeholder="Leave blank if open">
+              <button type="submit" class="marine-btn primary" style="flex-shrink:0;">Connect</button>
+            </div>
+          </div>
+        </form>
 
         <div class="opt-grid-2">
           <button type="button" class="marine-btn" onclick="failoverToLocalBackup()">Restore cached race</button>
@@ -2022,8 +2033,28 @@
     </div>
   </dialog>
 
+  <dialog id="dlg-wind-adjust" class="marine-dialog" closedby="any" aria-labelledby="dlg-wind-title">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <h2 id="dlg-wind-title" style="font-size:0.96rem; font-weight:600; margin:0;">True wind</h2>
+      <button type="button" class="marine-pill" onclick="document.getElementById('dlg-wind-adjust').close()">Done</button>
+    </div>
+    <div id="dlg-wind-readout" style="font-size:1.35rem; font-weight:600; font-family:ui-monospace,SFMono-Regular,monospace; font-variant-numeric:tabular-nums; text-align:center;">010° · 14.0 kn</div>
+    <div class="opt-grid-4" style="display:grid; grid-template-columns:repeat(4,1fr); gap:8px;">
+      <button type="button" class="marine-btn" onclick="nudgeWind(-10, 0)">-10°</button>
+      <button type="button" class="marine-btn" onclick="nudgeWind(-5, 0)">-5°</button>
+      <button type="button" class="marine-btn" onclick="nudgeWind(5, 0)">+5°</button>
+      <button type="button" class="marine-btn" onclick="nudgeWind(10, 0)">+10°</button>
+    </div>
+    <div class="opt-grid-2">
+      <button type="button" class="marine-btn" onclick="nudgeWind(0, -2)">-2 kn</button>
+      <button type="button" class="marine-btn" onclick="nudgeWind(0, 2)">+2 kn</button>
+    </div>
+    <button type="button" class="marine-btn primary" onclick="refreshLocalWind(true)">Fetch live local wind</button>
+  </dialog>
+
   <dialog id="dlg-onboard" class="marine-dialog" aria-labelledby="dlg-onboard-title">
     <h2 id="dlg-onboard-title" style="font-size:1.05rem; font-weight:600; margin:0;">SailSight Tactical Instrument</h2>
+    <p id="onboard-room-banner" style="display:none; font-size:0.82rem; font-weight:600; color:var(--accent); margin:0; padding:8px 12px; border-radius:8px; border:1px solid var(--accent); background:var(--accent-soft);"></p>
     <p style="font-size:0.8rem; color:var(--fg); margin:0; line-height:1.45; padding:10px 12px; border-radius:8px; border:1px solid var(--border-strong); border-left:3px solid var(--tie); background:var(--surface-raised);">
       <strong>Not for primary navigation.</strong> Tactical racing aid only. Always keep a proper lookout and verify positions on official charts. <a href="/legal.html" style="color:var(--accent);">Terms &amp; Privacy</a>
     </p>
@@ -2118,6 +2149,42 @@
     let lastProjectedBoats = [];
     let lastFleetHtml = '';
     let replayState = { recording: false, replaying: false, speed: 1, frame: 0, total_frames: 0, has_track: false };
+    const roomDeviceId = (() => {
+      try {
+        let id = localStorage.getItem('sailsight_device_id');
+        if (!id) {
+          id = 'b' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+          localStorage.setItem('sailsight_device_id', id);
+        }
+        return id;
+      } catch (e) {
+        return 'b' + Math.random().toString(36).slice(2, 10);
+      }
+    })();
+    let regattaRoomCode = (() => {
+      try {
+        const qp = new URLSearchParams(window.location.search).get('room');
+        if (qp) {
+          const clean = qp.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+          if (clean.length >= 4) {
+            localStorage.setItem('sailsight_room_code', clean);
+            return clean;
+          }
+        }
+        return localStorage.getItem('sailsight_room_code') || '';
+      } catch (e) {
+        return '';
+      }
+    })();
+    let lastRoomSyncMs = 0;
+    let lastRoomCourseMs = 0;
+    let lastRoomGunMs = 0;
+    let pendingRoomCoursePush = false;
+    let pendingRoomGunPush = false;
+    let lastWeatherFetchMs = 0;
+    let lastGpsFix = null;
+    let smoothSog = null;
+    let smoothCog = null;
 
     const DEFAULT_CONFIG = {
       flags: {
@@ -2477,6 +2544,7 @@
       state.course.preset = presetId || 'custom';
       for (const b of state.fleet) b.leg_idx = idx;
       try { localStorage.setItem(`myc_course_${currentVenue}`, JSON.stringify(state.course)); } catch (e) {}
+      if (regattaRoomCode) { pendingRoomCoursePush = true; lastRoomSyncMs = 0; }
 
       fetch(`${serverBase}/api/course`, {
         method: 'POST',
@@ -2918,16 +2986,47 @@
         return;
       }
       gpsWatchId = navigator.geolocation.watchPosition((pos) => {
-        gpsActive = true;
         const coords = pos.coords;
+        if (gpsActive && Number.isFinite(coords.accuracy) && coords.accuracy > 55) {
+          setTextIfChanged('gps-sensor-status', `Weak fix (±${Math.round(coords.accuracy)} m)`);
+          return;
+        }
+        gpsActive = true;
         const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
         own._gpsControlled = true;
+        const nowMs = pos.timestamp || Date.now();
+        let rawSog = (coords.speed !== null && Number.isFinite(coords.speed) && coords.speed >= 0)
+          ? coords.speed * 1.94384
+          : null;
+        let rawCog = (coords.heading !== null && Number.isFinite(coords.heading))
+          ? coords.heading
+          : null;
+        if (lastGpsFix && nowMs > lastGpsFix.ts) {
+          const dtSec = (nowMs - lastGpsFix.ts) / 1000.0;
+          const stepNm = MS.geoDistNm(lastGpsFix.lat, lastGpsFix.lon, coords.latitude, coords.longitude);
+          if (dtSec >= 0.4 && dtSec <= 15.0 && stepNm * 1852.0 >= 3.0) {
+            if (rawSog === null) rawSog = (stepNm / dtSec) * 3600.0;
+            if (rawCog === null) rawCog = MS.geoBearingDeg(lastGpsFix.lat, lastGpsFix.lon, coords.latitude, coords.longitude);
+          }
+        }
+        lastGpsFix = { lat: coords.latitude, lon: coords.longitude, ts: nowMs };
         own.lat = coords.latitude;
         own.lon = coords.longitude;
-        if (coords.speed !== null && !isNaN(coords.speed)) own.sog = coords.speed * 1.94384;
-        if (coords.heading !== null && !isNaN(coords.heading)) {
-          own.cog = coords.heading;
-          own.heading = coords.heading;
+        if (rawSog !== null && Number.isFinite(rawSog) && rawSog <= 60.0) {
+          smoothSog = (smoothSog === null) ? rawSog : (smoothSog * 0.65 + rawSog * 0.35);
+          own.sog = Math.round(smoothSog * 10) / 10;
+        }
+        if (rawCog !== null && Number.isFinite(rawCog) && (own.sog >= 0.7 || smoothCog === null)) {
+          if (smoothCog === null) smoothCog = MS.normDeg(rawCog);
+          else {
+            const diff = ((rawCog - smoothCog + 540.0) % 360.0) - 180.0;
+            smoothCog = MS.normDeg(smoothCog + diff * 0.35);
+          }
+          own.cog = Math.round(smoothCog);
+          own.heading = Math.round(smoothCog);
+        }
+        if (Date.now() - lastWeatherFetchMs > 600000) {
+          refreshLocalWind(false);
         }
         // In standalone Phone GPS mode (not ESP32 failover), drop faraway demo boats and
         // recenter marks locally when sailing outside the default venue.
@@ -3189,6 +3288,7 @@
     function syncGun() {
       countdownSec = Math.round(countdownSec / 60) * 60;
       if (countdownSec <= 0) countdownSec = 60;
+      if (regattaRoomCode) { pendingRoomGunPush = true; lastRoomSyncMs = 0; }
       updateTimerDisplay(false);
       fetch(`${serverBase}/api/countdown`, {
         method: 'POST',
@@ -3201,6 +3301,7 @@
 
     function resetTimer(s) {
       countdownSec = s;
+      if (regattaRoomCode) { pendingRoomGunPush = true; lastRoomSyncMs = 0; }
       updateTimerDisplay(false);
       fetch(`${serverBase}/api/countdown`, {
         method: 'POST',
@@ -3238,6 +3339,7 @@
         state.course.pin = { name: 'Pin End', lat: own.lat, lon: own.lon };
         showToast(`Pin end pinged (${own.lat.toFixed(4)}, ${own.lon.toFixed(4)})`);
       }
+      if (regattaRoomCode) { pendingRoomCoursePush = true; lastRoomSyncMs = 0; }
       fetch(`${serverBase}/api/ping_line`, {
         method: 'POST',
         headers: apiHeaders({ 'Content-Type': 'application/json' }),
@@ -4693,30 +4795,60 @@
     updateCrewSyncLinks();
     updateRegattaRoomUI(0);
 
-    const roomDeviceId = (() => {
+    function openWindDialog() {
+      setTextIfChanged('dlg-wind-readout', `${MS.formatDeg(state.twd)} · ${Number(state.tws || 0).toFixed(1)} kn`);
+      const dlg = document.getElementById('dlg-wind-adjust');
+      if (dlg && typeof dlg.showModal === 'function') dlg.showModal();
+    }
+
+    function nudgeWind(dTwd, dTws) {
+      state._realWind = true;
+      state.twd = MS.normDeg((Number(state.twd) || 0) + dTwd);
+      state._baseTwd = state.twd;
+      state.tws = Math.max(0, Math.min(60, Math.round(((Number(state.tws) || 10) + dTws) * 10) / 10));
+      setTextIfChanged('dlg-wind-readout', `${MS.formatDeg(state.twd)} · ${state.tws.toFixed(1)} kn`);
+      updateHUD();
+      computeLineBias();
+      markChartDirty();
+    }
+
+    async function refreshLocalWind(manual = false) {
+      if (!MS.fetchLocalWind) return;
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      if (!own || !Number.isFinite(own.lat) || !Number.isFinite(own.lon)) return;
+      lastWeatherFetchMs = Date.now();
       try {
-        let id = localStorage.getItem('sailsight_device_id');
-        if (!id) {
-          id = 'b' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-          localStorage.setItem('sailsight_device_id', id);
+        const wx = await MS.fetchLocalWind(own.lat, own.lon);
+        if (wx && Number.isFinite(wx.twd) && Number.isFinite(wx.tws)) {
+          state._realWind = true;
+          state.twd = wx.twd;
+          state._baseTwd = wx.twd;
+          state.twd_median = wx.twd;
+          state.tws = wx.tws;
+          setTextIfChanged('dlg-wind-readout', `${MS.formatDeg(state.twd)} · ${state.tws.toFixed(1)} kn`);
+          updateHUD();
+          computeLineBias();
+          markChartDirty();
+          if (manual) showToast(`Live wind: ${MS.formatDeg(wx.twd)} @ ${wx.tws.toFixed(1)} kn`);
+        } else if (manual) {
+          showToast('Local wind unavailable offline');
         }
-        return id;
       } catch (e) {
-        return 'b' + Math.random().toString(36).slice(2, 10);
+        if (manual) showToast('Local wind unavailable offline');
       }
-    })();
-    let regattaRoomCode = (() => { try { return localStorage.getItem('sailsight_room_code') || ''; } catch (e) { return ''; } })();
-    let lastRoomSyncMs = 0;
+    }
 
     function updateRegattaRoomUI(boatCount = 0) {
       const inp = document.getElementById('inp-room-code');
       const btn = document.getElementById('btn-room-toggle');
+      const shareBtn = document.getElementById('btn-room-share');
       const badge = document.getElementById('room-status-badge');
       if (inp && regattaRoomCode && inp.value !== regattaRoomCode) inp.value = regattaRoomCode;
       if (btn) {
         btn.textContent = regattaRoomCode ? 'Leave room' : 'Join room';
         btn.classList.toggle('primary', !regattaRoomCode);
       }
+      if (shareBtn) shareBtn.style.display = regattaRoomCode ? 'inline-flex' : 'none';
       if (badge) {
         badge.textContent = regattaRoomCode
           ? `Room ${regattaRoomCode}${boatCount > 0 ? ` · ${boatCount} boats` : ''}`
@@ -4724,10 +4856,33 @@
       }
     }
 
+    async function shareRegattaRoom() {
+      if (!regattaRoomCode) return;
+      const inviteUrl = `${MS.OFFICIAL_PWA_ORIGIN}/?room=${encodeURIComponent(regattaRoomCode)}`;
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: `SailSight Regatta Room ${regattaRoomCode}`,
+            text: `Join live PHRF race room ${regattaRoomCode} on SailSight`,
+            url: inviteUrl
+          });
+          return;
+        } catch (e) {}
+      }
+      try {
+        await navigator.clipboard.writeText(inviteUrl);
+        showToast(`Copied invite link for room ${regattaRoomCode}`);
+      } catch (e) {
+        showToast(inviteUrl);
+      }
+    }
+
     function toggleRegattaRoom() {
       const inp = document.getElementById('inp-room-code');
       if (regattaRoomCode) {
         regattaRoomCode = '';
+        lastRoomCourseMs = 0;
+        lastRoomGunMs = 0;
         try { localStorage.removeItem('sailsight_room_code'); } catch (e) {}
         state.fleet = state.fleet.filter(b => !b._fromRoom);
         updateRegattaRoomUI(0);
@@ -4742,6 +4897,8 @@
         return;
       }
       regattaRoomCode = code;
+      lastRoomCourseMs = 0;
+      lastRoomGunMs = 0;
       try { localStorage.setItem('sailsight_room_code', code); } catch (e) {}
       updateRegattaRoomUI(0);
       lastRoomSyncMs = 0;
@@ -4768,9 +4925,52 @@
           heading: Number(own.heading) || Number(own.cog) || 0
         };
       }
+      if (pendingRoomCoursePush && state.course) {
+        payload.course = {
+          pin: state.course.pin || null,
+          rc: state.course.rc || null,
+          waypoints: Array.isArray(state.course.waypoints) ? state.course.waypoints.slice(0, 8) : [],
+          active_mark_idx: Number(state.course.active_mark_idx) || 0
+        };
+        pendingRoomCoursePush = false;
+      }
+      if (pendingRoomGunPush) {
+        payload.gun_epoch_ms = Date.now() + Math.max(0, Math.round(countdownSec)) * 1000;
+        pendingRoomGunPush = false;
+      }
       try {
         const res = await MS.syncRegattaRoom(regattaRoomCode, payload);
         if (!res || !res.ok || !Array.isArray(res.boats)) return;
+
+        // Adopt shared course marks & start line from the room when newer
+        if (res.course && res.course_updated_ms && res.course_updated_ms > lastRoomCourseMs) {
+          lastRoomCourseMs = res.course_updated_ms;
+          if (!state.course) state.course = {};
+          if (res.course.pin) state.course.pin = res.course.pin;
+          if (res.course.rc) state.course.rc = res.course.rc;
+          if (Array.isArray(res.course.waypoints) && res.course.waypoints.length) {
+            state.course.waypoints = res.course.waypoints;
+            const idx = Math.max(0, Math.min(res.course.waypoints.length - 1, Number(res.course.active_mark_idx) || 0));
+            state.course.active_mark_idx = idx;
+            state.course.active_target = res.course.waypoints[idx];
+            state.course.windward = res.course.waypoints[0];
+            state.course.leeward = res.course.waypoints[res.course.waypoints.length - 1];
+          }
+          renderCourseSummary();
+          computeLineBias();
+        }
+
+        // Adopt synced countdown gun from the room when newer
+        if (res.gun_epoch_ms && res.gun_updated_ms && res.gun_updated_ms > lastRoomGunMs) {
+          lastRoomGunMs = res.gun_updated_ms;
+          const refNow = Number(res.server_ms) || Date.now();
+          const rem = Math.max(0, Math.round((Number(res.gun_epoch_ms) - refNow) / 1000));
+          if (Math.abs(rem - countdownSec) >= 2) {
+            countdownSec = rem;
+            updateTimerDisplay(false);
+          }
+        }
+
         const ownBoat = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
         const keepLocal = state.fleet.filter(b => b.is_own_ship || (!b._fromRoom && currentMode === 'http'));
         const existingMmsis = new Set(keepLocal.map(b => String(b.mmsi)));
@@ -4845,12 +5045,21 @@
       } else {
         setSourceMode('demo');
       }
+      if (regattaRoomCode) {
+        lastRoomSyncMs = 0;
+        syncActiveRegattaRoom();
+      }
     }
 
     // Auto-discover boat display (same-origin ESP32/sim, https://sailsight.local, or https://192.168.4.1)
     const ackedSafety = (() => { try { return localStorage.getItem('sailsight_ack_v1') === '1'; } catch (e) { return true; } })();
     const shouldProbeBoat = (appConfig.source === 'http' || !appConfig.source);
     if (!ackedSafety && !importedFromHash) {
+      const rb = document.getElementById('onboard-room-banner');
+      if (rb && regattaRoomCode) {
+        rb.textContent = `Invited to club room ${regattaRoomCode} — enter your boat name and PHRF to join.`;
+        rb.style.display = 'block';
+      }
       const dlg = document.getElementById('dlg-onboard');
       if (dlg && typeof dlg.showModal === 'function') dlg.showModal();
     }

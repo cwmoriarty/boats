@@ -1,7 +1,8 @@
-// SailSight Edge Worker:
+// SailSight Production Edge Worker (10,000-user scale):
 // 1. NOAA ENC WMS Edge Cache (/tile) — US waters, 7-day edge TTL (~25 ms hits)
 // 2. Global OSM + OpenSeaMap Edge Cache (/osm/{z}/{x}/{y}.png, /seamark/{z}/{x}/{y}.png)
-// 3. 4-Letter Phone Regatta Rooms (/room/{CODE}/sync) via SQLite-backed Durable Objects
+// 3. Global Marine Wind Edge Cache (/weather?lat=...&lon=...) — 0.1 deg grid, 15-min edge TTL
+// 4. 4-Letter Phone Regatta Rooms (/room/{CODE}/sync) — SQLite Durable Objects w/ 6h auto-cleanup alarm
 
 import { DurableObject } from 'cloudflare:workers';
 
@@ -12,7 +13,23 @@ const MAX_MERC = 20037508.34;
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const ROOM_CODE_RE = /^[A-Z0-9]{4,8}$/;
 const BOAT_TTL_MS = 5 * 60 * 1000;
+const ROOM_IDLE_TTL_MS = 6 * 3600 * 1000;
 const MAX_BOATS_PER_ROOM = 64;
+
+// Lightweight isolate-level rate limiter to protect upstream tile/weather providers
+const ipBuckets = new Map();
+function checkRateLimit(ip, bucket, maxPerMin) {
+  const now = Date.now();
+  const key = `${bucket}:${ip || 'anon'}`;
+  let entry = ipBuckets.get(key);
+  if (!entry || now - entry.winStart >= 60000) {
+    entry = { winStart: now, count: 0 };
+    if (ipBuckets.size > 4096) ipBuckets.clear();
+    ipBuckets.set(key, entry);
+  }
+  entry.count += 1;
+  return entry.count <= maxPerMin;
+}
 
 function allowedOrigin(origin) {
   if (!origin) return 'https://boatrace.cwmoriarty.com';
@@ -70,6 +87,38 @@ function cleanStr(v, maxLen, fallback = '') {
   return v.replace(/[\x00-\x1f<>]/g, '').trim().slice(0, maxLen) || fallback;
 }
 
+function sanitizeCourse(c) {
+  if (!c || typeof c !== 'object') return null;
+  const cleanPt = (p, fallbackName) => {
+    if (!p || typeof p !== 'object') return null;
+    const lat = clampNum(p.lat, -90, 90, NaN);
+    const lon = clampNum(p.lon, -180, 180, NaN);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    return {
+      name: cleanStr(p.name, 24, fallbackName),
+      lat: Math.round(lat * 1e6) / 1e6,
+      lon: Math.round(lon * 1e6) / 1e6,
+    };
+  };
+  const out = {};
+  const pin = cleanPt(c.pin, 'Pin End');
+  const rc = cleanPt(c.rc, 'RC Boat');
+  if (pin) out.pin = pin;
+  if (rc) out.rc = rc;
+  if (Array.isArray(c.waypoints)) {
+    const wps = [];
+    for (const wp of c.waypoints.slice(0, 8)) {
+      const cp = cleanPt(wp, `Mark ${wps.length + 1}`);
+      if (cp) wps.push(cp);
+    }
+    if (wps.length > 0) {
+      out.waypoints = wps;
+      out.active_mark_idx = Math.round(clampNum(c.active_mark_idx, 0, wps.length - 1, 0));
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 export class RegattaRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -100,10 +149,19 @@ export class RegattaRoom extends DurableObject {
     });
   }
 
+  async alarm() {
+    const now = Date.now();
+    this.ctx.storage.sql.exec('DELETE FROM boats WHERE updated_ms < ?', now - BOAT_TTL_MS);
+    this.ctx.storage.sql.exec('DELETE FROM room_meta WHERE updated_ms < ?', now - ROOM_IDLE_TTL_MS);
+  }
+
   async syncBoat(payload) {
     const now = Date.now();
     const cutoff = now - BOAT_TTL_MS;
     this.ctx.storage.sql.exec('DELETE FROM boats WHERE updated_ms < ?', cutoff);
+
+    // Schedule/refresh 6-hour automatic cleanup alarm so idle rooms never leak storage
+    await this.ctx.storage.setAlarm(now + ROOM_IDLE_TTL_MS);
 
     if (payload && payload.boat && typeof payload.boat === 'object') {
       const b = payload.boat;
@@ -135,23 +193,28 @@ export class RegattaRoom extends DurableObject {
     }
 
     if (payload && payload.course && typeof payload.course === 'object') {
-      const serialized = JSON.stringify(payload.course);
-      if (serialized.length <= 4096) {
-        this.ctx.storage.sql.exec(
-          `INSERT INTO room_meta (k, v, updated_ms) VALUES ('course', ?, ?)
-           ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_ms=excluded.updated_ms`,
-          serialized, now
-        );
+      const cleanCourse = sanitizeCourse(payload.course);
+      if (cleanCourse) {
+        const serialized = JSON.stringify(cleanCourse);
+        if (serialized.length <= 4096) {
+          this.ctx.storage.sql.exec(
+            `INSERT INTO room_meta (k, v, updated_ms) VALUES ('course', ?, ?)
+             ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_ms=excluded.updated_ms`,
+            serialized, now
+          );
+        }
       }
     }
 
     if (payload && Number.isFinite(Number(payload.gun_epoch_ms))) {
       const gunMs = Math.round(Number(payload.gun_epoch_ms));
-      this.ctx.storage.sql.exec(
-        `INSERT INTO room_meta (k, v, updated_ms) VALUES ('gun_epoch_ms', ?, ?)
-         ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_ms=excluded.updated_ms`,
-        String(gunMs), now
-      );
+      if (gunMs === 0 || Math.abs(gunMs - now) <= 6 * 3600 * 1000) {
+        this.ctx.storage.sql.exec(
+          `INSERT INTO room_meta (k, v, updated_ms) VALUES ('gun_epoch_ms', ?, ?)
+           ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_ms=excluded.updated_ms`,
+          String(gunMs), now
+        );
+      }
     }
 
     const boats = this.ctx.storage.sql
@@ -159,18 +222,94 @@ export class RegattaRoom extends DurableObject {
       .toArray();
     const metaRows = this.ctx.storage.sql.exec('SELECT k, v, updated_ms FROM room_meta').toArray();
     let course = null;
+    let courseUpdatedMs = 0;
     let gunEpochMs = null;
+    let gunUpdatedMs = 0;
     for (const row of metaRows) {
-      if (now - Number(row.updated_ms) > 6 * 3600 * 1000) continue;
+      if (now - Number(row.updated_ms) > ROOM_IDLE_TTL_MS) continue;
       if (row.k === 'course') {
-        try { course = JSON.parse(row.v); } catch (e) {}
+        try {
+          course = JSON.parse(row.v);
+          courseUpdatedMs = Number(row.updated_ms) || 0;
+        } catch (e) {}
       } else if (row.k === 'gun_epoch_ms') {
         const g = Number(row.v);
-        if (Number.isFinite(g)) gunEpochMs = g;
+        if (Number.isFinite(g) && g > 0) {
+          gunEpochMs = g;
+          gunUpdatedMs = Number(row.updated_ms) || 0;
+        }
       }
     }
 
-    return { ok: true, server_ms: now, boats, course, gun_epoch_ms: gunEpochMs };
+    return {
+      ok: true,
+      server_ms: now,
+      boats,
+      course,
+      course_updated_ms: courseUpdatedMs,
+      gun_epoch_ms: gunEpochMs,
+      gun_updated_ms: gunUpdatedMs,
+    };
+  }
+}
+
+async function handleWeather(request, ctx, origin, url) {
+  const latRaw = Number(url.searchParams.get('lat'));
+  const lonRaw = Number(url.searchParams.get('lon'));
+  if (!Number.isFinite(latRaw) || !Number.isFinite(lonRaw) ||
+      latRaw < -85 || latRaw > 85 || lonRaw < -180 || lonRaw > 180) {
+    return Response.json({ error: 'invalid lat/lon' }, { status: 400, headers: corsHeaders(origin) });
+  }
+  // Snap to 0.1 deg (~6 nm) grid so an entire harbor shares 1 cached forecast every 15 minutes
+  const lat = (Math.round(latRaw * 10) / 10).toFixed(1);
+  const lon = (Math.round(lonRaw * 10) / 10).toFixed(1);
+  const cacheKey = new Request(`https://chart-cache.internal/weather?lat=${lat}&lon=${lon}`, { method: 'GET' });
+  const cache = caches.default;
+  const hit = await cache.match(cacheKey);
+  if (hit) {
+    const hdrs = new Headers(hit.headers);
+    hdrs.set('X-Cache', 'HIT');
+    if (origin) hdrs.set('Access-Control-Allow-Origin', origin);
+    hdrs.set('Vary', 'Origin');
+    return new Response(hit.body, { status: 200, headers: hdrs });
+  }
+
+  const omUrl =
+    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+    '&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kn';
+  try {
+    const upstream = await fetch(omUrl, {
+      headers: { 'User-Agent': 'SailSight-EdgeCache/1.0 (+https://boatrace.cwmoriarty.com)' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!upstream.ok) {
+      return Response.json({ ok: false, error: 'weather upstream error' }, { status: 502, headers: corsHeaders(origin) });
+    }
+    const data = await upstream.json();
+    const cur = data && data.current;
+    if (!cur || !Number.isFinite(Number(cur.wind_direction_10m)) || !Number.isFinite(Number(cur.wind_speed_10m))) {
+      return Response.json({ ok: false, error: 'missing wind data' }, { status: 502, headers: corsHeaders(origin) });
+    }
+    const payload = {
+      ok: true,
+      grid_lat: Number(lat),
+      grid_lon: Number(lon),
+      twd: Math.round(((Number(cur.wind_direction_10m) % 360) + 360) % 360),
+      tws: Math.round(Math.max(0, Number(cur.wind_speed_10m)) * 10) / 10,
+      gust: Number.isFinite(Number(cur.wind_gusts_10m)) ? Math.round(Number(cur.wind_gusts_10m) * 10) / 10 : null,
+      source: 'Open-Meteo (CC-BY-4.0)',
+      fetched_ms: Date.now(),
+    };
+    const outHeaders = corsHeaders(origin, {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'public, max-age=900, stale-while-revalidate=300',
+      'X-Cache': 'MISS',
+    });
+    const resp = new Response(JSON.stringify(payload), { status: 200, headers: outHeaders });
+    ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+    return resp;
+  } catch (err) {
+    return Response.json({ ok: false, error: 'weather timeout' }, { status: 504, headers: corsHeaders(origin) });
   }
 }
 
@@ -230,6 +369,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = allowedOrigin(request.headers.get('Origin') || '');
+    const clientIp = request.headers.get('CF-Connecting-IP') || '';
 
     if (request.method === 'OPTIONS') {
       return new Response(null, {
@@ -240,14 +380,23 @@ export default {
 
     if (url.pathname === '/health') {
       return Response.json(
-        { ok: true, service: 'sailsight-edge', features: ['noaa-tile', 'osm-seamark', 'regatta-rooms'] },
+        { ok: true, service: 'sailsight-edge', features: ['noaa-tile', 'osm-seamark', 'weather', 'regatta-rooms'] },
         { headers: corsHeaders(origin) }
       );
     }
 
-    // 4-letter Phone Regatta Room API: POST/GET /room/<CODE>/sync
+    if (url.pathname === '/weather' && request.method === 'GET') {
+      if (!checkRateLimit(clientIp, 'wx', 30)) {
+        return Response.json({ error: 'rate limit exceeded' }, { status: 429, headers: corsHeaders(origin) });
+      }
+      return handleWeather(request, ctx, origin, url);
+    }
+
     const roomMatch = url.pathname.match(/^\/room\/([A-Za-z0-9]{4,8})\/sync$/);
     if (roomMatch && (request.method === 'POST' || request.method === 'GET')) {
+      if (!checkRateLimit(clientIp, 'room', 90)) {
+        return Response.json({ error: 'rate limit exceeded' }, { status: 429, headers: corsHeaders(origin) });
+      }
       const code = roomMatch[1].toUpperCase();
       if (!ROOM_CODE_RE.test(code)) {
         return Response.json({ error: 'invalid room code' }, { status: 400, headers: corsHeaders(origin) });
@@ -280,14 +429,20 @@ export default {
       return new Response('Method Not Allowed', { status: 405, headers: corsHeaders(origin) });
     }
 
-    // Global OSM & OpenSeaMap edge-cached tiles: /osm/{z}/{x}/{y}.png or /seamark/{z}/{x}/{y}.png
     const slippyMatch = url.pathname.match(/^\/(osm|seamark)\/(\d+)\/(\d+)\/(\d+)\.png$/);
     if (slippyMatch) {
+      if (!checkRateLimit(clientIp, 'slippy', 180)) {
+        return new Response('Rate limit exceeded', { status: 429, headers: corsHeaders(origin) });
+      }
       return handleSlippyTile(request, ctx, origin, slippyMatch[1], slippyMatch[2], slippyMatch[3], slippyMatch[4]);
     }
 
     if (url.pathname !== '/tile' && url.pathname !== '/api/chart_wms') {
       return new Response('Not Found', { status: 404, headers: corsHeaders(origin) });
+    }
+
+    if (!checkRateLimit(clientIp, 'noaa', 120)) {
+      return new Response('Rate limit exceeded', { status: 429, headers: corsHeaders(origin) });
     }
 
     const bbox = normalizeBbox(url.searchParams.get('bbox'));
@@ -328,8 +483,6 @@ export default {
       if (!isPng(buf)) {
         return new Response('Invalid chart response', { status: 502, headers: corsHeaders(origin) });
       }
-      // NOAA returns a tiny uniform blank PNG (<= 1600 B) for non-US waters:
-      // return 204 so the client immediately renders global OSM + OpenSeaMap tiles.
       if (buf.byteLength <= 1600) {
         const emptyHeaders = corsHeaders(origin, {
           'Cache-Control': 'public, max-age=86400',

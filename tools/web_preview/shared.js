@@ -968,10 +968,14 @@
     const nWp = wps.length;
 
     state._simT = (state._simT || 0) + dt;
-    const baseTwd = state._baseTwd != null ? state._baseTwd : (vDef.twd || 10.0);
-    state._baseTwd = baseTwd;
-    state.twd = normDeg(baseTwd + 8.0 * Math.sin(state._simT / 15.0));
-    const tws = Number(state.tws) || vDef.tws || 12.0;
+    if (!state._realWind) {
+      const baseTwd = state._baseTwd != null ? state._baseTwd : (vDef.twd || 10.0);
+      state._baseTwd = baseTwd;
+      state.twd = normDeg(baseTwd + 8.0 * Math.sin(state._simT / 15.0));
+    } else {
+      state.twd = normDeg(Number(state.twd) || 0);
+    }
+    const tws = Number(state.tws) >= 0 ? Number(state.tws) : (vDef.tws || 12.0);
     state.tws = tws;
     if (state.twd_median == null) state.twd_median = state.twd;
     else {
@@ -1626,7 +1630,7 @@
       const viewMercY = latToMercY(centerLat) - offScreenY / mercPerScreenPx;
       const viewLat = mercYToLat(viewMercY);
       const viewLon = mercXToLon(viewMercX);
-      const aspectBoost = Math.max(1.0, Math.hypot(w, h) / Math.max(1, Math.min(w, h)) * 0.75);
+      const aspectBoost = Math.max(1.15, (Math.hypot(w, h) / Math.max(1, Math.min(w, h))) * 1.05);
       maybeLoadTile(viewLat, viewLon, safeRadNm * aspectBoost);
 
       ctx.fillStyle = pal.water;
@@ -1808,6 +1812,18 @@
   const OFFICIAL_PWA_ORIGIN = 'https://boatrace.cwmoriarty.com';
   const EDGE_ORIGIN = 'https://boatrace-charts.cwmoriarty.com';
   const EDGE_CHART_PROXY = `${EDGE_ORIGIN}/tile`;
+
+  async function fetchLocalWind(lat, lon) {
+    if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return null;
+    const res = await fetchWithTimeout(
+      `${EDGE_ORIGIN}/weather?lat=${encodeURIComponent(Number(lat).toFixed(3))}&lon=${encodeURIComponent(Number(lon).toFixed(3))}`,
+      { mode: 'cors' },
+      3500
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    return (data && data.ok) ? data : null;
+  }
 
   async function syncRegattaRoom(roomCode, payload) {
     const code = String(roomCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
@@ -2217,6 +2233,7 @@
     createChartManager,
     OFFICIAL_PWA_ORIGIN,
     EDGE_ORIGIN,
+    fetchLocalWind,
     syncRegattaRoom,
     buildDirectNoaaWmsUrl,
     precacheVenueCharts,

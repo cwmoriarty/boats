@@ -44,9 +44,10 @@ jobs:
             mapbuilder/build_map.py \
             mapbuilder/make_flags.py
 
-      - name: Run boat setup self-test and NMEA/Signal K bench harness
+      - name: Run boat setup self-test, math parity, and NMEA/Signal K bench harness
         run: |
           python3 tools/setup_boat.py --self-test
+          python3 firmware/test/host/test_parity.py
           python3 tools/bench_feeds.py
 
       - name: Syntax-check shared JS, service worker, and inline HTML scripts
