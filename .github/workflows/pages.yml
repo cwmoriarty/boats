@@ -31,6 +31,8 @@ jobs:
         run: |
           mkdir -p _site/phone
           cp -R tools/web_preview/. _site/
+          cp tools/web_preview/index.html _site/round.html
+          cp tools/web_preview/phone.html _site/index.html
           cp tools/web_preview/phone.html _site/phone/index.html
 
       - name: Check whether GitHub Pages is enabled on repository

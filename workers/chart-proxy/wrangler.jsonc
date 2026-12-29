@@ -9,6 +9,22 @@
       "custom_domain": true
     }
   ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "REGATTA_ROOMS",
+        "class_name": "RegattaRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "RegattaRoom"
+      ]
+    }
+  ],
   "observability": {
     "enabled": true,
     "traces": {

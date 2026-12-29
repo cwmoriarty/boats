@@ -1396,6 +1396,52 @@
     let tileLon = 0;
     let lastReqKey = '';
     let lastFailMs = 0;
+    let useGlobalOsm = false;
+    const osmCache = new Map();
+    const seamarkCache = new Map();
+
+    function trimSlippyCache(map) {
+      while (map.size > 48) {
+        const firstKey = map.keys().next().value;
+        map.delete(firstKey);
+      }
+    }
+
+    function queueSlippyTiles(lat, lon, coverRadiusNm) {
+      const cosLat = Math.max(0.1, Math.cos((lat * Math.PI) / 180.0));
+      const worldM = 40075016.686;
+      const viewSpanM = (Math.max(0.1, coverRadiusNm) * 2.0 * METERS_PER_NM) / cosLat;
+      const z = Math.max(5, Math.min(15, Math.round(Math.log2((worldM * 2.0) / Math.max(500, viewSpanM)))));
+      const n = 1 << z;
+      const cx = Math.floor(((lon + 180.0) / 360.0) * n);
+      const latRad = (lat * Math.PI) / 180.0;
+      const cy = Math.floor(((1.0 - Math.log(Math.tan(latRad) + 1.0 / Math.cos(latRad)) / Math.PI) / 2.0) * n);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const tx = ((cx + dx) % n + n) % n;
+          const ty = cy + dy;
+          if (ty < 0 || ty >= n) continue;
+          const k = `${z}/${tx}/${ty}`;
+          if (!osmCache.has(k)) {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            osmCache.set(k, img);
+            trimSlippyCache(osmCache);
+            img.onload = () => { if (onLoadCb) onLoadCb(); };
+            img.src = `${EDGE_ORIGIN}/osm/${k}.png`;
+          }
+          if (z >= 7 && !seamarkCache.has(k)) {
+            const sm = new Image();
+            sm.crossOrigin = 'anonymous';
+            seamarkCache.set(k, sm);
+            trimSlippyCache(seamarkCache);
+            sm.onload = () => { if (onLoadCb) onLoadCb(); };
+            sm.src = `${EDGE_ORIGIN}/seamark/${k}.png`;
+          }
+        }
+      }
+      return { z, cx, cy, n };
+    }
     let apiBase = typeof optsOrBase === 'string'
       ? optsOrBase.replace(/\/+$/, '')
       : (optsOrBase && optsOrBase.apiBase ? optsOrBase.apiBase.replace(/\/+$/, '') : '');
@@ -1448,8 +1494,11 @@
       img.onload = () => {
         if (img.naturalWidth <= 1 || img.naturalHeight <= 1) {
           wmsImg = null;
+          useGlobalOsm = true;
+          queueSlippyTiles(lat, lon, safeRadNm);
           return;
         }
+        useGlobalOsm = false;
         wmsImg = img;
         tileMercX = mercX;
         tileMercY = mercY;
@@ -1467,9 +1516,13 @@
         }
         if (fallbackStage === 1 && directNoaa) {
           fallbackStage = 2;
+          useGlobalOsm = true;
+          queueSlippyTiles(lat, lon, safeRadNm);
           img.src = directNoaa;
           return;
         }
+        useGlobalOsm = true;
+        queueSlippyTiles(lat, lon, safeRadNm);
         lastFailMs = Date.now();
         lastReqKey = '';
       };
@@ -1580,6 +1633,7 @@
       ctx.fillRect(0, 0, w, h);
 
       const hasWms = !!(wmsImg && wmsImg.complete && wmsImg.naturalWidth > 1 && tileSpanM > 0);
+      let drewGlobalOsm = false;
 
       if (hasWms) {
         const cx = w / 2 + (panX || 0);
@@ -1601,11 +1655,54 @@
         }
         ctx.drawImage(wmsImg, dx - halfPx, dy - halfPx, halfPx * 2, halfPx * 2);
         ctx.restore();
+      } else if (useGlobalOsm) {
+        const { z, cx: tcx, cy: tcy, n } = queueSlippyTiles(viewLat, viewLon, safeRadNm * aspectBoost);
+        const worldM = 40075016.686;
+        const tileWorldM = worldM / n;
+        const tilePx = tileWorldM * mercPerScreenPx;
+        const originX = lonToMercX(centerLon);
+        const originY = latToMercY(centerLat);
+        ctx.save();
+        ctx.translate(w / 2 + (panX || 0), h / 2 + (panY || 0));
+        if (courseUp && rotDeg) ctx.rotate(-(rotDeg * Math.PI) / 180.0);
+        if (isNvis) {
+          ctx.filter = 'sepia(1) hue-rotate(-55deg) saturate(3) brightness(0.42)';
+          ctx.globalAlpha = 0.65;
+        } else {
+          ctx.globalAlpha = isSun ? 0.9 : 0.48;
+        }
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            const tx = ((tcx + dx) % n + n) % n;
+            const ty = tcy + dy;
+            if (ty < 0 || ty >= n) continue;
+            const k = `${z}/${tx}/${ty}`;
+            const img = osmCache.get(k);
+            if (img && img.complete && img.naturalWidth > 1) {
+              const mx = (-worldM / 2 + tx * tileWorldM - originX) * mercPerScreenPx;
+              const my = -((worldM / 2 - ty * tileWorldM) - originY) * mercPerScreenPx;
+              ctx.drawImage(img, mx, my, tilePx + 0.5, tilePx + 0.5);
+              drewGlobalOsm = true;
+              const sm = seamarkCache.get(k);
+              if (sm && sm.complete && sm.naturalWidth > 1) {
+                ctx.drawImage(sm, mx, my, tilePx + 0.5, tilePx + 0.5);
+              }
+            }
+          }
+        }
+        ctx.restore();
+        if (drewGlobalOsm) {
+          ctx.save();
+          ctx.font = '500 9px -apple-system, BlinkMacSystemFont, sans-serif';
+          ctx.textAlign = 'right';
+          drawHaloText(ctx, '© OpenStreetMap · OpenSeaMap', w - 8, h - 8, pal.labelSecondary, pal.labelHalo, 2.5);
+          ctx.restore();
+        }
       }
 
       const proj = (lat, lon) => project(lat, lon, centerLat, centerLon, rotDeg, w, h, safeRadNm, panX, panY, courseUp);
 
-      if (!hasWms) {
+      if (!hasWms && !drewGlobalOsm) {
         ctx.fillStyle = isSun ? 'rgba(186, 226, 244, 0.7)' : (isNvis ? '#1b0404' : '#122229');
         ctx.strokeStyle = isSun ? '#7ab8d6' : (isNvis ? '#4a0b0b' : '#1f3e4a');
         ctx.lineWidth = 1.1;
@@ -1709,7 +1806,20 @@
   }
 
   const OFFICIAL_PWA_ORIGIN = 'https://boatrace.cwmoriarty.com';
-  const EDGE_CHART_PROXY = 'https://boatrace-charts.cwmoriarty.com/tile';
+  const EDGE_ORIGIN = 'https://boatrace-charts.cwmoriarty.com';
+  const EDGE_CHART_PROXY = `${EDGE_ORIGIN}/tile`;
+
+  async function syncRegattaRoom(roomCode, payload) {
+    const code = String(roomCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    if (code.length < 4) return null;
+    const res = await fetchWithTimeout(`${EDGE_ORIGIN}/room/${code}/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    }, 3000);
+    if (!res.ok) return null;
+    return res.json();
+  }
 
   function buildEdgeChartProxyUrl(bbox, w = 512, h = 512) {
     return `${EDGE_CHART_PROXY}?bbox=${encodeURIComponent(bbox)}&width=${encodeURIComponent(w)}&height=${encodeURIComponent(h)}`;
@@ -2106,6 +2216,8 @@
     showToast,
     createChartManager,
     OFFICIAL_PWA_ORIGIN,
+    EDGE_ORIGIN,
+    syncRegattaRoom,
     buildDirectNoaaWmsUrl,
     precacheVenueCharts,
     encodeRaceStateHash,

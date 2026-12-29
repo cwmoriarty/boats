@@ -1,5 +1,5 @@
 // SailSight Service Worker (PWA Offline Shell + Bounded LRU NOAA Chart Cache)
-const CACHE_NAME = 'sailsight-shell-v10';
+const CACHE_NAME = 'sailsight-shell-v11';
 const CHART_CACHE = 'sailsight-charts-v4';
 const MAX_CHART_TILES = 96;
 const APP_SHELL = [

@@ -68,12 +68,14 @@
     <p>SailSight runs locally in your browser and on your boat display. It does not collect analytics, cookies, user accounts, or personal telemetry.</p>
     <ul>
       <li><strong>Location &amp; boat data:</strong> Phone GPS fixes, scratch sheets, polars, and course marks stay in your browser's local storage (and are sent only to your own local boat display if you configure one).</li>
-      <li><strong>External requests:</strong> When online, the app fetches public-domain NOAA nautical chart tiles through SailSight's edge cache (<code>boatrace-charts.cwmoriarty.com</code>, backed by <code>gis.charttools.noaa.gov</code>) for your current map view. No user identifiers or GPS logs are stored on the tile cache.</li>
+      <li><strong>External requests:</strong> When online, the app fetches public-domain NOAA nautical chart tiles (US) and OpenStreetMap / OpenSeaMap tiles (outside US waters) through SailSight's edge cache (<code>boatrace-charts.cwmoriarty.com</code>). No user identifiers or GPS logs are stored on the tile cache.</li>
+      <li><strong>Optional Regatta Rooms:</strong> If you join a 4-letter regatta room code, your live boat name, PHRF rating, and GPS position are shared with other boats in that room via an ephemeral Cloudflare Durable Object and deleted automatically after 5 minutes of inactivity.</li>
     </ul>
 
     <h2>Data &amp; Open-Source Attribution</h2>
     <ul>
       <li>US nautical chart overlays: NOAA Office of Coast Survey ENC Maritime Chart Service (US Government public domain; not official for navigation).</li>
+      <li>Global coastlines &amp; seamarks outside US waters: &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) and <a href="https://openseamap.org" target="_blank" rel="noopener">OpenSeaMap</a>.</li>
       <li>Source code: <a href="https://github.com/cwmoriarty/boats" target="_blank" rel="noopener">github.com/cwmoriarty/boats</a> (GPL-2.0-or-later).</li>
     </ul>
   </main>

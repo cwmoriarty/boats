@@ -1409,8 +1409,12 @@
           <h2 class="tile-lbl">Fleet scratch sheet</h2>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <button type="button" class="marine-pill" onclick="openScratchDialog()">Import CSV</button>
-            <span class="tile-badge badge-accent">PHRF ToD</span>
+            <span id="room-status-badge" class="tile-badge badge-accent">PHRF ToD</span>
           </div>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap;">
+          <input id="inp-room-code" type="text" class="form-input" style="flex:1; min-inline-size:130px; text-transform:uppercase; letter-spacing:0.12em; font-family:ui-monospace,SFMono-Regular,monospace;" placeholder="4-letter room (e.g. MYC1)" maxlength="8" autocorrect="off" autocapitalize="characters" spellcheck="false">
+          <button type="button" id="btn-room-toggle" class="marine-btn primary" style="flex:0 0 auto; min-inline-size:96px;" onclick="toggleRegattaRoom()">Join room</button>
         </div>
         <div id="fleet-list" class="table-wrapper" tabindex="0" role="region" aria-label="Fleet standings table"></div>
       </div>
@@ -1915,7 +1919,7 @@
       </div>
 
       <div style="text-align:center; padding:4px 0 12px;">
-        <a href="/" class="helm-link">
+        <a href="/round.html" class="helm-link">
           <span>Open 800x800 helm display</span>
           <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>
         </a>
@@ -4571,6 +4575,11 @@
 
       if ((currentMode !== 'http' || autoFailoverActive) && countdownSec > 0) countdownSec--;
 
+      if (regattaRoomCode && Date.now() - lastRoomSyncMs >= 2000) {
+        lastRoomSyncMs = Date.now();
+        syncActiveRegattaRoom();
+      }
+
       updateHUD();
       if (isChartVisible()) markChartDirty();
       if (activeTab === 'leaderboard') renderFleetList();
@@ -4682,6 +4691,126 @@
     applyConfig();
     syncWorkspaceLayout();
     updateCrewSyncLinks();
+    updateRegattaRoomUI(0);
+
+    const roomDeviceId = (() => {
+      try {
+        let id = localStorage.getItem('sailsight_device_id');
+        if (!id) {
+          id = 'b' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+          localStorage.setItem('sailsight_device_id', id);
+        }
+        return id;
+      } catch (e) {
+        return 'b' + Math.random().toString(36).slice(2, 10);
+      }
+    })();
+    let regattaRoomCode = (() => { try { return localStorage.getItem('sailsight_room_code') || ''; } catch (e) { return ''; } })();
+    let lastRoomSyncMs = 0;
+
+    function updateRegattaRoomUI(boatCount = 0) {
+      const inp = document.getElementById('inp-room-code');
+      const btn = document.getElementById('btn-room-toggle');
+      const badge = document.getElementById('room-status-badge');
+      if (inp && regattaRoomCode && inp.value !== regattaRoomCode) inp.value = regattaRoomCode;
+      if (btn) {
+        btn.textContent = regattaRoomCode ? 'Leave room' : 'Join room';
+        btn.classList.toggle('primary', !regattaRoomCode);
+      }
+      if (badge) {
+        badge.textContent = regattaRoomCode
+          ? `Room ${regattaRoomCode}${boatCount > 0 ? ` · ${boatCount} boats` : ''}`
+          : 'PHRF ToD';
+      }
+    }
+
+    function toggleRegattaRoom() {
+      const inp = document.getElementById('inp-room-code');
+      if (regattaRoomCode) {
+        regattaRoomCode = '';
+        try { localStorage.removeItem('sailsight_room_code'); } catch (e) {}
+        state.fleet = state.fleet.filter(b => !b._fromRoom);
+        updateRegattaRoomUI(0);
+        renderFleetList();
+        markChartDirty();
+        showToast('Left regatta room');
+        return;
+      }
+      const code = (inp ? inp.value : '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+      if (code.length < 4) {
+        showToast('Enter a 4-letter room code (e.g. MYC1)');
+        return;
+      }
+      regattaRoomCode = code;
+      try { localStorage.setItem('sailsight_room_code', code); } catch (e) {}
+      updateRegattaRoomUI(0);
+      lastRoomSyncMs = 0;
+      syncActiveRegattaRoom();
+      showToast(`Joined regatta room ${code}`);
+    }
+
+    async function syncActiveRegattaRoom() {
+      if (!regattaRoomCode || !MS.syncRegattaRoom) return;
+      const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+      const payload = {};
+      if (own && Number.isFinite(own.lat) && Number.isFinite(own.lon)) {
+        payload.boat = {
+          id: roomDeviceId,
+          mmsi: Number(own.mmsi) || 369000001,
+          name: own.name || 'Own Boat',
+          sail_no: own.sail_no || '',
+          model: own.model || 'Phone GPS',
+          phrf: Number(own.phrf) || 108,
+          lat: own.lat,
+          lon: own.lon,
+          sog: Number(own.sog) || 0,
+          cog: Number(own.cog) || 0,
+          heading: Number(own.heading) || Number(own.cog) || 0
+        };
+      }
+      try {
+        const res = await MS.syncRegattaRoom(regattaRoomCode, payload);
+        if (!res || !res.ok || !Array.isArray(res.boats)) return;
+        const ownBoat = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
+        const keepLocal = state.fleet.filter(b => b.is_own_ship || (!b._fromRoom && currentMode === 'http'));
+        const existingMmsis = new Set(keepLocal.map(b => String(b.mmsi)));
+        const merged = keepLocal.slice();
+        for (const rb of res.boats) {
+          if (rb.id === roomDeviceId) continue;
+          let m = Number(rb.mmsi) || 0;
+          if (!m || existingMmsis.has(String(m))) {
+            let h = 2166136261;
+            const s = String(rb.id || rb.name || 'boat');
+            for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+            m = 369000000 + ((h >>> 0) % 999999);
+          }
+          existingMmsis.add(String(m));
+          merged.push({
+            mmsi: m,
+            name: rb.name || 'Boat',
+            sail_no: rb.sail_no || '',
+            model: rb.model || 'Phone GPS',
+            phrf: Number(rb.phrf) || 108,
+            lat: Number(rb.lat),
+            lon: Number(rb.lon),
+            sog: Number(rb.sog) || 0,
+            cog: Number(rb.cog) || 0,
+            heading: Number(rb.heading) || Number(rb.cog) || 0,
+            is_own_ship: false,
+            _gpsControlled: true,
+            _fromRoom: true,
+            starboard_tack: true,
+            leg_idx: ownBoat ? (ownBoat.leg_idx || 0) : 0
+          });
+        }
+        state.fleet = merged;
+        MS.stepSimulatedFleet(state, 0.001, currentVenue);
+        updateRegattaRoomUI(res.boats.length);
+        updateHUD();
+        if (activeTab === 'leaderboard') renderFleetList();
+        markChartDirty();
+      } catch (e) {}
+    }
 
     function finishOnboarding(mode) {
       try { localStorage.setItem('sailsight_ack_v1', '1'); } catch (e) {}

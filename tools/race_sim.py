@@ -2286,6 +2286,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             "/shared.js": ("web_preview/shared.js", "application/javascript", None),
             "/manifest.json": ("web_preview/manifest.json", "application/manifest+json", None),
             "/legal.html": ("web_preview/legal.html", "text/html; charset=utf-8", None),
+            "/round.html": ("web_preview/index.html", "text/html; charset=utf-8", None),
             "/icon.svg": ("web_preview/icon.svg", "image/svg+xml", None),
             "/favicon.ico": ("web_preview/icon.svg", "image/svg+xml", None),
             "/phone": ("web_preview/phone.html", "text/html; charset=utf-8", None),
