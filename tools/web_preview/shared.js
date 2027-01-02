@@ -537,8 +537,8 @@
       windward_leeward: {
         label: 'Windward-Leeward (2 marks)',
         waypoints: [
-          { name: 'House Island', lat: 42.5695, lon: -70.7720 },
-          { name: 'Gales Ledge Gate', lat: 42.5450, lon: -70.7720 }
+          { name: 'Gales Point Mark', lat: 42.5565, lon: -70.7715 },
+          { name: 'Gales Ledge Gate', lat: 42.5365, lon: -70.7715 }
         ]
       },
       gov_triangle: {
@@ -894,29 +894,29 @@
       subtitle: 'Sabre 36-2 \u00B7 PHRF 108 \u00B7 Manchester',
       twd: 10.0,
       tws: 14.0,
-      center: [42.5535, -70.7710],
+      center: [42.5450, -70.7710],
       marks: {
-        windward: { name: 'House Island', lat: 42.5695, lon: -70.7720 },
-        leeward:  { name: 'Gales Ledge Gate', lat: 42.5450, lon: -70.7720 },
-        rc:       { name: 'RC Gales', lat: 42.5535, lon: -70.7685 },
-        pin:      { name: 'Pin Gales', lat: 42.5535, lon: -70.7745 }
+        windward: { name: 'Gales Point Mark', lat: 42.5565, lon: -70.7715 },
+        leeward:  { name: 'Gales Ledge Gate', lat: 42.5365, lon: -70.7715 },
+        rc:       { name: 'RC Gales', lat: 42.5450, lon: -70.7685 },
+        pin:      { name: 'Pin Gales', lat: 42.5450, lon: -70.7745 }
       },
       fleet: [
         { mmsi: 368000001, sail_no: 'USA 228', name: 'Kahala', model: 'Sabre 36-2', phrf: 108,
-          lat: 42.5585, lon: -70.7715, sog: 6.5, cog: 328.0, heading: 332.0, is_own_ship: true,
-          starboard_tack: true, leg_idx: 0, dtm: 0.69, vmc: 5.9, dist_delta_m: 0, corrected_delta_s: 0, status: 'TIE', rank: 2 },
+          lat: 42.5495, lon: -70.7715, sog: 6.5, cog: 328.0, heading: 332.0, is_own_ship: true,
+          starboard_tack: true, leg_idx: 0, dtm: 0.45, vmc: 5.9, dist_delta_m: 0, corrected_delta_s: 0, status: 'TIE', rank: 2 },
         { mmsi: 368000002, sail_no: 'USA 32767', name: 'Osprey', model: 'C&C 44', phrf: 69,
-          lat: 42.5608, lon: -70.7735, sog: 7.2, cog: 330.0, heading: 334.0, is_own_ship: false,
-          starboard_tack: true, leg_idx: 0, dtm: 0.58, vmc: 6.6, dist_delta_m: -200, corrected_delta_s: -26, status: 'LOSING TIME', rank: 1 },
+          lat: 42.5518, lon: -70.7735, sog: 7.2, cog: 330.0, heading: 334.0, is_own_ship: false,
+          starboard_tack: true, leg_idx: 0, dtm: 0.34, vmc: 6.6, dist_delta_m: -200, corrected_delta_s: -26, status: 'LOSING TIME', rank: 1 },
         { mmsi: 368000003, sail_no: 'USA 73335', name: 'Mischief', model: 'Frers 38', phrf: 81,
-          lat: 42.5592, lon: -70.7695, sog: 6.9, cog: 48.0, heading: 44.0, is_own_ship: false,
-          starboard_tack: false, leg_idx: 0, dtm: 0.66, vmc: 6.1, dist_delta_m: -55, corrected_delta_s: 12, status: 'TIE', rank: 3 },
+          lat: 42.5502, lon: -70.7695, sog: 6.9, cog: 48.0, heading: 44.0, is_own_ship: false,
+          starboard_tack: false, leg_idx: 0, dtm: 0.42, vmc: 6.1, dist_delta_m: -55, corrected_delta_s: 12, status: 'TIE', rank: 3 },
         { mmsi: 368000004, sail_no: 'USA 30493', name: 'Incentive', model: 'Peterson 34', phrf: 120,
-          lat: 42.5570, lon: -70.7705, sog: 6.1, cog: 329.0, heading: 333.0, is_own_ship: false,
-          starboard_tack: true, leg_idx: 0, dtm: 0.78, vmc: 5.5, dist_delta_m: 165, corrected_delta_s: 34, status: 'SAVING TIME', rank: 4 },
+          lat: 42.5480, lon: -70.7705, sog: 6.1, cog: 329.0, heading: 333.0, is_own_ship: false,
+          starboard_tack: true, leg_idx: 0, dtm: 0.54, vmc: 5.5, dist_delta_m: 165, corrected_delta_s: 34, status: 'SAVING TIME', rank: 4 },
         { mmsi: 368000005, sail_no: 'USA 227', name: 'Puffin', model: 'Pearson 10M', phrf: 150,
-          lat: 42.5552, lon: -70.7725, sog: 5.4, cog: 46.0, heading: 42.0, is_own_ship: false,
-          starboard_tack: false, leg_idx: 0, dtm: 0.89, vmc: 4.7, dist_delta_m: 370, corrected_delta_s: 68, status: 'SAVING TIME', rank: 5 }
+          lat: 42.5462, lon: -70.7725, sog: 5.4, cog: 46.0, heading: 42.0, is_own_ship: false,
+          starboard_tack: false, leg_idx: 0, dtm: 0.65, vmc: 4.7, dist_delta_m: 370, corrected_delta_s: 68, status: 'SAVING TIME', rank: 5 }
       ]
     },
     newport: {
@@ -1696,7 +1696,7 @@
 
       // Match Web Mercator slippy zoom to physical pixel density (1:1 crispness on Retina displays)
       const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? Math.min(2, window.devicePixelRatio) : 1;
-      let z = Math.max(4, Math.min(16, Math.round(Math.log2((WORLD_M / 256.0) * mercPerScreenPx * (dpr > 1.25 ? 1.28 : 1.0)))));
+      let z = Math.max(4, Math.min(16, Math.round(Math.log2((WORLD_M / 256.0) * mercPerScreenPx * (dpr > 1.25 ? 1.55 : 1.15)))));
       let n, minTx, maxTx, minTy, maxTy;
       for (;;) {
         n = 1 << z;

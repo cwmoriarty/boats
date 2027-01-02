@@ -3805,12 +3805,17 @@
       chartAnimLerp = false;
       if (autoZoom) {
         const target = MS.computeAutoZoom(state.fleet, own);
-        const diff = target - currentRadiusNm;
-        if (Math.abs(diff) > 0.002) {
-          currentRadiusNm += diff * 0.16;
-          chartAnimLerp = true;
-        } else {
+        if (!drawChart._zoomInit) {
+          drawChart._zoomInit = true;
           currentRadiusNm = target;
+        } else {
+          const diff = target - currentRadiusNm;
+          if (Math.abs(diff) > 0.002) {
+            currentRadiusNm += diff * 0.16;
+            chartAnimLerp = true;
+          } else {
+            currentRadiusNm = target;
+          }
         }
       }
 

@@ -426,7 +426,7 @@ async function handleSlippyTile(request, ctx, origin, kind, zStr, xStr, yStr) {
   try {
     const upstream = await fetch(upstreamUrl, {
       headers: { 'User-Agent': 'SailSight-EdgeCache/1.0 (+https://boatrace.cwmoriarty.com)' },
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(10000),
     });
     if (upstream.status === 404) {
       if (kind === 'noaa') {
