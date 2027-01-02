@@ -200,50 +200,85 @@ function sanitizeCourse(c) {
 }
 
 export class RegattaRoom extends DurableObject {
-  constructor(ctx, env) {
-    super(ctx, env);
-    ctx.blockConcurrencyWhile(async () => {
-      this.ctx.storage.sql.exec(`
-        CREATE TABLE IF NOT EXISTS boats (
-          id TEXT PRIMARY KEY,
-          mmsi INTEGER NOT NULL,
-          name TEXT NOT NULL,
-          sail_no TEXT NOT NULL,
-          model TEXT NOT NULL,
-          phrf INTEGER NOT NULL,
-          lat REAL NOT NULL,
-          lon REAL NOT NULL,
-          sog REAL NOT NULL,
-          cog REAL NOT NULL,
-          heading REAL NOT NULL,
-          updated_ms INTEGER NOT NULL
-        )
-      `);
-      this.ctx.storage.sql.exec(`
-        CREATE TABLE IF NOT EXISTS room_meta (
-          k TEXT PRIMARY KEY,
-          v TEXT NOT NULL,
-          updated_ms INTEGER NOT NULL
-        )
-      `);
-    });
+  hasTables() {
+    const row = this.ctx.storage.sql
+      .exec("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('boats', 'room_meta')")
+      .one();
+    return Boolean(row && Number(row.n) === 2);
+  }
+
+  ensureSchema() {
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS boats (
+        id TEXT PRIMARY KEY,
+        mmsi INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        sail_no TEXT NOT NULL,
+        model TEXT NOT NULL,
+        phrf INTEGER NOT NULL,
+        lat REAL NOT NULL,
+        lon REAL NOT NULL,
+        sog REAL NOT NULL,
+        cog REAL NOT NULL,
+        heading REAL NOT NULL,
+        updated_ms INTEGER NOT NULL
+      )
+    `);
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS room_meta (
+        k TEXT PRIMARY KEY,
+        v TEXT NOT NULL,
+        updated_ms INTEGER NOT NULL
+      )
+    `);
   }
 
   async alarm() {
+    if (!this.hasTables()) {
+      await this.ctx.storage.deleteAll();
+      return;
+    }
     const now = Date.now();
-    this.ctx.storage.sql.exec('DELETE FROM boats WHERE updated_ms < ?', now - BOAT_TTL_MS);
-    this.ctx.storage.sql.exec('DELETE FROM room_meta WHERE updated_ms < ?', now - ROOM_IDLE_TTL_MS);
+    this.ctx.storage.sql.exec('DELETE FROM boats WHERE updated_ms <= ?', now - BOAT_TTL_MS);
+    this.ctx.storage.sql.exec('DELETE FROM room_meta WHERE updated_ms <= ?', now - ROOM_IDLE_TTL_MS);
+    const boatRow = this.ctx.storage.sql.exec('SELECT COUNT(*) AS n FROM boats').one();
+    const metaRow = this.ctx.storage.sql.exec('SELECT COUNT(*) AS n FROM room_meta').one();
+    const remaining = (boatRow ? Number(boatRow.n) : 0) + (metaRow ? Number(metaRow.n) : 0);
+    if (remaining === 0) {
+      await this.ctx.storage.deleteAll();
+    } else {
+      await this.ctx.storage.setAlarm(now + ROOM_IDLE_TTL_MS);
+    }
   }
 
   async syncBoat(payload) {
     const now = Date.now();
     const cutoff = now - BOAT_TTL_MS;
-    this.ctx.storage.sql.exec('DELETE FROM boats WHERE updated_ms < ?', cutoff);
+    const hasBoatWrite = Boolean(payload && payload.boat && typeof payload.boat === 'object');
+    const hasCourseWrite = Boolean(payload && payload.course && typeof payload.course === 'object');
+    const hasGunWrite = Boolean(
+      payload &&
+      (typeof payload.gun_epoch_ms === 'number' ||
+        (typeof payload.gun_epoch_ms === 'string' && payload.gun_epoch_ms.trim() !== '')) &&
+      Number.isFinite(Number(payload.gun_epoch_ms))
+    );
 
-    // Schedule/refresh 6-hour automatic cleanup alarm so idle rooms never leak storage
-    await this.ctx.storage.setAlarm(now + ROOM_IDLE_TTL_MS);
+    if (!hasBoatWrite && !hasCourseWrite && !hasGunWrite && !this.hasTables()) {
+      return {
+        ok: true,
+        server_ms: now,
+        boats: [],
+        course: null,
+        course_updated_ms: 0,
+        gun_epoch_ms: null,
+        gun_updated_ms: 0,
+      };
+    }
 
-    if (payload && payload.boat && typeof payload.boat === 'object') {
+    this.ensureSchema();
+    this.ctx.storage.sql.exec('DELETE FROM boats WHERE updated_ms <= ?', cutoff);
+
+    if (hasBoatWrite) {
       const b = payload.boat;
       const lat = clampNum(b.lat, -90, 90, NaN);
       const lon = clampNum(b.lon, -180, 180, NaN);
@@ -286,7 +321,7 @@ export class RegattaRoom extends DurableObject {
       }
     }
 
-    if (payload && Number.isFinite(Number(payload.gun_epoch_ms))) {
+    if (hasGunWrite) {
       const gunMs = Math.round(Number(payload.gun_epoch_ms));
       if (gunMs === 0 || Math.abs(gunMs - now) <= 6 * 3600 * 1000) {
         this.ctx.storage.sql.exec(
@@ -305,8 +340,10 @@ export class RegattaRoom extends DurableObject {
     let courseUpdatedMs = 0;
     let gunEpochMs = null;
     let gunUpdatedMs = 0;
+    let activeMetaCount = 0;
     for (const row of metaRows) {
       if (now - Number(row.updated_ms) > ROOM_IDLE_TTL_MS) continue;
+      activeMetaCount++;
       if (row.k === 'course') {
         try {
           course = JSON.parse(row.v);
@@ -319,6 +356,11 @@ export class RegattaRoom extends DurableObject {
           gunUpdatedMs = Number(row.updated_ms) || 0;
         }
       }
+    }
+
+    // Schedule/refresh 6-hour automatic cleanup alarm only for rooms holding active state
+    if (boats.length > 0 || activeMetaCount > 0) {
+      await this.ctx.storage.setAlarm(now + ROOM_IDLE_TTL_MS);
     }
 
     return {
@@ -334,8 +376,13 @@ export class RegattaRoom extends DurableObject {
 }
 
 async function handleWeather(request, ctx, origin, url) {
-  const latRaw = Number(url.searchParams.get('lat'));
-  const lonRaw = Number(url.searchParams.get('lon'));
+  const latParam = url.searchParams.get('lat');
+  const lonParam = url.searchParams.get('lon');
+  if (latParam === null || lonParam === null || latParam.trim() === '' || lonParam.trim() === '') {
+    return Response.json({ error: 'invalid lat/lon' }, { status: 400, headers: corsHeaders(origin) });
+  }
+  const latRaw = Number(latParam);
+  const lonRaw = Number(lonParam);
   if (!Number.isFinite(latRaw) || !Number.isFinite(lonRaw) ||
       latRaw < -85 || latRaw > 85 || lonRaw < -180 || lonRaw > 180) {
     return Response.json({ error: 'invalid lat/lon' }, { status: 400, headers: corsHeaders(origin) });

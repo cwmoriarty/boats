@@ -22,12 +22,14 @@ Examples:
 
 import argparse
 import base64
+import http.server
 import json
 import os
 import re
 import ssl
 import sys
 import tempfile
+import threading
 import urllib.error
 import urllib.request
 
@@ -177,7 +179,7 @@ def build_config(args):
     }
     if args.wifi_ssid:
         cfg["wifi_ssid"] = args.wifi_ssid
-        cfg["wifi_pass"] = args.wifi_pass or ""
+        cfg["wifi_password"] = args.wifi_pass or ""
     validate_config(cfg)
     return cfg
 
@@ -228,14 +230,27 @@ def http_post(url, body_bytes, content_type, admin_pass=None, insecure=False):
 
 def push_to_display(base_url, cfg, polar_class, polar_csv, scratch_csv, admin_pass, insecure):
     base = base_url.rstrip("/")
+    api_cfg = dict(cfg)
+    wifi_ssid = api_cfg.pop("wifi_ssid", None)
+    wifi_password = api_cfg.pop("wifi_password", None)
     st, txt = http_post(
         f"{base}/api/config",
-        json.dumps(cfg).encode("utf-8"),
+        json.dumps(api_cfg).encode("utf-8"),
         "application/json",
         admin_pass=admin_pass,
         insecure=insecure,
     )
     print(f"POST /api/config -> HTTP {st}: {txt.strip()[:120]}")
+
+    if wifi_ssid:
+        st, txt = http_post(
+            f"{base}/api/wifi",
+            json.dumps({"ssid": wifi_ssid, "password": wifi_password or ""}).encode("utf-8"),
+            "application/json",
+            admin_pass=admin_pass,
+            insecure=insecure,
+        )
+        print(f"POST /api/wifi -> HTTP {st}: {txt.strip()[:120]}")
 
     if polar_csv:
         st, txt = http_post(
@@ -250,8 +265,8 @@ def push_to_display(base_url, cfg, polar_class, polar_csv, scratch_csv, admin_pa
     if scratch_csv:
         st, txt = http_post(
             f"{base}/api/scratch_sheet",
-            scratch_csv.encode("utf-8"),
-            "text/csv",
+            json.dumps({"csv": scratch_csv, "replace": False}).encode("utf-8"),
+            "application/json",
             admin_pass=admin_pass,
             insecure=insecure,
         )
@@ -301,6 +316,68 @@ def run_self_test():
                 assert os.path.getsize(os.path.join(out_dir, "config.json")) > 100
                 assert "twa/tws;" in pcsv
                 assert "368123456" in scsv
+
+        wifi_ns = argparse.Namespace(
+            venue="manchester",
+            mmsi=368123456,
+            phrf=96,
+            boat_name="Test Boat",
+            sail_no="USA 99",
+            boat_class=None,
+            polar="j105",
+            polar_csv=None,
+            scratch_csv=None,
+            ais_proto="signalk",
+            ais_host="192.168.4.2",
+            ais_port=3000,
+            wifi_ssid="HarborNet",
+            wifi_pass="secret123",
+            tide_station=None,
+            lat=None,
+            lon=None,
+            wx_zone=None,
+            wx_buoy=None,
+            wx_obs=None,
+            brightness=100,
+            sdr=True,
+        )
+        wifi_cfg = build_config(wifi_ns)
+        assert wifi_cfg["wifi_ssid"] == "HarborNet"
+        assert wifi_cfg["wifi_password"] == "secret123"
+        assert "wifi_pass" not in wifi_cfg
+        cls, pcsv = build_polar_csv(wifi_ns)
+        scsv = build_scratch_csv(wifi_ns, cls)
+
+        seen = []
+
+        class _MockHandler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length)
+                seen.append((self.path, self.headers.get("Content-Type"), json.loads(body)))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"ok":true}')
+
+            def log_message(self, fmt, *args):
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), _MockHandler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            push_to_display(f"http://127.0.0.1:{srv.server_port}", wifi_cfg, cls, pcsv, scsv, None, False)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        assert [r[0] for r in seen] == ["/api/config", "/api/wifi", "/api/polars", "/api/scratch_sheet"]
+        assert all(r[1] == "application/json" for r in seen)
+        assert "wifi_ssid" not in seen[0][2] and "wifi_password" not in seen[0][2]
+        assert seen[1][2] == {"ssid": "HarborNet", "password": "secret123"}
+        assert seen[2][2]["boat_class"] == cls and "twa/tws;" in seen[2][2]["csv"]
+        assert seen[3][2] == {"csv": scsv, "replace": False}
     print("setup_boat self-test passed (all venues & polar presets validated)")
 
 

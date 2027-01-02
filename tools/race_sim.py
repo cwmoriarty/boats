@@ -22,6 +22,7 @@ import datetime
 import html
 import http.server
 import io
+import ipaddress
 import json
 import math
 import os
@@ -2075,17 +2076,37 @@ def save_server_config():
         pass
 
 
+_PRIVATE_V4_NETS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+)
+
+
 def _allowed_cors_origin(origin):
     if not origin:
         return None
-    if origin in ("https://boatrace.cwmoriarty.com", "null"):
+    if origin == "https://boatrace.cwmoriarty.com":
         return origin
     try:
         u = urllib.parse.urlparse(origin)
         host = (u.hostname or "").lower()
-        if u.scheme in ("http", "https") and (
-            host in ("localhost", "127.0.0.1", "sailsight.local", "ais-display.local")
-            or host.startswith(("192.168.", "10.", "172."))
+        if u.scheme not in ("http", "https") or not host:
+            return None
+        if u.username or u.password or u.path or u.params or u.query or u.fragment:
+            return None
+        port = u.port
+        if port is not None and not (1 <= port <= 65535):
+            return None
+        if host in ("localhost", "sailsight.local", "ais-display.local"):
+            return origin
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            return None
+        if isinstance(ip, ipaddress.IPv4Address) and (
+            ip == ipaddress.IPv4Address("127.0.0.1")
+            or any(ip in net for net in _PRIVATE_V4_NETS)
         ):
             return origin
     except Exception:
