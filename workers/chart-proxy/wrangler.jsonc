@@ -3,6 +3,7 @@
   "name": "sailsight-chart-proxy",
   "main": "src/index.js",
   "compatibility_date": "2026-12-26",
+  "workers_dev": false,
   "routes": [
     {
       "pattern": "boatrace-charts.cwmoriarty.com",
@@ -25,8 +26,31 @@
       ]
     }
   ],
+  "ratelimits": [
+    {
+      "name": "API_LIMITER",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 90,
+        "period": 60
+      }
+    },
+    {
+      "name": "TILE_LIMITER",
+      "namespace_id": "1002",
+      "simple": {
+        "limit": 240,
+        "period": 60
+      }
+    }
+  ],
   "observability": {
     "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    },
     "traces": {
       "enabled": true
     }

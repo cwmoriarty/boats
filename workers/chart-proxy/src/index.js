@@ -15,8 +15,18 @@ const ROOM_CODE_RE = /^[A-Z0-9]{4,8}$/;
 const BOAT_TTL_MS = 5 * 60 * 1000;
 const ROOM_IDLE_TTL_MS = 6 * 3600 * 1000;
 const MAX_BOATS_PER_ROOM = 64;
+const MAX_ROOM_BODY_BYTES = 16384;
+const MAX_UPSTREAM_TILE_BYTES = 4 * 1024 * 1024;
 
-// Lightweight isolate-level rate limiter to protect upstream tile/weather providers
+const SECURITY_HEADERS = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self), payment=(), usb=()',
+};
+
+// Lightweight isolate-level rate limiter + Cloudflare PoP-wide Rate Limit bindings
 const ipBuckets = new Map();
 function checkRateLimit(ip, bucket, maxPerMin) {
   const now = Date.now();
@@ -31,13 +41,70 @@ function checkRateLimit(ip, bucket, maxPerMin) {
   return entry.count <= maxPerMin;
 }
 
-function allowedOrigin(origin) {
+async function enforceRateLimit(env, ip, bucket, maxPerMin, kind = 'api') {
+  const binding = kind === 'tile' ? env?.TILE_LIMITER : env?.API_LIMITER;
+  if (binding) {
+    try {
+      const { success } = await binding.limit({ key: `${bucket}:${ip || 'anon'}` });
+      if (!success) return false;
+    } catch {
+      // Fall through to isolate limiter if binding unavailable locally
+    }
+  }
+  return checkRateLimit(ip, bucket, maxPerMin);
+}
+
+async function readBoundedJson(request, maxBytes) {
+  const cl = Number(request.headers.get('content-length') || 0);
+  if (Number.isFinite(cl) && cl > maxBytes) {
+    return { ok: false, status: 413, error: 'payload too large' };
+  }
+  if (!request.body) {
+    return { ok: true, data: {} };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || !value.byteLength) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, status: 413, error: 'payload too large' };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (total === 0) return { ok: true, data: {} };
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  try {
+    const parsed = JSON.parse(new TextDecoder('utf-8').decode(merged));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, status: 400, error: 'invalid json' };
+    }
+    return { ok: true, data: parsed };
+  } catch {
+    return { ok: false, status: 400, error: 'invalid json' };
+  }
+}
+
+function allowedOrigin(origin, requestUrl) {
   if (!origin) return 'https://boatrace.cwmoriarty.com';
-  if (
-    origin === 'https://boatrace.cwmoriarty.com' ||
-    origin.startsWith('http://localhost:') ||
-    origin.startsWith('http://127.0.0.1:')
-  ) {
+  if (origin === 'https://boatrace.cwmoriarty.com') {
+    return origin;
+  }
+  const isLocalDev = requestUrl && (requestUrl.hostname === 'localhost' || requestUrl.hostname === '127.0.0.1');
+  if (isLocalDev && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
     return origin;
   }
   return '';
@@ -45,6 +112,8 @@ function allowedOrigin(origin) {
 
 function corsHeaders(origin, extra = {}) {
   return Object.assign(
+    {},
+    SECURITY_HEADERS,
     {
       'Access-Control-Allow-Origin': origin || 'https://boatrace.cwmoriarty.com',
       'Access-Control-Allow-Methods': 'GET, POST, HEAD, OPTIONS',
@@ -268,6 +337,7 @@ async function handleWeather(request, ctx, origin, url) {
   const hit = await cache.match(cacheKey);
   if (hit) {
     const hdrs = new Headers(hit.headers);
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) hdrs.set(k, v);
     hdrs.set('X-Cache', 'HIT');
     if (origin) hdrs.set('Access-Control-Allow-Origin', origin);
     hdrs.set('Vary', 'Origin');
@@ -327,6 +397,7 @@ async function handleSlippyTile(request, ctx, origin, kind, zStr, xStr, yStr) {
   const hit = await cache.match(cacheKey);
   if (hit) {
     const hdrs = new Headers(hit.headers);
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) hdrs.set(k, v);
     hdrs.set('X-Cache', 'HIT');
     if (origin) hdrs.set('Access-Control-Allow-Origin', origin);
     hdrs.set('Vary', 'Origin');
@@ -348,7 +419,15 @@ async function handleSlippyTile(request, ctx, origin, kind, zStr, xStr, yStr) {
     if (!upstream.ok) {
       return new Response('Upstream tile error', { status: 502, headers: corsHeaders(origin) });
     }
+    const cl = Number(upstream.headers.get('content-length') || 0);
+    if (Number.isFinite(cl) && cl > MAX_UPSTREAM_TILE_BYTES) {
+      await upstream.body?.cancel().catch(() => {});
+      return new Response('Upstream tile too large', { status: 502, headers: corsHeaders(origin) });
+    }
     const buf = await upstream.arrayBuffer();
+    if (buf.byteLength > MAX_UPSTREAM_TILE_BYTES) {
+      return new Response('Upstream tile too large', { status: 502, headers: corsHeaders(origin) });
+    }
     if (!isPng(buf)) {
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
@@ -368,10 +447,14 @@ async function handleSlippyTile(request, ctx, origin, kind, zStr, xStr, yStr) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    const origin = allowedOrigin(request.headers.get('Origin') || '');
+    const reqOrigin = request.headers.get('Origin') || '';
+    const origin = allowedOrigin(reqOrigin, url);
     const clientIp = request.headers.get('CF-Connecting-IP') || '';
 
     if (request.method === 'OPTIONS') {
+      if (reqOrigin && !origin) {
+        return new Response('Origin not allowed', { status: 403, headers: corsHeaders('') });
+      }
       return new Response(null, {
         status: 204,
         headers: corsHeaders(origin, { 'Access-Control-Max-Age': '86400' }),
@@ -381,21 +464,25 @@ export default {
     if (url.pathname === '/health') {
       return Response.json(
         { ok: true, service: 'sailsight-edge', features: ['noaa-tile', 'osm-seamark', 'weather', 'regatta-rooms'] },
-        { headers: corsHeaders(origin) }
+        { headers: corsHeaders(origin, { 'Cache-Control': 'no-store' }) }
       );
     }
 
+    if (reqOrigin && !origin) {
+      return Response.json({ error: 'origin not allowed' }, { status: 403, headers: corsHeaders('') });
+    }
+
     if (url.pathname === '/weather' && request.method === 'GET') {
-      if (!checkRateLimit(clientIp, 'wx', 30)) {
-        return Response.json({ error: 'rate limit exceeded' }, { status: 429, headers: corsHeaders(origin) });
+      if (!(await enforceRateLimit(env, clientIp, 'wx', 30, 'api'))) {
+        return Response.json({ error: 'rate limit exceeded' }, { status: 429, headers: corsHeaders(origin, { 'Retry-After': '60' }) });
       }
       return handleWeather(request, ctx, origin, url);
     }
 
     const roomMatch = url.pathname.match(/^\/room\/([A-Za-z0-9]{4,8})\/sync$/);
     if (roomMatch && (request.method === 'POST' || request.method === 'GET')) {
-      if (!checkRateLimit(clientIp, 'room', 90)) {
-        return Response.json({ error: 'rate limit exceeded' }, { status: 429, headers: corsHeaders(origin) });
+      if (!(await enforceRateLimit(env, clientIp, 'room', 90, 'api'))) {
+        return Response.json({ error: 'rate limit exceeded' }, { status: 429, headers: corsHeaders(origin, { 'Retry-After': '60' }) });
       }
       const code = roomMatch[1].toUpperCase();
       if (!ROOM_CODE_RE.test(code)) {
@@ -403,15 +490,11 @@ export default {
       }
       let body = {};
       if (request.method === 'POST') {
-        const len = Number(request.headers.get('content-length') || 0);
-        if (len > 16384) {
-          return Response.json({ error: 'payload too large' }, { status: 413, headers: corsHeaders(origin) });
+        const parsed = await readBoundedJson(request, MAX_ROOM_BODY_BYTES);
+        if (!parsed.ok) {
+          return Response.json({ error: parsed.error }, { status: parsed.status, headers: corsHeaders(origin) });
         }
-        try {
-          body = await request.json();
-        } catch (e) {
-          return Response.json({ error: 'invalid json' }, { status: 400, headers: corsHeaders(origin) });
-        }
+        body = parsed.data;
       }
       try {
         const stub = env.REGATTA_ROOMS.get(env.REGATTA_ROOMS.idFromName(code));
@@ -431,8 +514,8 @@ export default {
 
     const slippyMatch = url.pathname.match(/^\/(osm|seamark)\/(\d+)\/(\d+)\/(\d+)\.png$/);
     if (slippyMatch) {
-      if (!checkRateLimit(clientIp, 'slippy', 180)) {
-        return new Response('Rate limit exceeded', { status: 429, headers: corsHeaders(origin) });
+      if (!(await enforceRateLimit(env, clientIp, 'slippy', 180, 'tile'))) {
+        return new Response('Rate limit exceeded', { status: 429, headers: corsHeaders(origin, { 'Retry-After': '60' }) });
       }
       return handleSlippyTile(request, ctx, origin, slippyMatch[1], slippyMatch[2], slippyMatch[3], slippyMatch[4]);
     }
@@ -441,8 +524,8 @@ export default {
       return new Response('Not Found', { status: 404, headers: corsHeaders(origin) });
     }
 
-    if (!checkRateLimit(clientIp, 'noaa', 120)) {
-      return new Response('Rate limit exceeded', { status: 429, headers: corsHeaders(origin) });
+    if (!(await enforceRateLimit(env, clientIp, 'noaa', 120, 'tile'))) {
+      return new Response('Rate limit exceeded', { status: 429, headers: corsHeaders(origin, { 'Retry-After': '60' }) });
     }
 
     const bbox = normalizeBbox(url.searchParams.get('bbox'));
@@ -459,6 +542,7 @@ export default {
     const hit = await cache.match(cacheKey);
     if (hit) {
       const hdrs = new Headers(hit.headers);
+      for (const [k, v] of Object.entries(SECURITY_HEADERS)) hdrs.set(k, v);
       hdrs.set('X-Cache', 'HIT');
       if (origin) hdrs.set('Access-Control-Allow-Origin', origin);
       hdrs.set('Vary', 'Origin');
@@ -479,7 +563,15 @@ export default {
         console.log(JSON.stringify({ event: 'noaa_upstream_error', status: upstream.status, bbox, ms: Date.now() - t0 }));
         return new Response('Upstream chart error', { status: 502, headers: corsHeaders(origin) });
       }
+      const cl = Number(upstream.headers.get('content-length') || 0);
+      if (Number.isFinite(cl) && cl > MAX_UPSTREAM_TILE_BYTES) {
+        await upstream.body?.cancel().catch(() => {});
+        return new Response('Upstream chart too large', { status: 502, headers: corsHeaders(origin) });
+      }
       const buf = await upstream.arrayBuffer();
+      if (buf.byteLength > MAX_UPSTREAM_TILE_BYTES) {
+        return new Response('Upstream chart too large', { status: 502, headers: corsHeaders(origin) });
+      }
       if (!isPng(buf)) {
         return new Response('Invalid chart response', { status: 502, headers: corsHeaders(origin) });
       }
