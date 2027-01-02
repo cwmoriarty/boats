@@ -1107,22 +1107,67 @@ static esp_err_t guarded(httpd_req_t *req)
     return ((const httpd_uri_t *)req->user_ctx)->handler(req);
 }
 
+static bool valid_host_end(const char *end)
+{
+    if (*end == '\0') return true;
+    if (*end != ':') return false;
+    const char *p = end + 1;
+    if (!*p) return false;
+    unsigned long port = 0;
+    for (int i = 0; p[i]; i++) {
+        if (i >= 5 || !isdigit((unsigned char)p[i])) return false;
+        port = port * 10 + (unsigned long)(p[i] - '0');
+    }
+    return port >= 1 && port <= 65535;
+}
+
+static bool host_matches_exact(const char *host, const char *name)
+{
+    size_t n = strlen(name);
+    return strncasecmp(host, name, n) == 0 && valid_host_end(host + n);
+}
+
+static bool host_is_private_ipv4(const char *host)
+{
+    unsigned int oct[4] = {0, 0, 0, 0};
+    const char *p = host;
+    for (int i = 0; i < 4; i++) {
+        if (!isdigit((unsigned char)*p)) return false;
+        const char *start = p;
+        int digits = 0;
+        unsigned int val = 0;
+        while (isdigit((unsigned char)*p)) {
+            if (++digits > 3) return false;
+            val = val * 10 + (unsigned int)(*p - '0');
+            p++;
+        }
+        if ((digits > 1 && start[0] == '0') || val > 255) return false;
+        oct[i] = val;
+        if (i < 3) {
+            if (*p != '.') return false;
+            p++;
+        }
+    }
+    if (!valid_host_end(p)) return false;
+    if (oct[0] == 127 && oct[1] == 0 && oct[2] == 0 && oct[3] == 1) return true;
+    if (oct[0] == 10) return true;
+    if (oct[0] == 172 && oct[1] >= 16 && oct[1] <= 31) return true;
+    if (oct[0] == 192 && oct[1] == 168) return true;
+    return false;
+}
+
 static bool cors_origin_allowed(const char *origin)
 {
     if (!origin || !origin[0]) return false;
     if (strcmp(origin, "https://boatrace.cwmoriarty.com") == 0) return true;
-    if (strcmp(origin, "null") == 0) return true;
     const char *host = NULL;
     if (strncmp(origin, "https://", 8) == 0) host = origin + 8;
     else if (strncmp(origin, "http://", 7) == 0) host = origin + 7;
     else return false;
-    return strncmp(host, "sailsight.local", 15) == 0 ||
-           strncmp(host, "ais-display.local", 17) == 0 ||
-           strncmp(host, "localhost", 9) == 0 ||
-           strncmp(host, "127.0.0.1", 9) == 0 ||
-           strncmp(host, "192.168.", 8) == 0 ||
-           strncmp(host, "10.", 3) == 0 ||
-           strncmp(host, "172.", 4) == 0;
+    return host_matches_exact(host, "sailsight.local") ||
+           host_matches_exact(host, "ais-display.local") ||
+           host_matches_exact(host, "localhost") ||
+           host_is_private_ipv4(host);
 }
 
 static void add_cors_headers(httpd_req_t *req)
