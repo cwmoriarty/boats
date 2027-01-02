@@ -1,5 +1,5 @@
 // SailSight Service Worker (PWA Offline Shell + Bounded LRU Nautical Chart Tile Cache)
-const CACHE_NAME = 'sailsight-shell-v16';
+const CACHE_NAME = 'sailsight-shell-v17';
 const CHART_CACHE = 'sailsight-charts-v5';
 const MAX_CHART_TILES = 240;
 const CHART_EDGE_ORIGIN = 'https://boatrace-charts.cwmoriarty.com';
