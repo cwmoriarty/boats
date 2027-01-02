@@ -39,7 +39,7 @@
       "name": "TILE_LIMITER",
       "namespace_id": "1002",
       "simple": {
-        "limit": 240,
+        "limit": 420,
         "period": 60
       }
     }

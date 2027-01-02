@@ -1,7 +1,8 @@
-// SailSight Service Worker (PWA Offline Shell + Bounded LRU NOAA Chart Cache)
-const CACHE_NAME = 'sailsight-shell-v13';
-const CHART_CACHE = 'sailsight-charts-v4';
-const MAX_CHART_TILES = 96;
+// SailSight Service Worker (PWA Offline Shell + Bounded LRU Nautical Chart Tile Cache)
+const CACHE_NAME = 'sailsight-shell-v14';
+const CHART_CACHE = 'sailsight-charts-v5';
+const MAX_CHART_TILES = 240;
+const CHART_EDGE_ORIGIN = 'https://boatrace-charts.cwmoriarty.com';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -69,8 +70,30 @@ async function fetchDirectNoaaChart(urlObj) {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Do not intercept cross-origin telemetry requests to ESP32 (sailsight.local / 192.168.4.1)
-  // or direct NOAA/ArcGIS upstream fetches.
+  // Cache-first offline storage for crisp multi-tile NOAA / OSM / OpenSeaMap edge tiles
+  if (url.origin === CHART_EDGE_ORIGIN && event.request.method === 'GET' &&
+      /^\/(noaa|osm|seamark)\/\d+\/\d+\/\d+\.png$/.test(url.pathname)) {
+    event.respondWith(
+      caches.open(CHART_CACHE).then(async (cache) => {
+        const cached = await cache.match(event.request);
+        if (cached) return cached;
+        try {
+          const resp = await fetch(event.request);
+          const ct = (resp.headers && resp.headers.get('content-type')) || '';
+          if (resp.ok && ct.includes('image/png')) {
+            const copy = resp.clone();
+            event.waitUntil(cache.put(event.request, copy).then(() => trimChartCache(cache)));
+          }
+          return resp;
+        } catch (e) {
+          return new Response('', { status: 504 });
+        }
+      })
+    );
+    return;
+  }
+
+  // Do not intercept other cross-origin requests (ESP32 telemetry, weather, regatta rooms)
   if (url.origin !== self.location.origin) {
     return;
   }

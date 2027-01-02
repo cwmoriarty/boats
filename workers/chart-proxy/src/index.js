@@ -8,6 +8,17 @@ import { DurableObject } from 'cloudflare:workers';
 
 const NOAA_WMS_BASE =
   'https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/WMSServer';
+const NOAA_TILE_BASE =
+  'https://gis.charttools.noaa.gov/arcgis/rest/services/MarineChart_Services/NOAACharts/MapServer/tile';
+// 1x1 transparent PNG returned for non-US NOAA tile requests so browser <img> triggers clean onload fallback without 404 console noise
+const BLANK_PNG_1X1 = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00,
+  0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
+  0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+]);
 const ALLOWED_SIZES = new Set(['256', '512']);
 const MAX_MERC = 20037508.34;
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -386,9 +397,10 @@ async function handleWeather(request, ctx, origin, url) {
 async function handleSlippyTile(request, ctx, origin, kind, zStr, xStr, yStr) {
   const z = Number(zStr), x = Number(xStr), y = Number(yStr);
   const maxCoord = (1 << z) - 1;
-  const minZ = kind === 'seamark' ? 6 : 3;
+  const minZ = kind === 'seamark' ? 6 : (kind === 'noaa' ? 4 : 3);
+  const maxZ = kind === 'noaa' ? 16 : 17;
   if (!Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y) ||
-      z < minZ || z > 17 || x < 0 || y < 0 || x > maxCoord || y > maxCoord) {
+      z < minZ || z > maxZ || x < 0 || y < 0 || x > maxCoord || y > maxCoord) {
     return new Response('Invalid tile coords', { status: 400, headers: corsHeaders(origin) });
   }
 
@@ -401,12 +413,15 @@ async function handleSlippyTile(request, ctx, origin, kind, zStr, xStr, yStr) {
     hdrs.set('X-Cache', 'HIT');
     if (origin) hdrs.set('Access-Control-Allow-Origin', origin);
     hdrs.set('Vary', 'Origin');
-    return new Response(request.method === 'HEAD' ? null : hit.body, { status: 200, headers: hdrs });
+    return new Response(request.method === 'HEAD' ? null : hit.body, { status: hit.status, headers: hdrs });
   }
 
-  const upstreamUrl = kind === 'seamark'
-    ? `https://tiles.openseamap.org/seamark/${z}/${x}/${y}.png`
-    : `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+  // NOAA NOAACharts MapServer LOD 0 corresponds to standard Web Mercator z=2 (level = z - 2)
+  const upstreamUrl = kind === 'noaa'
+    ? `${NOAA_TILE_BASE}/${z - 2}/${y}/${x}`
+    : kind === 'seamark'
+      ? `https://tiles.openseamap.org/seamark/${z}/${x}/${y}.png`
+      : `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
 
   try {
     const upstream = await fetch(upstreamUrl, {
@@ -414,6 +429,16 @@ async function handleSlippyTile(request, ctx, origin, kind, zStr, xStr, yStr) {
       signal: AbortSignal.timeout(6000),
     });
     if (upstream.status === 404) {
+      if (kind === 'noaa') {
+        const blankHeaders = corsHeaders(origin, {
+          'Content-Type': 'image/png',
+          'Cache-Control': 'public, max-age=86400',
+          'X-Cache': 'MISS-NON-US',
+        });
+        const blankResp = new Response(BLANK_PNG_1X1, { status: 200, headers: blankHeaders });
+        ctx.waitUntil(cache.put(cacheKey, blankResp.clone()));
+        return new Response(request.method === 'HEAD' ? null : BLANK_PNG_1X1, { status: 200, headers: blankHeaders });
+      }
       return new Response(null, { status: 204, headers: corsHeaders(origin, { 'Cache-Control': 'public, max-age=86400' }) });
     }
     if (!upstream.ok) {
@@ -512,9 +537,10 @@ export default {
       return new Response('Method Not Allowed', { status: 405, headers: corsHeaders(origin) });
     }
 
-    const slippyMatch = url.pathname.match(/^\/(osm|seamark)\/(\d+)\/(\d+)\/(\d+)\.png$/);
+    const slippyMatch = url.pathname.match(/^\/(noaa|osm|seamark)\/(\d+)\/(\d+)\/(\d+)\.png$/);
     if (slippyMatch) {
-      if (!(await enforceRateLimit(env, clientIp, 'slippy', 180, 'tile'))) {
+      const cap = slippyMatch[1] === 'noaa' ? 420 : 180;
+      if (!(await enforceRateLimit(env, clientIp, slippyMatch[1] === 'noaa' ? 'noaa_tile' : 'slippy', cap, 'tile'))) {
         return new Response('Rate limit exceeded', { status: 429, headers: corsHeaders(origin, { 'Retry-After': '60' }) });
       }
       return handleSlippyTile(request, ctx, origin, slippyMatch[1], slippyMatch[2], slippyMatch[3], slippyMatch[4]);

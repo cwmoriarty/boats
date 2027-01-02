@@ -312,45 +312,45 @@
     }
     // Dark Cockpit (neutral graphite + milkweed.app green)
     return {
-      water: '#0c1012',
-      ring: 'rgba(255, 255, 255, 0.11)',
+      water: '#11161a',
+      ring: 'rgba(255, 255, 255, 0.14)',
       own: '#f4f4f6',
       ownTrim: '#74c69d',
       saving: '#4cc38a',
-      losing: '#e5484d',
+      losing: '#ff6e73',
       tie: '#e5a000',
       selectedRing: '#74c69d',
-      vector: 'rgba(244, 244, 246, 0.56)',
+      vector: 'rgba(244, 244, 246, 0.65)',
       labelPrimary: '#f4f4f6',
-      labelSecondary: '#9898a0',
+      labelSecondary: '#a8b0b8',
       labelHalo: 'rgba(12, 16, 18, 0.94)',
-      labelBg: 'rgba(20, 20, 21, 0.88)',
-      labelBorder: 'rgba(255, 255, 255, 0.14)',
-      startLine: '#e5484d',
-      pin: '#ea580c',
+      labelBg: 'rgba(16, 20, 22, 0.90)',
+      labelBorder: 'rgba(255, 255, 255, 0.16)',
+      startLine: '#ff6e73',
+      pin: '#f97316',
       rc: '#74c69d',
       mark: '#e5a000',
-      markStroke: '#0f0f10',
+      markStroke: '#0c1012',
       leeward: '#74c69d',
-      layFill: 'rgba(116, 198, 157, 0.09)',
-      layPort: 'rgba(229, 72, 77, 0.56)',
-      layStbd: 'rgba(76, 195, 138, 0.56)',
-      bubbleBg: 'rgba(20, 20, 21, 0.94)',
-      bubbleBorder: 'rgba(255, 255, 255, 0.14)',
+      layFill: 'rgba(116, 198, 157, 0.10)',
+      layPort: 'rgba(255, 110, 115, 0.64)',
+      layStbd: 'rgba(76, 195, 138, 0.64)',
+      bubbleBg: 'rgba(16, 20, 22, 0.92)',
+      bubbleBorder: 'rgba(255, 255, 255, 0.15)',
       bubbleText: '#f4f4f6',
-      bubbleMuted: '#9898a0',
+      bubbleMuted: '#a0a8b0',
       accent: '#74c69d',
       accentSoft: 'rgba(116, 198, 157, 0.14)',
       savingSoft: 'rgba(76, 195, 138, 0.14)',
-      losingSoft: 'rgba(229, 72, 77, 0.14)',
+      losingSoft: 'rgba(255, 110, 115, 0.16)',
       windArrow: '#e5a000',
       markBug: '#74c69d',
-      compassTick: 'rgba(255, 255, 255, 0.28)',
-      compassText: '#9898a0',
+      compassTick: 'rgba(255, 255, 255, 0.34)',
+      compassText: '#b8c0c8',
       compassCard: '#74c69d',
       bezel: '#27272a',
       tide: '#74c69d',
-      hazard: '#e5484d'
+      hazard: '#ff6e73'
     };
   }
 
@@ -1389,69 +1389,93 @@
     }, 1800);
   }
 
-  // Aligned EPSG:3857 projection + pan-aware WMS tile manager
+  // High-resolution multi-tile Web Mercator slippy chart engine:
+  // - US waters: Pre-rendered NOAA NOAACharts tile pyramid (z=4..16, ~25ms edge cached, 1:1 native sharpness)
+  // - Non-US waters: Seamless per-tile fallback to OpenStreetMap + OpenSeaMap seamarks
+  // - Progressive parent-tile fallback during pan/zoom + ECDIS Dark / Vintage Paper / NVIS shaders + compass rose
   function createChartManager(optsOrBase) {
-    let wmsImg = null;
-    let tileMercX = 0;
-    let tileMercY = 0;
-    let tileSpanM = 0;
-    let tileRadiusNm = 0;
-    let tileLat = 0;
-    let tileLon = 0;
-    let lastReqKey = '';
-    let lastFailMs = 0;
-    let useGlobalOsm = false;
+    const WORLD_M = 40075016.68557849;
+    const NOAA_DIRECT_TILE_BASE = 'https://gis.charttools.noaa.gov/arcgis/rest/services/MarineChart_Services/NOAACharts/MapServer/tile';
+    const noaaCache = new Map();
     const osmCache = new Map();
     const seamarkCache = new Map();
 
-    function trimSlippyCache(map) {
-      while (map.size > 48) {
-        const firstKey = map.keys().next().value;
-        map.delete(firstKey);
-      }
-    }
-
-    function queueSlippyTiles(lat, lon, coverRadiusNm) {
-      const cosLat = Math.max(0.1, Math.cos((lat * Math.PI) / 180.0));
-      const worldM = 40075016.686;
-      const viewSpanM = (Math.max(0.1, coverRadiusNm) * 2.0 * METERS_PER_NM) / cosLat;
-      const z = Math.max(5, Math.min(15, Math.round(Math.log2((worldM * 2.0) / Math.max(500, viewSpanM)))));
-      const n = 1 << z;
-      const cx = Math.floor(((lon + 180.0) / 360.0) * n);
-      const latRad = (lat * Math.PI) / 180.0;
-      const cy = Math.floor(((1.0 - Math.log(Math.tan(latRad) + 1.0 / Math.cos(latRad)) / Math.PI) / 2.0) * n);
-      for (let dx = -1; dx <= 1; dx++) {
-        for (let dy = -1; dy <= 1; dy++) {
-          const tx = ((cx + dx) % n + n) % n;
-          const ty = cy + dy;
-          if (ty < 0 || ty >= n) continue;
-          const k = `${z}/${tx}/${ty}`;
-          if (!osmCache.has(k)) {
-            const img = new Image();
-            img.crossOrigin = 'anonymous';
-            osmCache.set(k, img);
-            trimSlippyCache(osmCache);
-            img.onload = () => { if (onLoadCb) onLoadCb(); };
-            img.src = `${EDGE_ORIGIN}/osm/${k}.png`;
-          }
-          if (z >= 7 && !seamarkCache.has(k)) {
-            const sm = new Image();
-            sm.crossOrigin = 'anonymous';
-            seamarkCache.set(k, sm);
-            trimSlippyCache(seamarkCache);
-            sm.onload = () => { if (onLoadCb) onLoadCb(); };
-            sm.src = `${EDGE_ORIGIN}/seamark/${k}.png`;
-          }
-        }
-      }
-      return { z, cx, cy, n };
-    }
     let apiBase = typeof optsOrBase === 'string'
       ? optsOrBase.replace(/\/+$/, '')
       : (optsOrBase && optsOrBase.apiBase ? optsOrBase.apiBase.replace(/\/+$/, '') : '');
     let onLoadCb = (optsOrBase && typeof optsOrBase === 'object' && typeof optsOrBase.onLoad === 'function')
       ? optsOrBase.onLoad
       : null;
+
+    function trimMap(map, limit) {
+      while (map.size > limit) {
+        const firstKey = map.keys().next().value;
+        map.delete(firstKey);
+      }
+    }
+
+    function touchLru(map, key, val) {
+      map.delete(key);
+      map.set(key, val);
+    }
+
+    function getOrRequestNoaaTile(z, tx, ty) {
+      const k = `${z}/${tx}/${ty}`;
+      let entry = noaaCache.get(k);
+      if (entry) {
+        touchLru(noaaCache, k, entry);
+        return entry;
+      }
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      entry = { img, status: 'loading', fallbackTried: false };
+      noaaCache.set(k, entry);
+      trimMap(noaaCache, 180);
+
+      img.onload = () => {
+        if (img.naturalWidth <= 1 || img.naturalHeight <= 1) {
+          entry.status = 'empty';
+        } else {
+          entry.status = 'ok';
+        }
+        if (onLoadCb) onLoadCb();
+      };
+      img.onerror = () => {
+        if (!entry.fallbackTried && z >= 4 && z <= 16) {
+          entry.fallbackTried = true;
+          img.src = `${NOAA_DIRECT_TILE_BASE}/${z - 2}/${ty}/${tx}`;
+          return;
+        }
+        entry.status = 'empty';
+        if (onLoadCb) onLoadCb();
+      };
+      img.src = `${EDGE_ORIGIN}/noaa/${z}/${tx}/${ty}.png`;
+      return entry;
+    }
+
+    function getOrRequestGlobalTile(map, kind, z, tx, ty) {
+      const k = `${z}/${tx}/${ty}`;
+      let entry = map.get(k);
+      if (entry) {
+        touchLru(map, k, entry);
+        return entry;
+      }
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      entry = { img, status: 'loading' };
+      map.set(k, entry);
+      trimMap(map, 96);
+
+      img.onload = () => {
+        entry.status = (img.naturalWidth > 1 && img.naturalHeight > 1) ? 'ok' : 'empty';
+        if (onLoadCb) onLoadCb();
+      };
+      img.onerror = () => {
+        entry.status = 'empty';
+      };
+      img.src = `${EDGE_ORIGIN}/${kind}/${z}/${tx}/${ty}.png`;
+      return entry;
+    }
 
     function setApiBase(base) {
       apiBase = base ? base.replace(/\/+$/, '') : '';
@@ -1462,81 +1486,11 @@
     }
 
     function reset() {
-      wmsImg = null;
-      lastReqKey = '';
-      lastFailMs = 0;
-      tileSpanM = 0;
+      // Keep decoded tile caches across venue/pan resets for instant re-entry
     }
 
-    function maybeLoadTile(lat, lon, coverRadiusNm) {
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(coverRadiusNm)) return;
-      const safeRadNm = Math.max(0.05, coverRadiusNm);
-      const cosLat = Math.max(0.1, Math.cos((lat * Math.PI) / 180.0));
-      if (lastReqKey && tileSpanM > 0) {
-        const driftNm = geoDistNm(lat, lon, tileLat, tileLon);
-        const relZoom = Math.abs(safeRadNm - tileRadiusNm) / Math.max(tileRadiusNm, 0.1);
-        if (driftNm < safeRadNm * 0.25 && relZoom < 0.18) {
-          return;
-        }
-      }
-
-      const snapped = snapChartTile(lat, lon, safeRadNm);
-      const { mercX, mercY, spanM, bbox } = snapped;
-      const key = `${bbox}_512_512`;
-      if (key === lastReqKey) return;
-      if (lastFailMs && Date.now() - lastFailMs < 8000) return;
-
-      lastReqKey = key;
-      const edgeChart = buildEdgeChartProxyUrl(bbox, 512, 512);
-      const directNoaa = buildDirectNoaaWmsUrl(bbox, 512, 512);
-      const isStaticHost = typeof window !== 'undefined' && window.location &&
-        (window.location.hostname === 'boatrace.cwmoriarty.com' || window.location.hostname.endsWith('.github.io'));
-      const hasSw = typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.controller;
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      let fallbackStage = 0;
-      img.onload = () => {
-        if (img.naturalWidth <= 1 || img.naturalHeight <= 1) {
-          wmsImg = null;
-          useGlobalOsm = true;
-          queueSlippyTiles(lat, lon, safeRadNm);
-          return;
-        }
-        useGlobalOsm = false;
-        wmsImg = img;
-        tileMercX = mercX;
-        tileMercY = mercY;
-        tileSpanM = spanM;
-        tileRadiusNm = safeRadNm;
-        tileLat = lat;
-        tileLon = lon;
-        if (onLoadCb) onLoadCb();
-      };
-      img.onerror = () => {
-        if (fallbackStage === 0 && edgeChart) {
-          fallbackStage = 1;
-          img.src = edgeChart;
-          return;
-        }
-        if (fallbackStage === 1 && directNoaa) {
-          fallbackStage = 2;
-          useGlobalOsm = true;
-          queueSlippyTiles(lat, lon, safeRadNm);
-          img.src = directNoaa;
-          return;
-        }
-        useGlobalOsm = true;
-        queueSlippyTiles(lat, lon, safeRadNm);
-        lastFailMs = Date.now();
-        lastReqKey = '';
-      };
-      if (isStaticHost && !hasSw) {
-        fallbackStage = 1;
-        img.src = edgeChart;
-      } else {
-        const tileBase = isStaticHost ? '' : apiBase;
-        img.src = `${tileBase}/api/chart_wms?bbox=${bbox}&width=512&height=512`;
-      }
+    function maybeLoadTile() {
+      // No-op: slippy tiles are requested on demand per rotated viewport in draw()
     }
 
     function project(lat, lon, centerLatOrOpts, centerLon, rotDeg, w, h, radiusNm, panX, panY, courseUp) {
@@ -1604,9 +1558,99 @@
       };
     }
 
+    function drawCompassOverlay(ctx, w, h, safeRadNm, rotDeg, courseUp, twd, pal) {
+      const rCx = w / 2, rCy = h / 2;
+      const rOuter = Math.min(w, h) * 0.44;
+      const rInner = rOuter * 0.5;
+
+      ctx.save();
+      // Inner dashed range ring
+      ctx.strokeStyle = pal.ring;
+      ctx.lineWidth = 1.0;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(rCx, rCy, rInner, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Outer precision compass bezel ring
+      ctx.strokeStyle = pal.compassTick;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(rCx, rCy, rOuter, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Graduated compass ticks (5 deg minor, 15 deg mid, 30 deg major) + 30 deg numerals
+      const rotOffset = courseUp ? -(Number(rotDeg) || 0) : 0;
+      const showNums = rOuter >= 115;
+      ctx.font = '600 9px ui-monospace, SFMono-Regular, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let deg = 0; deg < 360; deg += 5) {
+        const a = ((deg + rotOffset - 90) * Math.PI) / 180.0;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const isMajor = (deg % 30 === 0);
+        const isMid = (deg % 15 === 0);
+        const len = isMajor ? 7.5 : (isMid ? 4.8 : 2.6);
+
+        ctx.strokeStyle = isMajor ? pal.compassText : pal.compassTick;
+        ctx.lineWidth = isMajor ? 1.25 : 0.85;
+        ctx.beginPath();
+        ctx.moveTo(rCx + ca * rOuter, rCy + sa * rOuter);
+        ctx.lineTo(rCx + ca * (rOuter - len), rCy + sa * (rOuter - len));
+        ctx.stroke();
+
+        if (isMajor && showNums) {
+          const lbl = deg === 0 ? 'N' : deg === 90 ? 'E' : deg === 180 ? 'S' : deg === 270 ? 'W' : String(deg).padStart(3, '0');
+          const lr = rOuter - 16;
+          const col = deg === 0 ? pal.compassCard : pal.compassText;
+          drawHaloText(ctx, lbl, rCx + ca * lr, rCy + sa * lr, col, pal.labelHalo, 2.8);
+        }
+      }
+
+      // True wind bearing bug on compass bezel rim
+      if (twd != null && Number.isFinite(Number(twd))) {
+        const wa = ((Number(twd) + rotOffset - 90) * Math.PI) / 180.0;
+        const wx = rCx + Math.cos(wa) * (rOuter + 2);
+        const wy = rCy + Math.sin(wa) * (rOuter + 2);
+        ctx.save();
+        ctx.translate(wx, wy);
+        ctx.rotate(wa + Math.PI / 2);
+        ctx.fillStyle = pal.windArrow;
+        ctx.strokeStyle = pal.markStroke;
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.moveTo(0, 5);
+        ctx.lineTo(-4.5, -5);
+        ctx.lineTo(4.5, -5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Subtle range ring distance readouts on upper-right 45 deg ray
+      if (rOuter >= 110) {
+        ctx.font = '500 8.5px ui-monospace, SFMono-Regular, monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const dAng = -Math.PI / 4;
+        const innerTxt = `${(safeRadNm * 0.5).toFixed(2)} nm`;
+        drawHaloText(
+          ctx, innerTxt,
+          rCx + Math.cos(dAng) * rInner + 4,
+          rCy + Math.sin(dAng) * rInner - 2,
+          pal.compassText, pal.labelHalo, 2.6
+        );
+      }
+
+      ctx.restore();
+    }
+
     function draw(ctx, w, h, opts) {
       const {
-        venueId, centerLat, centerLon, rotDeg, radiusNm, panX, panY, courseUp, theme
+        venueId, centerLat, centerLon, rotDeg, radiusNm, panX, panY, courseUp, theme, twd
       } = opts;
       const safeRadNm = Math.max(0.05, Number(radiusNm) || 0.5);
       const pal = getChartPalette(theme);
@@ -1614,99 +1658,151 @@
       const isNvis = theme === 'nvis';
       const chart = VENUE_CHARTS[venueId] || VENUE_CHARTS.manchester;
 
-      // Compute true geographic center of the panned viewport + diagonal aspect coverage
+      const originX = lonToMercX(centerLon);
+      const originY = latToMercY(centerLat);
       const cosLat = Math.max(0.1, Math.cos((centerLat * Math.PI) / 180.0));
       const mercPerScreenPx = (Math.min(w, h) * 0.44) / ((safeRadNm * METERS_PER_NM) / cosLat);
-      let offScreenX = -(panX || 0);
-      let offScreenY = -(panY || 0);
-      if (courseUp && rotDeg) {
-        const rad = (rotDeg * Math.PI) / 180.0;
-        const ux = offScreenX * Math.cos(rad) - offScreenY * Math.sin(rad);
-        const uy = offScreenX * Math.sin(rad) + offScreenY * Math.cos(rad);
-        offScreenX = ux;
-        offScreenY = uy;
+
+      // Inverse-project all 4 screen corners to get exact Web Mercator bounding box under any rotation/aspect
+      const cx = w / 2 + (panX || 0);
+      const cy = h / 2 + (panY || 0);
+      const rotRad = (courseUp && rotDeg) ? ((rotDeg * Math.PI) / 180.0) : 0;
+      const cosR = Math.cos(rotRad), sinR = Math.sin(rotRad);
+      const cornerToMerc = (sx, sy) => {
+        let mx = sx - cx;
+        let my = sy - cy;
+        if (rotRad) {
+          const ux = mx * cosR - my * sinR;
+          const uy = mx * sinR + my * cosR;
+          mx = ux;
+          my = uy;
+        }
+        return { x: originX + mx / mercPerScreenPx, y: originY - my / mercPerScreenPx };
+      };
+      const corners = [
+        cornerToMerc(0, 0),
+        cornerToMerc(w, 0),
+        cornerToMerc(w, h),
+        cornerToMerc(0, h)
+      ];
+      let minMx = corners[0].x, maxMx = corners[0].x;
+      let minMy = corners[0].y, maxMy = corners[0].y;
+      for (let i = 1; i < 4; i++) {
+        if (corners[i].x < minMx) minMx = corners[i].x;
+        if (corners[i].x > maxMx) maxMx = corners[i].x;
+        if (corners[i].y < minMy) minMy = corners[i].y;
+        if (corners[i].y > maxMy) maxMy = corners[i].y;
       }
-      const viewMercX = lonToMercX(centerLon) + offScreenX / mercPerScreenPx;
-      const viewMercY = latToMercY(centerLat) - offScreenY / mercPerScreenPx;
-      const viewLat = mercYToLat(viewMercY);
-      const viewLon = mercXToLon(viewMercX);
-      const aspectBoost = Math.max(1.15, (Math.hypot(w, h) / Math.max(1, Math.min(w, h))) * 1.05);
-      maybeLoadTile(viewLat, viewLon, safeRadNm * aspectBoost);
+
+      // Match Web Mercator slippy zoom to physical pixel density (1:1 crispness on Retina displays)
+      const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? Math.min(2, window.devicePixelRatio) : 1;
+      let z = Math.max(4, Math.min(16, Math.round(Math.log2((WORLD_M / 256.0) * mercPerScreenPx * (dpr > 1.25 ? 1.28 : 1.0)))));
+      let n, minTx, maxTx, minTy, maxTy;
+      for (;;) {
+        n = 1 << z;
+        minTx = Math.floor(((minMx + WORLD_M / 2) / WORLD_M) * n);
+        maxTx = Math.floor(((maxMx + WORLD_M / 2) / WORLD_M) * n);
+        minTy = Math.max(0, Math.floor(((WORLD_M / 2 - maxMy) / WORLD_M) * n));
+        maxTy = Math.min(n - 1, Math.floor(((WORLD_M / 2 - minMy) / WORLD_M) * n));
+        if ((maxTx - minTx + 1) * (maxTy - minTy + 1) <= 36 || z <= 4) break;
+        z--;
+      }
 
       ctx.fillStyle = pal.water;
       ctx.fillRect(0, 0, w, h);
 
-      const hasWms = !!(wmsImg && wmsImg.complete && wmsImg.naturalWidth > 1 && tileSpanM > 0);
+      const tileWorldM = WORLD_M / n;
+      const tilePx = tileWorldM * mercPerScreenPx;
+      const supportsFilter = typeof ctx.filter === 'string';
+      let drewNoaa = false;
       let drewGlobalOsm = false;
+      const pendingSeamarks = [];
 
-      if (hasWms) {
-        const cx = w / 2 + (panX || 0);
-        const cy = h / 2 + (panY || 0);
-        const dx = (tileMercX - lonToMercX(centerLon)) * mercPerScreenPx;
-        const dy = -(tileMercY - latToMercY(centerLat)) * mercPerScreenPx;
-        const halfPx = tileSpanM * mercPerScreenPx;
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (rotRad) ctx.rotate(-rotRad);
+      ctx.imageSmoothingEnabled = true;
+      if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
 
-        ctx.save();
-        ctx.translate(cx, cy);
-        if (courseUp && rotDeg) {
-          ctx.rotate(-(rotDeg * Math.PI) / 180.0);
-        }
+      if (supportsFilter) {
         if (isNvis) {
-          ctx.filter = 'sepia(1) hue-rotate(-55deg) saturate(3) brightness(0.42)';
-          ctx.globalAlpha = 0.65;
+          ctx.filter = 'invert(0.92) sepia(1) hue-rotate(-52deg) saturate(3.2) brightness(0.48) contrast(1.16)';
+          ctx.globalAlpha = 0.96;
+        } else if (isSun) {
+          ctx.filter = 'contrast(1.04) saturate(1.06)';
+          ctx.globalAlpha = 0.98;
         } else {
-          ctx.globalAlpha = isSun ? 0.92 : 0.46;
+          // Tuned ECDIS night chart shader: white water -> deep slate, shoals stay marine blue, land -> warm dark earth, buoys keep hue
+          ctx.filter = 'invert(0.90) hue-rotate(180deg) saturate(1.18) contrast(1.08) brightness(0.84)';
+          ctx.globalAlpha = 0.96;
         }
-        ctx.drawImage(wmsImg, dx - halfPx, dy - halfPx, halfPx * 2, halfPx * 2);
-        ctx.restore();
-      } else if (useGlobalOsm) {
-        const { z, cx: tcx, cy: tcy, n } = queueSlippyTiles(viewLat, viewLon, safeRadNm * aspectBoost);
-        const worldM = 40075016.686;
-        const tileWorldM = worldM / n;
-        const tilePx = tileWorldM * mercPerScreenPx;
-        const originX = lonToMercX(centerLon);
-        const originY = latToMercY(centerLat);
-        ctx.save();
-        ctx.translate(w / 2 + (panX || 0), h / 2 + (panY || 0));
-        if (courseUp && rotDeg) ctx.rotate(-(rotDeg * Math.PI) / 180.0);
-        if (isNvis) {
-          ctx.filter = 'sepia(1) hue-rotate(-55deg) saturate(3) brightness(0.42)';
-          ctx.globalAlpha = 0.65;
-        } else {
-          ctx.globalAlpha = isSun ? 0.9 : 0.48;
-        }
-        for (let dx = -1; dx <= 1; dx++) {
-          for (let dy = -1; dy <= 1; dy++) {
-            const tx = ((tcx + dx) % n + n) % n;
-            const ty = tcy + dy;
-            if (ty < 0 || ty >= n) continue;
-            const k = `${z}/${tx}/${ty}`;
-            const img = osmCache.get(k);
-            if (img && img.complete && img.naturalWidth > 1) {
-              const mx = (-worldM / 2 + tx * tileWorldM - originX) * mercPerScreenPx;
-              const my = -((worldM / 2 - ty * tileWorldM) - originY) * mercPerScreenPx;
-              ctx.drawImage(img, mx, my, tilePx + 0.5, tilePx + 0.5);
+      } else {
+        ctx.globalAlpha = isSun ? 0.95 : 0.45;
+      }
+
+      for (let rawTx = minTx; rawTx <= maxTx; rawTx++) {
+        const tx = ((rawTx % n) + n) % n;
+        const px = (-WORLD_M / 2 + rawTx * tileWorldM - originX) * mercPerScreenPx;
+        for (let ty = minTy; ty <= maxTy; ty++) {
+          const py = -((WORLD_M / 2 - ty * tileWorldM) - originY) * mercPerScreenPx;
+          const entry = getOrRequestNoaaTile(z, tx, ty);
+
+          if (entry.status === 'ok' && entry.img.complete && entry.img.naturalWidth > 1) {
+            ctx.drawImage(entry.img, px, py, tilePx + 0.65, tilePx + 0.65);
+            drewNoaa = true;
+          } else if (entry.status === 'loading') {
+            // Draw cached parent quadrant immediately so zoom/pan never flashes blank
+            for (let dz = 1; dz <= 2; dz++) {
+              const pz = z - dz;
+              if (pz < 4) break;
+              const ptx = tx >> dz;
+              const pty = ty >> dz;
+              const pe = noaaCache.get(`${pz}/${ptx}/${pty}`);
+              if (pe && pe.status === 'ok' && pe.img.complete && pe.img.naturalWidth > 1) {
+                const div = 1 << dz;
+                const sw = pe.img.naturalWidth / div;
+                const sh = pe.img.naturalHeight / div;
+                const sx = (tx - (ptx << dz)) * sw;
+                const sy = (ty - (pty << dz)) * sh;
+                ctx.drawImage(pe.img, sx, sy, sw, sh, px, py, tilePx + 0.65, tilePx + 0.65);
+                drewNoaa = true;
+                break;
+              }
+            }
+          } else if (entry.status === 'empty') {
+            // Non-US waters: seamless OpenStreetMap + OpenSeaMap fallback
+            const osm = getOrRequestGlobalTile(osmCache, 'osm', z, tx, ty);
+            if (osm.status === 'ok' && osm.img.complete && osm.img.naturalWidth > 1) {
+              ctx.drawImage(osm.img, px, py, tilePx + 0.65, tilePx + 0.65);
               drewGlobalOsm = true;
-              const sm = seamarkCache.get(k);
-              if (sm && sm.complete && sm.naturalWidth > 1) {
-                ctx.drawImage(sm, mx, my, tilePx + 0.5, tilePx + 0.5);
+            }
+            if (z >= 7) {
+              const sm = getOrRequestGlobalTile(seamarkCache, 'seamark', z, tx, ty);
+              if (sm.status === 'ok' && sm.img.complete && sm.img.naturalWidth > 1) {
+                pendingSeamarks.push({ img: sm.img, px, py });
               }
             }
           }
         }
-        ctx.restore();
-        if (drewGlobalOsm) {
-          ctx.save();
-          ctx.font = '500 9px -apple-system, BlinkMacSystemFont, sans-serif';
-          ctx.textAlign = 'right';
-          drawHaloText(ctx, '© OpenStreetMap · OpenSeaMap', w - 8, h - 8, pal.labelSecondary, pal.labelHalo, 2.5);
-          ctx.restore();
+      }
+
+      // Draw OpenSeaMap buoys/lights un-inverted so red/green/yellow marine beacons stay bright
+      if (pendingSeamarks.length) {
+        if (supportsFilter) {
+          ctx.filter = isNvis
+            ? 'sepia(1) hue-rotate(-55deg) saturate(3) brightness(0.65)'
+            : (isSun ? 'none' : 'brightness(1.12) contrast(1.08)');
+        }
+        ctx.globalAlpha = 0.96;
+        for (const s of pendingSeamarks) {
+          ctx.drawImage(s.img, s.px, s.py, tilePx + 0.65, tilePx + 0.65);
         }
       }
+      ctx.restore();
 
       const proj = (lat, lon) => project(lat, lon, centerLat, centerLon, rotDeg, w, h, safeRadNm, panX, panY, courseUp);
 
-      if (!hasWms && !drewGlobalOsm) {
+      if (!drewNoaa && !drewGlobalOsm) {
         ctx.fillStyle = isSun ? 'rgba(186, 226, 244, 0.7)' : (isNvis ? '#1b0404' : '#122229');
         ctx.strokeStyle = isSun ? '#7ab8d6' : (isNvis ? '#4a0b0b' : '#1f3e4a');
         ctx.lineWidth = 1.1;
@@ -1794,14 +1890,29 @@
         }
       }
 
-      ctx.strokeStyle = pal.ring;
-      ctx.lineWidth = 1.0;
-      const rCx = w / 2, rCy = h / 2;
-      const rStep = (Math.min(w, h) * 0.44) / 2;
-      ctx.beginPath();
-      ctx.arc(rCx, rCy, rStep, 0, Math.PI * 2);
-      ctx.arc(rCx, rCy, rStep * 2, 0, Math.PI * 2);
-      ctx.stroke();
+      // Subtle dark instrument glass vignette around outer edges
+      if (!isSun) {
+        const vigR = Math.hypot(w, h) * 0.55;
+        const grad = ctx.createRadialGradient(w / 2, h / 2, vigR * 0.62, w / 2, h / 2, vigR);
+        grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        grad.addColorStop(1, isNvis ? 'rgba(8, 0, 0, 0.50)' : 'rgba(7, 10, 12, 0.36)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      // Precision compass rose bezel + range rings + wind bug
+      drawCompassOverlay(ctx, w, h, safeRadNm, rotDeg, courseUp, twd, pal);
+
+      // Clean chart source attribution in bottom-right corner
+      if (drewNoaa || drewGlobalOsm) {
+        ctx.save();
+        ctx.font = '500 9px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'alphabetic';
+        const attr = drewGlobalOsm && !drewNoaa ? '© OpenStreetMap · OpenSeaMap' : 'NOAA ENC';
+        drawHaloText(ctx, attr, w - 10, h - 10, pal.labelSecondary, pal.labelHalo, 2.6);
+        ctx.restore();
+      }
 
       return proj;
     }
@@ -1846,40 +1957,35 @@
       `SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=1,2,3,4,5,6,7&CRS=EPSG:3857&BBOX=${encodeURIComponent(bbox)}&WIDTH=${encodeURIComponent(w)}&HEIGHT=${encodeURIComponent(h)}&FORMAT=image/png&TRANSPARENT=FALSE`;
   }
 
-  async function precacheVenueCharts(venueId, apiBase) {
+  async function precacheVenueCharts(venueId) {
     const v = REGATTA_VENUES[venueId] || REGATTA_VENUES.manchester;
-    const isStaticHost = typeof window !== 'undefined' && window.location &&
-      (window.location.hostname === 'boatrace.cwmoriarty.com' || window.location.hostname.endsWith('.github.io'));
-    const base = (!isStaticHost && apiBase) ? apiBase.replace(/\/+$/, '') : '';
     const [lat, lon] = v.center;
-    const radii = [0.5, 1.2, 2.5];
-    let okCount = 0;
-    for (const rNm of radii) {
-      const { bbox } = snapChartTile(lat, lon, rNm);
-      const localReqUrl = `${base}/api/chart_wms?bbox=${bbox}&width=512&height=512`;
-      try {
-        const res = await fetch(localReqUrl);
-        const ct = (res.headers && res.headers.get('content-type')) || '';
-        if (res.ok && res.status === 200 && ct.includes('image/png')) {
-          okCount++;
-          continue;
+    const latRad = (lat * Math.PI) / 180.0;
+    const urls = [];
+    for (const z of [13, 14, 15]) {
+      const n = 1 << z;
+      const cx = Math.floor(((lon + 180.0) / 360.0) * n);
+      const cy = Math.floor(((1.0 - Math.log(Math.tan(latRad) + 1.0 / Math.cos(latRad)) / Math.PI) / 2.0) * n);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const tx = ((cx + dx) % n + n) % n;
+          const ty = cy + dy;
+          if (ty >= 0 && ty < n) urls.push(`${EDGE_ORIGIN}/noaa/${z}/${tx}/${ty}.png`);
         }
-      } catch (e) {}
-      for (const upstreamUrl of [buildEdgeChartProxyUrl(bbox, 512, 512), buildDirectNoaaWmsUrl(bbox, 512, 512)]) {
-        try {
-          const directRes = await fetch(upstreamUrl, { mode: 'cors' });
-          const dct = (directRes.headers && directRes.headers.get('content-type')) || '';
-          if (directRes.ok && dct.includes('image/png')) {
-            if (typeof caches !== 'undefined') {
-              const cache = await caches.open('sailsight-charts-v4');
-              await cache.put(`/api/chart_wms?bbox=${bbox}&width=512&height=512`, directRes.clone());
-            }
-            okCount++;
-            break;
-          }
-        } catch (e) {}
       }
     }
+    const cache = typeof caches !== 'undefined' ? await caches.open('sailsight-charts-v5').catch(() => null) : null;
+    let okCount = 0;
+    await Promise.allSettled(urls.map(async (u) => {
+      try {
+        const res = await fetch(u, { mode: 'cors' });
+        const ct = (res.headers && res.headers.get('content-type')) || '';
+        if (res.ok && ct.includes('image/png')) {
+          if (cache) await cache.put(u, res.clone());
+          okCount++;
+        }
+      } catch (e) {}
+    }));
     return okCount;
   }
 
