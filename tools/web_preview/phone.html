@@ -1762,6 +1762,7 @@
         </div>
 
         <form onsubmit="event.preventDefault(); saveServerUrl();">
+          <input type="text" name="username" autocomplete="username" value="sailsight" hidden>
           <div class="form-group">
             <label class="form-lbl" for="inp-server-url">ESP32 or NMEA server URL</label>
             <input id="inp-server-url" type="url" class="form-input" placeholder="https://sailsight.local" autocorrect="off" autocapitalize="none" spellcheck="false">
@@ -2061,7 +2062,7 @@
     <div style="display:grid; grid-template-columns:1fr 92px; gap:8px;">
       <div>
         <label class="form-lbl" for="onboard-boat-name">Boat name (optional)</label>
-        <input id="onboard-boat-name" type="text" class="form-input" placeholder="My Boat" maxlength="24">
+        <input id="onboard-boat-name" type="text" class="form-input" placeholder="My Boat" maxlength="24" autofocus>
       </div>
       <div>
         <label class="form-lbl" for="onboard-phrf">PHRF</label>
@@ -2219,9 +2220,14 @@
       return cfg;
     }
 
+    const isStaticPwaHost = window.location.hostname === 'boatrace.cwmoriarty.com' || window.location.hostname.endsWith('.github.io');
+    function hasBoatApi() {
+      return isStaticPwaHost ? (Boolean(serverBase) && currentMode === 'http') : true;
+    }
+
     function saveAppConfig() {
       try { localStorage.setItem('marine_config', JSON.stringify(appConfig)); } catch (e) {}
-      if (isExternalHardwareServer()) return;
+      if (!hasBoatApi() || isExternalHardwareServer()) return;
       fetch(`${serverBase}/api/config`, {
         method: 'POST',
         headers: apiHeaders({ 'Content-Type': 'application/json' }),
@@ -2449,6 +2455,8 @@
         }
       } catch (e) {}
 
+      if (!hasBoatApi()) return;
+
       if (isExternalHardwareServer()) {
         if (editedOwn && editedOwn.is_own_ship) {
           fetch(`${serverBase}/api/config`, {
@@ -2491,11 +2499,13 @@
         if (((b.leg_idx || 0) % 2 === 0) !== wantEven) b.leg_idx = (b.leg_idx || 0) + 1;
       }
 
-      fetch(`${serverBase}/api/course`, {
-        method: 'POST',
-        headers: apiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ leg: nextLeg })
-      }).catch(() => {});
+      if (hasBoatApi()) {
+        fetch(`${serverBase}/api/course`, {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ leg: nextLeg })
+        }).catch(() => {});
+      }
 
       updateHUD();
       markChartDirty();
@@ -2546,11 +2556,13 @@
       try { localStorage.setItem(`myc_course_${currentVenue}`, JSON.stringify(state.course)); } catch (e) {}
       if (regattaRoomCode) { pendingRoomCoursePush = true; lastRoomSyncMs = 0; }
 
-      fetch(`${serverBase}/api/course`, {
-        method: 'POST',
-        headers: apiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ waypoints: state.course.waypoints, active_mark_idx: idx, preset: presetId || 'custom' })
-      }).catch(() => {});
+      if (hasBoatApi()) {
+        fetch(`${serverBase}/api/course`, {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ waypoints: state.course.waypoints, active_mark_idx: idx, preset: presetId || 'custom' })
+        }).catch(() => {});
+      }
 
       renderCourseSummary();
       updateHUD();
@@ -2597,11 +2609,13 @@
       const own = state.fleet.find(b => b.is_own_ship) || state.fleet[0];
       if (own) own.leg_idx = nextIdx;
 
-      fetch(`${serverBase}/api/course`, {
-        method: 'POST',
-        headers: apiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ step: Number(delta) })
-      }).catch(() => {});
+      if (hasBoatApi()) {
+        fetch(`${serverBase}/api/course`, {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ step: Number(delta) })
+        }).catch(() => {});
+      }
 
       renderCourseSummary();
       updateHUD();
@@ -2628,11 +2642,13 @@
       if (presetKey !== 'sabre36' && MS.serializePolarCsv) {
         payload.csv = MS.serializePolarCsv(tbl);
       }
-      fetch(`${serverBase}/api/polars`, {
-        method: 'POST',
-        headers: apiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(payload)
-      }).catch(() => {});
+      if (hasBoatApi()) {
+        fetch(`${serverBase}/api/polars`, {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(payload)
+        }).catch(() => {});
+      }
 
       if (!appConfig.flags.polars) toggleFlag('polars', true);
       updateHUD();
@@ -2668,11 +2684,13 @@
         state._polarTable = tbl;
         try { localStorage.setItem('sailsight_polar_tbl', JSON.stringify(tbl)); } catch (e) {}
         updatePolarUI('custom', tbl.boat_class);
-        fetch(`${serverBase}/api/polars`, {
-          method: 'POST',
-          headers: apiHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ csv: csvText, boat_class: tbl.boat_class })
-        }).catch(() => {});
+        if (hasBoatApi()) {
+          fetch(`${serverBase}/api/polars`, {
+            method: 'POST',
+            headers: apiHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ csv: csvText, boat_class: tbl.boat_class })
+          }).catch(() => {});
+        }
         const dlg = document.getElementById('dlg-import-polar');
         if (dlg) dlg.close();
         if (!appConfig.flags.polars) toggleFlag('polars', true);
@@ -2746,11 +2764,13 @@
         }
       });
       syncCustomFleetToServer(false, null);
-      fetch(`${serverBase}/api/scratch_sheet`, {
-        method: 'POST',
-        headers: apiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ csv: csvText, replace })
-      }).catch(() => {});
+      if (hasBoatApi()) {
+        fetch(`${serverBase}/api/scratch_sheet`, {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ csv: csvText, replace })
+        }).catch(() => {});
+      }
 
       const dlg = document.getElementById('dlg-import-scratch');
       if (dlg) dlg.close();
@@ -2777,7 +2797,7 @@
 
     async function exportSessionGpx() {
       let xml = '';
-      if (currentMode === 'http' || (!isExternalHardwareServer() && (!state._trackPoints || state._trackPoints.length < 2))) {
+      if (hasBoatApi() && (currentMode === 'http' || (!isExternalHardwareServer() && (!state._trackPoints || state._trackPoints.length < 2)))) {
         try {
           const res = await fetch(`${serverBase}/api/export.gpx`, { headers: apiHeaders() });
           if (res.ok) xml = await res.text();
@@ -2803,11 +2823,13 @@
       state._debriefTacks = 0;
       state._debriefGybes = 0;
       state.debrief = MS.computeTrackDebrief([], 0, 0);
-      fetch(`${serverBase}/api/debrief`, {
-        method: 'POST',
-        headers: apiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ action: 'reset' })
-      }).catch(() => {});
+      if (hasBoatApi()) {
+        fetch(`${serverBase}/api/debrief`, {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ action: 'reset' })
+        }).catch(() => {});
+      }
       renderDebriefCard();
       showToast('Session track reset');
     }
@@ -2900,6 +2922,10 @@
     }
 
     async function postPhoneReplay(payload) {
+      if (!hasBoatApi()) {
+        showToast('Connect to ESP32 or local sim for NMEA replay');
+        return;
+      }
       try {
         const res = await fetch(`${serverBase}/api/replay`, {
           method: 'POST',
@@ -3047,8 +3073,7 @@
             showToast('GPS locked — tap Drop mark to place your marks');
           }
         }
-        const isStaticHost = window.location.hostname === 'boatrace.cwmoriarty.com' || window.location.hostname.endsWith('.github.io');
-        if (serverBase || !isStaticHost) {
+        if (hasBoatApi()) {
           fetch(`${serverBase}/api/gps`, {
             method: 'POST',
             headers: apiHeaders({ 'Content-Type': 'application/json' }),
@@ -3290,11 +3315,13 @@
       if (countdownSec <= 0) countdownSec = 60;
       if (regattaRoomCode) { pendingRoomGunPush = true; lastRoomSyncMs = 0; }
       updateTimerDisplay(false);
-      fetch(`${serverBase}/api/countdown`, {
-        method: 'POST',
-        headers: apiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ action: 'sync' })
-      }).catch(() => {});
+      if (hasBoatApi()) {
+        fetch(`${serverBase}/api/countdown`, {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ action: 'sync' })
+        }).catch(() => {});
+      }
       playBeep(880, 0.3, 'triangle');
       showToast(`Start synced to ${Math.floor(countdownSec / 60)}:00`);
     }
@@ -3303,11 +3330,13 @@
       countdownSec = s;
       if (regattaRoomCode) { pendingRoomGunPush = true; lastRoomSyncMs = 0; }
       updateTimerDisplay(false);
-      fetch(`${serverBase}/api/countdown`, {
-        method: 'POST',
-        headers: apiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ action: 'reset', seconds: s })
-      }).catch(() => {});
+      if (hasBoatApi()) {
+        fetch(`${serverBase}/api/countdown`, {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ action: 'reset', seconds: s })
+        }).catch(() => {});
+      }
       playBeep(580, 0.2);
       showToast(`Timer reset to ${Math.floor(s / 60)} min`);
     }
@@ -3340,11 +3369,13 @@
         showToast(`Pin end pinged (${own.lat.toFixed(4)}, ${own.lon.toFixed(4)})`);
       }
       if (regattaRoomCode) { pendingRoomCoursePush = true; lastRoomSyncMs = 0; }
-      fetch(`${serverBase}/api/ping_line`, {
-        method: 'POST',
-        headers: apiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ end: type, lat: own.lat, lon: own.lon })
-      }).catch(() => {});
+      if (hasBoatApi()) {
+        fetch(`${serverBase}/api/ping_line`, {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ end: type, lat: own.lat, lon: own.lon })
+        }).catch(() => {});
+      }
       if (voiceEnabled) {
         const spoken = type === 'pin' ? 'Pin end' : (type === 'windward' ? 'Windward mark' : 'Race Committee');
         speakTactical(`${spoken} recorded.`);
@@ -4288,7 +4319,10 @@
       }
       const statusTag = document.getElementById('rail-status-tag');
       if (statusTag) {
-        if (marginS > 15) {
+        if (!rival) {
+          statusTag.textContent = regattaRoomCode ? `Room ${regattaRoomCode}` : 'Solo';
+          statusTag.className = 'tile-badge badge-muted';
+        } else if (marginS > 15) {
           statusTag.textContent = (ownRank === 1 && !pinnedRivalMmsi) ? 'Leading fleet' : 'Saving time';
           statusTag.className = 'tile-badge badge-stbd';
         } else if (marginS < -15) {
@@ -4307,6 +4341,13 @@
             ? `${rivalName} owes you ${Math.abs(phrfDiff)} s/nm.`
             : `Even PHRF rating (${own.phrf}).`;
         setTextIfChanged('rail-handicap-narrative', `${diffText} Currently ${Math.abs(marginS)}s ${marginS >= 0 ? 'ahead of' : 'behind'} ${rivalName}.`);
+      } else {
+        setTextIfChanged(
+          'rail-handicap-narrative',
+          regattaRoomCode
+            ? `Waiting for boats to join room ${regattaRoomCode}. Share link from Fleet.`
+            : 'No nearby rivals yet. Join a club room in Fleet to compare live PHRF.'
+        );
       }
 
       const tgt = courseTargetMark();
@@ -4412,7 +4453,7 @@
       markChartDirty();
 
       if (syncServer) {
-        if (!isExternalHardwareServer()) {
+        if (hasBoatApi() && !isExternalHardwareServer()) {
           fetch(`${serverBase}/api/race?venue=${currentVenue}`, { headers: apiHeaders() }).catch(() => {});
           if (Object.keys(customFleetMap).length > 0) {
             syncCustomFleetToServer(false, null);
@@ -4677,7 +4718,7 @@
 
       if ((currentMode !== 'http' || autoFailoverActive) && countdownSec > 0) countdownSec--;
 
-      if (regattaRoomCode && Date.now() - lastRoomSyncMs >= 2000) {
+      if (regattaRoomCode && Date.now() - lastRoomSyncMs >= 3000) {
         lastRoomSyncMs = Date.now();
         syncActiveRegattaRoom();
       }
