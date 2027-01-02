@@ -1704,7 +1704,7 @@
         maxTx = Math.floor(((maxMx + WORLD_M / 2) / WORLD_M) * n);
         minTy = Math.max(0, Math.floor(((WORLD_M / 2 - maxMy) / WORLD_M) * n));
         maxTy = Math.min(n - 1, Math.floor(((WORLD_M / 2 - minMy) / WORLD_M) * n));
-        if ((maxTx - minTx + 1) * (maxTy - minTy + 1) <= 36 || z <= 4) break;
+        if ((maxTx - minTx + 1) * (maxTy - minTy + 1) <= 56 || z <= 4) break;
         z--;
       }
 
@@ -2291,9 +2291,11 @@
       ctx.fill();
       ctx.stroke();
 
-      ctx.font = '600 9.5px ui-monospace, SFMono-Regular, monospace';
-      const shortName = String(wp.name || `M${i + 1}`).slice(0, 14);
-      drawHaloText(ctx, `M${i + 1} ${shortName}`, mp.x + 10, mp.y + 3, isAct ? pal.accent : pal.labelPrimary, pal.labelHalo, 3);
+      if (!isAct) {
+        ctx.font = '600 9.5px ui-monospace, SFMono-Regular, monospace';
+        const shortName = String(wp.name || `M${i + 1}`).slice(0, 14);
+        drawHaloText(ctx, `M${i + 1} ${shortName}`, mp.x + 10, mp.y + 3, pal.labelPrimary, pal.labelHalo, 3);
+      }
     });
     ctx.restore();
   }
